@@ -211,7 +211,7 @@ static void resumen(Lienzo *l, Estado *e)
 
 static const int FILAS[4] = { 4, 2, 1, 4 };
 
-static const char *const NOMBRE_VAL[5] = { "VIDA A: ", "VIDA B: ", "VIDA C: ", "AGUANTE A: ", "AGUANTE B: " };
+static const char *const NOMBRE_VAL[5] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA: ", "AGUANTE: ", "AGUANTE MAXIMO: " };
 
 /* valores en vivo, para jugar mientras se miran */
 static void valores(Lienzo *l, Estado *e)
@@ -230,8 +230,9 @@ static void ficha(Lienzo *l, Estado *e)
     if (g == G_VAMPIRO) {
         texto(l, 190, 118, "LLENA LA SANGRE GOLPEANDO", 1, RGB(235,230,215));
         texto(l, 190, 131, "FURIA: SELECT Y TRIANGULO", 1, RGB(235,230,215));
-        texto(l, 190, 144, "GOLPES CON MITAD MAS", 1, RGB(235,230,215));
-        par(l, 190, 157, "SANGRE: ", e->sangre, "/100");
+        texto(l, 190, 144, "FURIA: MAS DANO Y ROBAS VIDA", 1, RGB(235,230,215));
+        texto(l, 190, 157, "RECIBES EL DOBLE DE DANO", 1, RGB(255,110,90));
+        par(l, 190, 170, "SANGRE: ", e->sangre, "/100");
     } else
         texto(l, 190, 134, g ? "PODERES PENDIENTES" : "SIN GREMIO", 1, RGB(170,170,170));
 }
