@@ -7,12 +7,14 @@
 
 ## Siguiente
 - Probar Vampiro completo (robo de vida y doble dano)
-- Animaciones del Vampiro
+- Probar animaciones del Vampiro y robo de vida
+- Gremio del Cazador
 - Detectar la captura
 - Gremio del Cazador y despues uno cada vez
 - Separar el dano propio del de los gatos (incierto)
 
 ## Hecho
+- Doble dano del Vampiro comprobado en el juego
 - Vida (09649B16, roja 09649B56, max 09649B58) y aguante (float 09649DF0, max 0964A49A)
 - Records por monstruo comprobados
 - Barra de jefe con marco, capturable al 20%, solo en mi zona (A)
