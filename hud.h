@@ -91,7 +91,7 @@ typedef struct {
     int sangre, furia, reloj;   /* sangre 0..100, furia en cuadros */
     int zona_a, zona_b, zona_m;
     int mejor, nuevo_record, completa;
-    int pestana, ver_valores;
+    int pestana, ver_valores, cura, cura_t, en_caza;
     int val[5];                 /* valores del jugador sin confirmar */
 } Estado;
 
@@ -179,12 +179,50 @@ static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANAD
 
 static void barra_sangre(Lienzo *l, Estado *e)
 {
-    int y = e->abajo ? 222 : 70;
+    int y = e->abajo ? 222 : 70, lleno, brillo;
+    int v = e->furia ? e->furia * 100 / 450 : e->sangre;
     unsigned int c = e->furia ? RGB(255,60,60) : e->sangre >= 100 && (e->reloj & 8) ?
                      RGB(255,120,120) : RGB(190,20,35);
-    barra(l, 114, y, 90, 4, e->furia ? e->furia * 100 / 450 : e->sangre, 0, 100, c, c);
-    texto(l, 210, y - 1, e->furia ? "FURIA DE SANGRE" : e->sangre >= 100 ? "R TRI CIR" : "SANGRE",
+    barra(l, 114, y, 90, 4, v, 0, 100, c, e->furia ? RGB(170,10,20) : c);
+    lleno = 90 * v / 100;
+    brillo = (e->reloj * 2) % 120;            /* destello que recorre la sangre */
+    if (brillo + 4 < lleno) rect(l, 114 + brillo, y, 4, 4, RGB(255,170,170));
+    if (v >= 100 || e->furia) {               /* gota que cae del extremo */
+        int cae = e->reloj % 18;
+        rect(l, 114 + lleno - 3, y + 6 + cae / 2, 2, 3, RGB(200,15,30));
+    }
+    texto(l, 210, y - 1, e->furia ? "FURIA DE SANGRE" : e->sangre >= 100 ? "SELECT TRI" : "SANGRE",
           1, c);
+}
+
+/* borde, goteo y estallido al activar */
+static void efectos_furia(Lienzo *l, Estado *e)
+{
+    static const short GX[8] = { 18, 61, 97, 140, 332, 377, 425, 458 };
+    int i, g = (e->reloj & 8) ? 6 : 3, paso = 450 - e->furia;
+
+    rect(l, 0, 0, 480, g, RGB(190,15,25));
+    rect(l, 0, 272 - g, 480, g, RGB(190,15,25));
+    rect(l, 0, g, g, 272 - 2 * g, RGB(190,15,25));
+    rect(l, 480 - g, g, g, 272 - 2 * g, RGB(190,15,25));
+
+    for (i = 0; i < 8; i++) {                 /* hilos de sangre arriba */
+        int t = (e->reloj + i * 23) % 90;
+        int largo_h = t < 45 ? t / 2 : 22;
+        int caida = t < 45 ? 0 : (t - 45) * 2;
+        rect(l, GX[i], g, 2, largo_h, RGB(150,8,18));
+        rect(l, GX[i] - 1, g + largo_h + caida, 4, 4, RGB(205,20,35));
+    }
+    if (paso < 18) {                          /* dos anillos que se abren */
+        for (i = 0; i < 2; i++) {
+            int r = (paso - i * 5) * 14, a = r * 3 / 5;
+            if (r <= 0) continue;
+            rect(l, 240 - r, 136 - a, 2 * r, 3, RGB(255,50,50));
+            rect(l, 240 - r, 136 + a, 2 * r, 3, RGB(255,50,50));
+            rect(l, 240 - r, 136 - a, 3, 2 * a, RGB(255,50,50));
+            rect(l, 240 + r, 136 - a, 3, 2 * a + 3, RGB(255,50,50));
+        }
+    }
 }
 
 static void resumen(Lienzo *l, Estado *e)
@@ -217,6 +255,7 @@ static const char *const NOMBRE_VAL[5] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA
 static void valores(Lienzo *l, Estado *e)
 {
     int i;
+    if (!e->en_caza) return;
     for (i = 0; i < 5; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
 }
 
@@ -274,7 +313,9 @@ static void menu(Lienzo *l, Estado *e)
 
     if (p == 2) ficha(l, e);
     if (p == 3) {
-        for (i = 0; i < 5; i++) par(l, 136, 142 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+        if (e->en_caza)
+            for (i = 0; i < 5; i++) par(l, 136, 142 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+        else texto(l, 136, 142, "SIN CACERIA", 1, RGB(150,150,150));
         par(l, 260, 142, "ZONA: ", e->zona_a, "");
         par(l, 260, 153, "MONSTRUO: ", e->zona_m, "");
     }
@@ -289,12 +330,13 @@ static void dibujar(Lienzo *l, Estado *e)
 
     if (e->resumen > 0) { resumen(l, e); return; }
     if (e->hp <= 0) return;
-    if (e->furia) {                       /* borde rojo que late */
-        int g = (e->reloj & 8) ? 6 : 3;
-        rect(l, 0, 0, 480, g, RGB(190,15,25));
-        rect(l, 0, 272 - g, 480, g, RGB(190,15,25));
-        rect(l, 0, g, g, 272 - 2 * g, RGB(190,15,25));
-        rect(l, 480 - g, g, g, 272 - 2 * g, RGB(190,15,25));
+    if (e->furia) efectos_furia(l, e);
+    if (e->cura_t > 0) {                      /* vida robada, sube flotando */
+        char c[16], *p = c;
+        const char *s = "VIDA ";
+        while (*s) *p++ = *s++;
+        numero(p, e->cura);
+        texto(l, 112, 130 - (40 - e->cura_t) / 2, c, 2, RGB(120,255,120));
     }
     if (e->ver_barra) panel_jefe(l, e);
     if (e->gremio == G_VAMPIRO) barra_sangre(l, e);
