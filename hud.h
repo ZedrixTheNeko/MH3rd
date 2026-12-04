@@ -91,6 +91,8 @@ typedef struct {
     int sangre, furia, reloj;   /* sangre 0..100, furia en cuadros */
     int zona_a, zona_b, zona_m;
     int mejor, nuevo_record, completa;
+    int pestana, ver_valores;
+    int val[5];                 /* valores del jugador sin confirmar */
 } Estado;
 
 static void barra(Lienzo *l, int x, int y, int w, int h, int v, int rastro, int max,
@@ -207,36 +209,76 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
+static const int FILAS[4] = { 4, 2, 1, 4 };
+
+static const char *const NOMBRE_VAL[5] = { "VIDA A: ", "VIDA B: ", "VIDA C: ", "AGUANTE A: ", "AGUANTE B: " };
+
+/* valores en vivo, para jugar mientras se miran */
+static void valores(Lienzo *l, Estado *e)
+{
+    int i;
+    for (i = 0; i < 5; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+}
+
+static void ficha(Lienzo *l, Estado *e)
+{
+    int g = e->gremio;
+    unsigned int c = g == G_VAMPIRO ? RGB(220,30,45) : g ? RGB(200,170,90) : RGB(90,90,90);
+    rombo(l, 160, 137, 18, c);
+    rombo(l, 160, 137, 9, RGB(18,12,10));
+    rombo(l, 160, 137, 4, c);
+    if (g == G_VAMPIRO) {
+        texto(l, 190, 118, "LLENA LA SANGRE GOLPEANDO", 1, RGB(235,230,215));
+        texto(l, 190, 131, "FURIA: SELECT Y TRIANGULO", 1, RGB(235,230,215));
+        texto(l, 190, 144, "GOLPES CON MITAD MAS", 1, RGB(235,230,215));
+        par(l, 190, 157, "SANGRE: ", e->sangre, "/100");
+    } else
+        texto(l, 190, 134, g ? "PODERES PENDIENTES" : "SIN GREMIO", 1, RGB(170,170,170));
+}
+
 static void menu(Lienzo *l, Estado *e)
 {
-    static const char *op[7] = { "BARRA", "DANO", "COMBO Y DPS", "POSICION", "AUTO RECOGER",
-                                 "GREMIO", "SOLO MI ZONA" };
-    char t[40], *p;
-    int i;
-    rect(l, 129, 59, 222, 146, RGB(200,170,90));
-    rect(l, 130, 60, 220, 144, RGB(18,12,10));
-    centrado(l, 65, "AJUSTES", 1, RGB(255,225,150));
-    for (i = 0; i < 7; i++) {
-        const char *val;
-        unsigned int c = i == e->cursor ? RGB(255,215,80) : RGB(200,200,200);
-        int y = 80 + i * 13;
-        if (i == 3) val = e->abajo ? "ABAJO" : "ARRIBA";
-        else if (i == 5) val = GREMIOS[e->gremio];
-        else if (i == 6) val = e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
-        else val = (i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : i == 2 ? e->ver_combo :
-                    e->recoger) ? "SI" : "NO";
-        if (i == e->cursor) texto(l, 135, y, ">", 1, c);
-        texto(l, 145, y, op[i], 1, c);
-        texto(l, 260, y, val, 1, c);
+    static const char *const PEST[4] = { "HUD", "CAZA", "GREMIO", "DEPURAR" };
+    static const char *const OP[4][4] = {
+        { "BARRA", "DANO", "COMBO Y DPS", "POSICION" },
+        { "AUTO RECOGER", "SOLO MI ZONA" },
+        { "GREMIO" },
+        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR CAPTURA" } };
+    int i, p = e->pestana;
+
+    rect(l, 119, 49, 242, 182, RGB(200,170,90));
+    rect(l, 120, 50, 240, 180, RGB(18,12,10));
+    for (i = 0; i < 4; i++) {
+        int x = 124 + i * 59;
+        if (i == p) rect(l, x, 54, 55, 15, RGB(120,30,25));
+        texto(l, x + 28 - largo(PEST[i]) * 3, 58, PEST[i], 1,
+              i == p ? RGB(255,225,150) : RGB(140,140,140));
     }
-    if (e->gremio && e->gremio != G_VAMPIRO)
-        centrado(l, 173, "GREMIO SIN PODERES AUN", 1, RGB(255,120,90));
-    p = t;
-    { const char *s = "ZONA A:"; while (*s) *p++ = *s++; p = numero(p, e->zona_a);
-      s = " B:"; while (*s) *p++ = *s++; p = numero(p, e->zona_b);
-      s = " MONSTRUO:"; while (*s) *p++ = *s++; numero(p, e->zona_m); }
-    centrado(l, 184, t, 1, RGB(130,200,255));
-    centrado(l, 195, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,150,150));
+    rect(l, 124, 72, 232, 1, RGB(200,170,90));
+
+    for (i = 0; i < FILAS[p]; i++) {
+        const char *v = "";
+        unsigned int c = i == e->cursor ? RGB(255,215,80) : RGB(200,200,200);
+        int y = 82 + i * 14;
+        if (p == 0) v = i == 3 ? (e->abajo ? "ABAJO" : "ARRIBA") :
+                        (i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : e->ver_combo) ? "SI" : "NO";
+        else if (p == 1) v = i == 0 ? (e->recoger ? "SI" : "NO") :
+                        e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
+        else if (p == 2) v = GREMIOS[e->gremio];
+        else v = i == 0 ? (e->ver_valores ? "SI" : "NO") : "CIRCULO";
+        if (i == e->cursor) texto(l, 126, y, ">", 1, c);
+        texto(l, 136, y, OP[p][i], 1, c);
+        texto(l, 280, y, v, 1, c);
+    }
+
+    if (p == 2) ficha(l, e);
+    if (p == 3) {
+        for (i = 0; i < 5; i++) par(l, 136, 142 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+        par(l, 260, 142, "ZONA: ", e->zona_a, "");
+        par(l, 260, 153, "MONSTRUO: ", e->zona_m, "");
+    }
+    centrado(l, 204, "L R: PESTANA", 1, RGB(150,150,150));
+    centrado(l, 217, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,150,150));
 }
 
 static void dibujar(Lienzo *l, Estado *e)
@@ -246,6 +288,13 @@ static void dibujar(Lienzo *l, Estado *e)
 
     if (e->resumen > 0) { resumen(l, e); return; }
     if (e->hp <= 0) return;
+    if (e->furia) {                       /* borde rojo que late */
+        int g = (e->reloj & 8) ? 6 : 3;
+        rect(l, 0, 0, 480, g, RGB(190,15,25));
+        rect(l, 0, 272 - g, 480, g, RGB(190,15,25));
+        rect(l, 0, g, g, 272 - 2 * g, RGB(190,15,25));
+        rect(l, 480 - g, g, g, 272 - 2 * g, RGB(190,15,25));
+    }
     if (e->ver_barra) panel_jefe(l, e);
     if (e->gremio == G_VAMPIRO) barra_sangre(l, e);
     if (e->gremio && e->gremio != G_VAMPIRO) texto(l, 114, e->abajo ? 222 : 70, GREMIOS[e->gremio], 1, RGB(255,225,150));
