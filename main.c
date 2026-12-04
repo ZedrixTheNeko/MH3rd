@@ -17,7 +17,7 @@ PSP_MODULE_INFO("MHP3HUD", PSP_MODULE_USER, 1, 0);
 #define NID_FRAME 0x289D82FE
 
 static Estado est;
-static unsigned int monstruo = 0;
+static unsigned int monstruo = 0, ultimo = 0;
 static int suma = 0, msg_t = 0;
 static unsigned int t_inicio = 0, t_golpe = 0;
 static const char *msg = 0;
@@ -26,18 +26,20 @@ static const char *msg = 0;
 
 static void guardar_ajustes(void)
 {
-    unsigned char a[5] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger };
+    unsigned char a[7] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
+                           est.gremio, est.zona };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
-    if (f >= 0) { sceIoWrite(f, a, 5); sceIoClose(f); }
+    if (f >= 0) { sceIoWrite(f, a, 7); sceIoClose(f); }
 }
 
 static void cargar_ajustes(void)
 {
-    unsigned char a[5] = { 1, 1, 1, 0, 1 };
+    unsigned char a[7] = { 1, 1, 1, 0, 1, 0, 0 };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_RDONLY, 0777);
-    if (f >= 0) { sceIoRead(f, a, 5); sceIoClose(f); }
+    if (f >= 0) { sceIoRead(f, a, 7); sceIoClose(f); }
     est.ver_barra = a[0]; est.ver_dano = a[1]; est.ver_combo = a[2];
     est.abajo = a[3]; est.recoger = a[4];
+    est.gremio = a[5] % 9; est.zona = a[6] % 3;
 }
 
 static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
@@ -65,12 +67,67 @@ static const char *nombre_de(unsigned int m)
 static void volcar(const char *ruta)
 {
     int f;
-    if (!monstruo) { msg = "FIJA UN OBJETIVO"; msg_t = 60; return; }
+    if (!ultimo) { msg = "FIJA UN OBJETIVO"; msg_t = 60; return; }
     f = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f < 0) return;
-    sceIoWrite(f, (const void *)monstruo, 0x1000);
+    sceIoWrite(f, (const void *)ultimo, 0x1000);
     sceIoClose(f);
     msg = "DATOS GUARDADOS"; msg_t = 60;
+}
+
+/* copia toda la memoria del juego a mem1.bin, mem2.bin... (56 MB cada una) */
+static void volcar_memoria(void)
+{
+    char ruta[] = RUTA "mem1.bin";
+    char *num = ruta + sizeof(ruta) - 6;      /* el digito antes de ".bin" */
+    unsigned int d;
+    int f, i, ok = 1;
+
+    for (i = 1; i <= 9; i++) {                /* primer numero libre */
+        *num = '0' + i;
+        f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+        if (f < 0) break;
+        sceIoClose(f);
+    }
+    if (i > 9) { msg = "BORRA LOS MEM"; msg_t = 90; return; }
+    f = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) { msg = "ERROR MEMORIA"; msg_t = 90; return; }
+    for (d = 0x08800000; d < 0x0C000000 && ok; d += 0x100000)
+        ok = sceIoWrite(f, (const void *)d, 0x100000) == 0x100000;
+    sceIoClose(f);
+    msg = ok ? "MEMORIA GUARDADA" : "ERROR MEMORIA"; msg_t = 90;
+}
+
+/* direcciones SIN CONFIRMAR de la zona del jugador (se comprueban en el menu) */
+#define ZONA_A (*(volatile unsigned char *)0x096499A6)
+#define ZONA_B (*(volatile unsigned char *)0x096499E6)
+
+static int en_mi_zona(void)
+{
+    if (!est.zona || !monstruo) return 1;
+    return (est.zona == 1 ? ZONA_A : ZONA_B) == *(volatile unsigned char *)(monstruo + 0xD6);
+}
+
+/* mejor tiempo (segundos) por tipo de monstruo */
+static unsigned short records[256];
+
+static void cargar_records(void)
+{
+    int f = sceIoOpen(RUTA "records.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, records, sizeof(records)); sceIoClose(f); }
+}
+
+static void anotar_record(unsigned int m)
+{
+    int id = *(volatile unsigned char *)(m + 0x62), f;
+    est.mejor = records[id];
+    est.nuevo_record = 0;
+    /* solo cuenta si se fijo al monstruo con la vida llena */
+    if (!est.completa || est.segundos <= 0 || (est.mejor && est.segundos >= est.mejor)) return;
+    records[id] = est.segundos;
+    est.nuevo_record = 1;
+    f = sceIoOpen(RUTA "records.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, records, sizeof(records)); sceIoClose(f); }
 }
 
 static const char *aviso_antes = 0;
@@ -82,26 +139,46 @@ static void actualizar(void)
     unsigned int m = buscar_monstruo(), ahora = sceKernelGetSystemTimeLow();
     int hp, i, dmg;
 
+    est.reloj++;
+    est.zona_a = ZONA_A; est.zona_b = ZONA_B;
+    est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
+    if (est.furia > 0) est.furia--;
     if (!m) { monstruo = 0; est.resumen = 0; return; }
     hp = leer16(m + 0x246);
     if (hp < 0) hp = 0;
 
-    if (m != monstruo) {
-        monstruo = m;
+    /* otro monstruo u otra caza: reiniciar. Volver a fijar el mismo NO reinicia */
+    if (m != ultimo || leer16(m + 0x288) != est.max || (est.hp == 0 && hp > 0)) {
+        monstruo = ultimo = m;
+        est.completa = hp == leer16(m + 0x288);
         est.hp = est.rastro = hp;
         est.st_max = 1;
         est.intro = est.temblor = est.combo = est.dps = est.record = 0;
         est.golpes_n = est.segundos = est.resumen = 0;
         suma = ver_aviso = aviso_brutal = 0;
+        est.sangre = est.furia = 0;
         aviso_antes = 0;
         for (i = 0; i < 6; i++) est.golpes[i].vida = 0;
     }
+    if (!monstruo) { monstruo = m; est.hp = est.rastro = hp; }   /* recien fijado */
     est.nombre = nombre_de(m);
     est.max = leer16(m + 0x288);
     est.st = leer16(m + 0xBC2);
     if (est.st > est.st_max) est.st_max = est.st;
 
     dmg = est.hp - hp;
+    /* Vampiro: en furia el monstruo recibe un 25% extra; si no, la sangre se llena */
+    if (dmg > 0 && est.gremio == G_VAMPIRO) {
+        if (est.furia > 0 && hp > 1) {
+            int extra = (dmg + 3) / 4;
+            if (extra >= hp) extra = hp - 1;
+            hp -= extra; dmg += extra;
+            *(volatile short *)(m + 0x246) = hp;
+        } else if (!est.furia && est.max > 0) {
+            est.sangre += 1 + dmg * 666 / est.max;     /* llena con ~15% de su vida */
+            if (est.sangre > 100) est.sangre = 100;
+        }
+    }
     est.hp = hp;
     if (dmg > 0) {
         Golpe *g = &est.golpes[n];
@@ -124,7 +201,7 @@ static void actualizar(void)
         est.segundos = (ahora - t_inicio) / 1000000;
         est.dps = suma / (est.segundos > 0 ? est.segundos : 1);
     }
-    if (dmg > 0 && hp == 0) est.resumen = 240;
+    if (dmg > 0 && hp == 0) { est.resumen = 240; anotar_record(m); }
     else if (est.resumen > 0) est.resumen--;
 
     for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
@@ -133,7 +210,7 @@ static void actualizar(void)
 
     est.aviso = 0;
     if (aviso_brutal > 0) { est.aviso = "BRUTAL!"; aviso_brutal--; }
-    else if (hp * 5 < est.max) est.aviso = "FURIA!";
+    else if (hp > 0 && hp * 5 <= est.max) est.aviso = "CAPTURABLE!";
     else if (est.st == 0) est.aviso = "CANSADO!";
     if (est.aviso != aviso_antes) { aviso_antes = est.aviso; ver_aviso = 60; }
     if (ver_aviso > 0) ver_aviso--; else est.aviso = 0;
@@ -185,7 +262,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         Lienzo l;
         n_vert = 0;
         actualizar();
-        if (monstruo) dibujar(&l, &est);
+        if (monstruo && en_mi_zona()) dibujar(&l, &est);
         if (est.menu) menu(&l, &est);
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
@@ -210,9 +287,16 @@ static void botones(SceCtrlData *pad, int num)
             if (!est.menu) guardar_ajustes();
         } else if (est.menu) {
             int *v[5] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo, &est.recoger };
-            if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + 4) % 5;
-            if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % 5;
-            if (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) *v[est.cursor] = !*v[est.cursor];
+            if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + 6) % 7;
+            if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % 7;
+            if (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) {
+                int paso = (nuevo & PSP_CTRL_RIGHT) ? 1 : -1;
+                if (est.cursor < 5) *v[est.cursor] = !*v[est.cursor];
+                else if (est.cursor == 5) {
+                    est.gremio = (est.gremio + 9 + paso) % 9;
+                    est.sangre = est.furia = 0;
+                } else est.zona = (est.zona + 3 + paso) % 3;
+            }
         } else if (b & PSP_CTRL_SELECT) {
             if (nuevo & PSP_CTRL_DOWN) {
                 est.recoger = !est.recoger;
@@ -221,6 +305,16 @@ static void botones(SceCtrlData *pad, int num)
             }
             if (nuevo & PSP_CTRL_RIGHT) volcar(RUTA "captura.bin");
             if (nuevo & PSP_CTRL_LEFT) volcar(RUTA "normal.bin");
+            if (nuevo & PSP_CTRL_RTRIGGER) volcar_memoria();
+        }
+        if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_RTRIGGER) &&
+            (b & PSP_CTRL_TRIANGLE) && (b & PSP_CTRL_CIRCLE)) {
+            if (est.sangre >= 100 && monstruo) {
+                est.sangre = 0; est.furia = 450;          /* 15 s a 30 FPS */
+            }
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            pulsado = 0;
+            continue;
         }
         if (est.menu) {              /* el juego no recibe botones */
             pad[i].Buttons = 0;
@@ -305,6 +399,7 @@ static void instalar(void)
 int module_start(SceSize args, void *argp)
 {
     cargar_ajustes();
+    cargar_records();
     instalar();
     return 0;
 }
