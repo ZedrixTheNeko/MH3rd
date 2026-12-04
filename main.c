@@ -128,6 +128,55 @@ static void anotar_record(unsigned int m)
     if (f >= 0) { sceIoWrite(f, records, sizeof(records)); sceIoClose(f); }
 }
 
+/* jugador: direcciones confirmadas en el juego (2026-12-04) */
+#define JUG_VIDA        (*(volatile short *)0x09649B16)
+#define JUG_ROJA        (*(volatile short *)0x09649B56)
+#define JUG_VIDA_MAX    (*(volatile short *)0x09649B58)
+#define JUG_AGUANTE     (*(volatile float *)0x09649DF0)
+#define JUG_AGUANTE_MAX (*(volatile short *)0x0964A49A)
+
+static int vida_antes = 0;
+
+static int en_caceria(void)
+{
+    int v = JUG_VIDA, x = JUG_VIDA_MAX;
+    return x >= 50 && x <= 250 && v > 0 && v <= x;
+}
+
+/* Vampiro: todo golpe recibido duele el doble (el extra nunca te mata) */
+static void vigilar_vida(void)
+{
+    int v, d, nueva;
+    if (est.gremio != G_VAMPIRO || !monstruo || !en_caceria()) { vida_antes = 0; return; }
+    v = JUG_VIDA;
+    d = vida_antes - v;
+    if (vida_antes > 0 && d >= 2) {          /* 1 punto puede ser veneno */
+        nueva = v - d;
+        if (nueva < 1) nueva = 1;
+        JUG_ROJA = JUG_ROJA - d > nueva ? JUG_ROJA - d : nueva;
+        JUG_VIDA = nueva;
+        v = nueva;
+    }
+    vida_antes = v;
+}
+
+/* en furia: recuperas el 10% del dano hecho */
+static void robar_vida(int dmg)
+{
+    static int resto = 0;
+    int cura, v;
+    if (!en_caceria()) return;
+    resto += dmg;
+    cura = resto / 10;
+    resto %= 10;
+    if (!cura) return;
+    v = JUG_VIDA + cura;
+    if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+    JUG_VIDA = v;
+    if (JUG_ROJA < v) JUG_ROJA = v;
+    vida_antes = v;
+}
+
 static const char *aviso_antes = 0;
 static int ver_aviso = 0, aviso_brutal = 0;
 
@@ -139,11 +188,12 @@ static void actualizar(void)
 
     est.reloj++;
     est.zona_a = ZONA_A; est.zona_b = ZONA_B;
-    est.val[0] = leer16(0x09649B16);   /* direcciones de los trucos de vida y aguante */
-    est.val[1] = leer16(0x09649B56);
-    est.val[2] = leer16(0x09649B58);
-    est.val[3] = leer16(0x09649DF2);
-    est.val[4] = leer16(0x0964A49A);
+    est.val[0] = JUG_VIDA;
+    est.val[1] = JUG_ROJA;
+    est.val[2] = JUG_VIDA_MAX;
+    est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
+    est.val[4] = JUG_AGUANTE_MAX / 6;
+    vigilar_vida();
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
     if (!m) { monstruo = 0; est.resumen = 0; return; }
@@ -177,6 +227,7 @@ static void actualizar(void)
             if (extra >= hp) extra = hp - 1;
             hp -= extra; dmg += extra;
             *(volatile short *)(m + 0x246) = hp;
+            robar_vida(dmg);
         } else if (!est.furia && est.max > 0) {
             est.sangre += 1 + dmg * 666 / est.max;     /* llena con ~15% de su vida */
             if (est.sangre > 100) est.sangre = 100;
@@ -267,7 +318,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         actualizar();
         if (monstruo && en_mi_zona()) dibujar(&l, &est);
         if (est.menu) menu(&l, &est);
-        else if (est.ver_valores) valores(&l, &est);
+        else if (est.ver_valores && !est.resumen) valores(&l, &est);
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
