@@ -172,6 +172,10 @@ static void robar_vida(int dmg)
     if (!cura) return;
     v = JUG_VIDA + cura;
     if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+    cura = v - JUG_VIDA;
+    if (cura <= 0) return;
+    est.cura = est.cura_t > 0 ? est.cura + cura : cura;
+    est.cura_t = 40;
     JUG_VIDA = v;
     if (JUG_ROJA < v) JUG_ROJA = v;
     vida_antes = v;
@@ -194,6 +198,8 @@ static void actualizar(void)
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
     vigilar_vida();
+    est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1200;
+    if (est.cura_t > 0) est.cura_t--;
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
     if (!m) { monstruo = 0; est.resumen = 0; return; }
