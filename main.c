@@ -1,0 +1,310 @@
+#include <pspkernel.h>
+#include <pspctrl.h>
+#include <pspdisplay.h>
+#include <pspge.h>
+#include "hud.h"
+
+PSP_MODULE_INFO("MHP3HUD", PSP_MODULE_USER, 1, 0);
+
+/* direcciones de NPJB40001 tomadas del mod de cheats */
+#define TABLA_MONSTRUOS 0x0A1B0AE0
+#define TABLA_NOMBRES   0x08A4070C
+#define LOCK_ACTIVO     (*(volatile unsigned char *)0x0B104000)
+#define LOCK_INDICE     (*(volatile unsigned char *)0x0B104001)
+
+#define NID_PEEK  0x3A622550
+#define NID_READ  0x1F803938
+#define NID_FRAME 0x289D82FE
+
+static Estado est;
+static unsigned int monstruo = 0;
+static int suma = 0, msg_t = 0;
+static unsigned int t_inicio = 0, t_golpe = 0;
+static const char *msg = 0;
+
+#define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
+
+static void guardar_ajustes(void)
+{
+    unsigned char a[5] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger };
+    int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, a, 5); sceIoClose(f); }
+}
+
+static void cargar_ajustes(void)
+{
+    unsigned char a[5] = { 1, 1, 1, 0, 1 };
+    int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, a, 5); sceIoClose(f); }
+    est.ver_barra = a[0]; est.ver_dano = a[1]; est.ver_combo = a[2];
+    est.abajo = a[3]; est.recoger = a[4];
+}
+
+static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
+static int leer16(unsigned int a) { return *(volatile short *)a; }
+
+static int es_grande(unsigned int m) { return valido(m) && leer16(m + 0x288) > 400; }
+
+/* solo el objetivo fijado con el truco Lock-On */
+static unsigned int buscar_monstruo(void)
+{
+    volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+    if (LOCK_ACTIVO != 1 || LOCK_INDICE >= 6) return 0;
+    return es_grande(t[LOCK_INDICE]) ? t[LOCK_INDICE] : 0;
+}
+
+static const char *nombre_de(unsigned int m)
+{
+    unsigned int id = *(volatile unsigned char *)(m + 0x62);
+    unsigned int off = *(volatile unsigned int *)(TABLA_NOMBRES + (id + 0x17E) * 4 + 4);
+    if (off == 0 || off >= 0x100000) return "MONSTRUO";
+    return (const char *)(TABLA_NOMBRES + off);
+}
+
+/* copia los datos del monstruo para investigar la captura */
+static void volcar(const char *ruta)
+{
+    int f;
+    if (!monstruo) { msg = "FIJA UN OBJETIVO"; msg_t = 60; return; }
+    f = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    sceIoWrite(f, (const void *)monstruo, 0x1000);
+    sceIoClose(f);
+    msg = "DATOS GUARDADOS"; msg_t = 60;
+}
+
+static const char *aviso_antes = 0;
+static int ver_aviso = 0, aviso_brutal = 0;
+
+static void actualizar(void)
+{
+    static int n = 0;
+    unsigned int m = buscar_monstruo(), ahora = sceKernelGetSystemTimeLow();
+    int hp, i, dmg;
+
+    if (!m) { monstruo = 0; est.resumen = 0; return; }
+    hp = leer16(m + 0x246);
+    if (hp < 0) hp = 0;
+
+    if (m != monstruo) {
+        monstruo = m;
+        est.hp = est.rastro = hp;
+        est.st_max = 1;
+        est.intro = est.temblor = est.combo = est.dps = est.record = 0;
+        est.golpes_n = est.segundos = est.resumen = 0;
+        suma = ver_aviso = aviso_brutal = 0;
+        aviso_antes = 0;
+        for (i = 0; i < 6; i++) est.golpes[i].vida = 0;
+    }
+    est.nombre = nombre_de(m);
+    est.max = leer16(m + 0x288);
+    est.st = leer16(m + 0xBC2);
+    if (est.st > est.st_max) est.st_max = est.st;
+
+    dmg = est.hp - hp;
+    est.hp = hp;
+    if (dmg > 0) {
+        Golpe *g = &est.golpes[n];
+        int prom = est.golpes_n ? suma / est.golpes_n : dmg;
+        n = (n + 1) % 6;
+        g->dmg = dmg;
+        g->vida = 60;
+        g->tam = dmg * 4 < prom * 3 ? 1 : dmg * 4 > prom * 5 ? 3 : 2;
+        if (g->tam == 3) est.temblor = 10;
+        if (est.golpes_n >= 5 && dmg > est.record) aviso_brutal = 45;
+        if (dmg > est.record) est.record = dmg;
+        if (!est.golpes_n) t_inicio = ahora;
+        est.combo = (est.golpes_n && ahora - t_golpe < 4000000) ? est.combo + 1 : 1;
+        t_golpe = ahora;
+        suma += dmg;
+        est.golpes_n++;
+    }
+    if (est.combo && ahora - t_golpe >= 4000000) est.combo = 0;
+    if (est.golpes_n && hp > 0) {
+        est.segundos = (ahora - t_inicio) / 1000000;
+        est.dps = suma / (est.segundos > 0 ? est.segundos : 1);
+    }
+    if (dmg > 0 && hp == 0) est.resumen = 240;
+    else if (est.resumen > 0) est.resumen--;
+
+    for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
+    if (est.rastro > hp) est.rastro -= 1 + (est.rastro - hp) / 20;
+    if (est.rastro < hp) est.rastro = hp;
+
+    est.aviso = 0;
+    if (aviso_brutal > 0) { est.aviso = "BRUTAL!"; aviso_brutal--; }
+    else if (hp * 5 < est.max) est.aviso = "FURIA!";
+    else if (est.st == 0) est.aviso = "CANSADO!";
+    if (est.aviso != aviso_antes) { aviso_antes = est.aviso; ver_aviso = 60; }
+    if (ver_aviso > 0) ver_aviso--; else est.aviso = 0;
+
+    if (est.intro < 30) est.intro++;
+    if (est.temblor > 0) est.temblor--;
+}
+
+static unsigned int lista[32] __attribute__((aligned(16)));
+static PspGeContext contexto __attribute__((aligned(16)));
+
+#define CMD(c, a) lista[n++] = ((unsigned int)(c) << 24) | ((a) & 0x00FFFFFF)
+
+/* envia los rectangulos al GE, sobre el cuadro que se va a mostrar */
+static void enviar(unsigned int destino, int ancho, int formato)
+{
+    unsigned int v = (unsigned int)vert;
+    int n = 0, id;
+
+    sceGeDrawSync(0);
+    sceGeSaveContext(&contexto);
+
+    CMD(0x15, 0);                          /* region */
+    CMD(0x16, 479 | (271 << 10));
+    CMD(0xD4, 0);                          /* recorte */
+    CMD(0xD5, 479 | (271 << 10));
+    CMD(0x9C, destino);                    /* framebuffer */
+    CMD(0x9D, ((destino >> 8) & 0xFF0000) | ancho);
+    CMD(0xD2, formato);
+    CMD(0xD3, 0x101);                      /* modo limpieza: color directo */
+    CMD(0x12, 0x80011C);                   /* color 8888, xyz 16 bits, 2D */
+    CMD(0x10, (v >> 8) & 0x0F0000);
+    CMD(0x01, v);
+    CMD(0x04, (6 << 16) | n_vert);         /* sprites */
+    CMD(0xD3, 0);
+    CMD(0x0F, 0);                          /* finish */
+    CMD(0x0C, 0);                          /* end */
+
+    sceKernelDcacheWritebackRange(vert, n_vert * sizeof(Vertice));
+    sceKernelDcacheWritebackRange(lista, sizeof(lista));
+    id = sceGeListEnQueue(lista, 0, -1, 0);
+    if (id >= 0) sceGeListSync(id, 0);
+    sceGeRestoreContext(&contexto);
+}
+
+static int hook_frame(void *top, int ancho, int formato, int sync)
+{
+    if (top) {
+        Lienzo l;
+        n_vert = 0;
+        actualizar();
+        if (monstruo) dibujar(&l, &est);
+        if (est.menu) menu(&l, &est);
+        if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
+        if (n_vert) enviar((unsigned int)top, ancho, formato);
+    }
+    return sceDisplaySetFrameBuf(top, ancho, formato, sync);
+}
+
+/* SELECT+ARRIBA: menu. SELECT+ABAJO: auto-recoger.
+   SELECT+DERECHA: guardar datos tras CAPTURAR. SELECT+IZQUIERDA: datos normales. */
+static void botones(SceCtrlData *pad, int num)
+{
+    static unsigned int antes = 0, inicio = 0;
+    static int pulsado = 0;
+    int i;
+
+    for (i = 0; i < num; i++) {
+        unsigned int b = pad[i].Buttons;
+        unsigned int nuevo = b & ~antes;
+        antes = b;
+        if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
+            est.menu = !est.menu;
+            if (!est.menu) guardar_ajustes();
+        } else if (est.menu) {
+            int *v[5] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo, &est.recoger };
+            if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + 4) % 5;
+            if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % 5;
+            if (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) *v[est.cursor] = !*v[est.cursor];
+        } else if (b & PSP_CTRL_SELECT) {
+            if (nuevo & PSP_CTRL_DOWN) {
+                est.recoger = !est.recoger;
+                msg = est.recoger ? "RECOGER SI" : "RECOGER NO"; msg_t = 60;
+                guardar_ajustes();
+            }
+            if (nuevo & PSP_CTRL_RIGHT) volcar(RUTA "captura.bin");
+            if (nuevo & PSP_CTRL_LEFT) volcar(RUTA "normal.bin");
+        }
+        if (est.menu) {              /* el juego no recibe botones */
+            pad[i].Buttons = 0;
+            pulsado = 0;
+            continue;
+        }
+        if (!est.recoger || !(b & PSP_CTRL_CIRCLE)) { pulsado = 0; continue; }
+        if (!pulsado) { pulsado = 1; inicio = pad[i].TimeStamp; }
+        unsigned int t = pad[i].TimeStamp - inicio;
+        if (t > 250000 && (((t - 250000) / 70000) & 1) == 0)
+            pad[i].Buttons &= ~PSP_CTRL_CIRCLE;
+    }
+}
+
+static int hook_peek(SceCtrlData *pad, int count)
+{
+    int r = sceCtrlPeekBufferPositive(pad, count);
+    if (r > 0) botones(pad, r);
+    return r;
+}
+
+static int hook_read(SceCtrlData *pad, int count)
+{
+    int r = sceCtrlReadBufferPositive(pad, count);
+    if (r > 0) botones(pad, r);
+    return r;
+}
+
+typedef struct {
+    const char *nombre;
+    unsigned short version, atributos;
+    unsigned char len, vars;
+    unsigned short funcs;
+    unsigned int *nids;
+    unsigned int *stubs;
+} Imports;
+
+static int en_ram(unsigned int a) { return a >= 0x08800000 && a < 0x0A000000 - 0x1000; }
+
+static int igual(const char *s, const char *r)
+{
+    while (*r && *s == *r) { s++; r++; }
+    return *r == 0 && *s == 0;
+}
+
+static void redirigir(unsigned int *stub, void *destino)
+{
+    stub[0] = 0x08000000 | (((unsigned int)destino >> 2) & 0x03FFFFFF);
+    stub[1] = 0;
+    sceKernelDcacheWritebackInvalidateRange(stub, 8);
+    sceKernelIcacheInvalidateRange(stub, 8);
+}
+
+static void instalar(void)
+{
+    unsigned int a;
+    int i;
+
+    for (a = 0x08800000; a < 0x0A000000 - sizeof(Imports); a += 4) {
+        Imports *im = (Imports *)a;
+        int ctrl, disp;
+
+        if (!en_ram((unsigned int)im->nombre) || im->len < 5 || im->len > 7) continue;
+        ctrl = igual(im->nombre, "sceCtrl");
+        disp = igual(im->nombre, "sceDisplay");
+        if (!ctrl && !disp) continue;
+        if (!en_ram((unsigned int)im->nids) || !en_ram((unsigned int)im->stubs)) continue;
+        if (im->funcs > 64) continue;
+
+        for (i = 0; i < im->funcs; i++) {
+            unsigned int *stub = im->stubs + i * 2;
+            if (stub == (unsigned int *)sceCtrlPeekBufferPositive ||
+                stub == (unsigned int *)sceCtrlReadBufferPositive ||
+                stub == (unsigned int *)sceDisplaySetFrameBuf) continue;
+            if (ctrl && im->nids[i] == NID_PEEK) redirigir(stub, hook_peek);
+            if (ctrl && im->nids[i] == NID_READ) redirigir(stub, hook_read);
+            if (disp && im->nids[i] == NID_FRAME) redirigir(stub, hook_frame);
+        }
+    }
+}
+
+int module_start(SceSize args, void *argp)
+{
+    cargar_ajustes();
+    instalar();
+    return 0;
+}
