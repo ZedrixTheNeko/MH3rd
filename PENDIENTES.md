@@ -6,13 +6,15 @@
 - Menu por pestanas y depuracion
 
 ## Siguiente
-- Encontrar vida y aguante reales del jugador
-- Vampiro completo (curarse, doble dano recibido) y animaciones
+- Probar Vampiro completo (robo de vida y doble dano)
+- Animaciones del Vampiro
 - Detectar la captura
 - Gremio del Cazador y despues uno cada vez
 - Separar el dano propio del de los gatos (incierto)
 
 ## Hecho
+- Vida (09649B16, roja 09649B56, max 09649B58) y aguante (float 09649DF0, max 0964A49A)
+- Records por monstruo comprobados
 - Barra de jefe con marco, capturable al 20%, solo en mi zona (A)
 - Dano, combo, DPS, resumen con rango, auto-recoger
 - Funciona en multijugador (cuenta el dano de todos)
