@@ -118,7 +118,7 @@ typedef struct {
     int prueba, luna, luna_usada, frenesi, pacto;
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
-    int zenny, ran_id[3], ran_n[3];     /* SIN CONFIRMAR: para la tienda */
+    int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
     int val[6];                 /* valores del jugador sin confirmar */
 } Estado;
@@ -333,16 +333,28 @@ static void icono(Lienzo *l, int x, int y, int n, int e, unsigned int c)
 
 static const char *const NOMBRE_VAL[6] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA: ", "AGUANTE: ", "AGUANTE MAXIMO: ", "FILO: " };
 
-/* dinero y primeras ranuras de la bolsa, para comprobar direcciones */
+/* primeras 8 ranuras de la bolsa, para anotar los ID */
 static void tienda_datos(Lienzo *l, Estado *e, int x, int y)
 {
-    static const char *const R[3] = { "R1 ID ", "R2 ID ", "R3 ID " };
+    static const char *const R[8] = { "R1 ID ", "R2 ID ", "R3 ID ", "R4 ID ",
+                                      "R5 ID ", "R6 ID ", "R7 ID ", "R8 ID " };
     int i;
-    par(l, x, y, "ZENNY: ", e->zenny, "");
-    for (i = 0; i < 3; i++) {
-        par(l, x, y + 10 + i * 10, R[i], e->ran_id[i], "");
-        par(l, x + 72, y + 10 + i * 10, "CANT ", e->ran_n[i], "");
+    for (i = 0; i < 8; i++) {
+        par(l, x, y + i * 8, R[i], e->ran_id[i], "");
+        par(l, x + 72, y + i * 8, "CANT ", e->ran_n[i], "");
     }
+}
+
+/* recuadro de dinero: sale solo fuera de las misiones */
+static void cartel_dinero(Lienzo *l, Estado *e)
+{
+    if (e->en_caza || e->zenny <= 0 || e->zenny > 9999999 ||
+        e->ran_id[0] > 2000 || e->ran_n[0] > 99) return;      /* titulo o carga */
+    rect(l, 361, 3, 86, 19, RGB(200,170,90));
+    rect(l, 362, 4, 84, 17, RGB(18,12,10));
+    rombo(l, 373, 12, 6, RGB(255,205,70));
+    rombo(l, 373, 12, 3, RGB(160,115,30));
+    par(l, 384, 9, "", e->zenny, " Z");
 }
 
 /* valores en vivo, para jugar mientras se miran */
@@ -351,7 +363,6 @@ static void valores(Lienzo *l, Estado *e)
     int i;
     if (!e->en_caza) return;
     for (i = 0; i < 6; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
-    tienda_datos(l, e, 112, 166);
 }
 
 /* titulo con degradado de oro a brasa */
@@ -610,10 +621,10 @@ static void menu(Lienzo *l, Estado *e)
     if (p == 3) {
         if (e->en_caza)
             for (i = 0; i < 6; i++) par(l, 94, 166 + i * 11, NOMBRE_VAL[i], e->val[i], "");
-        else texto(l, 94, 170, "SIN CACERIA", 1, RGB(150,150,150));
+        else tienda_datos(l, e, 94, 166);          /* en el pueblo: la bolsa */
         par(l, 280, 170, "ZONA: ", e->zona_a, "");
         par(l, 280, 181, "MONSTRUO: ", e->zona_m, "");
-        tienda_datos(l, e, 280, 192);
+        par(l, 280, 192, "ZENNY: ", e->zenny, "");
     }
 
     rect(l, 68, 232, 344, 1, RGB(110,76,40));
