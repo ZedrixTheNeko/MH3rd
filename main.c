@@ -154,6 +154,8 @@ static unsigned int t_select = 0;   /* SELECT = patada: no gasta la sobrecarga *
 static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
 static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
+static unsigned int t_filo = 0;     /* ultima vez que bajo tu filo */
+static int filo_antes = 0, usa_filo = 0;
 
 static void guardar_progreso(void)
 {
@@ -232,9 +234,10 @@ static void vigilar_vida(void)
     v = JUG_VIDA;
     d = vida_antes - v;
     if (vida_antes > 0 && d >= 2) {          /* 1 punto puede ser veneno */
-        nueva = v - d;
+        /* x2 normal; con la barra de sangre llena, x1.5 */
+        nueva = v - (est.sangre >= 100 ? d / 2 : d);
         if (nueva < 1) nueva = 1;
-        JUG_ROJA = JUG_ROJA - d > nueva ? JUG_ROJA - d : nueva;
+        JUG_ROJA = JUG_ROJA - (v - nueva) > nueva ? JUG_ROJA - (v - nueva) : nueva;
         JUG_VIDA = nueva;
         v = nueva;
     }
@@ -342,7 +345,9 @@ static void actualizar(void)
     est.val[2] = JUG_VIDA_MAX;
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
-    est.val[5] = *(volatile short *)0x0964ACF6;   /* filo, SIN CONFIRMAR */
+    est.val[5] = *(volatile short *)0x0964ACF6;   /* filo */
+    if (est.val[5] < filo_antes) t_filo = ahora;
+    filo_antes = est.val[5];
     vigilar_vida();
     est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
     aplicar_mejoras();
@@ -374,6 +379,7 @@ static void actualizar(void)
         est.intro = est.temblor = est.combo = est.dps = est.record = 0;
         est.golpes_n = est.segundos = est.resumen = 0;
         suma = ver_aviso = aviso_brutal = 0;
+        usa_filo = 0;
         est.sangre = est.furia = 0;
         est.luna = est.luna_usada = 0;
         est.impacto = est.golpe_sangre = 0;
@@ -411,10 +417,16 @@ static void actualizar(void)
         }
         if (drena) robar_vida(dmg, drena);                  /* sobre el dano base */
         extra = (dmg * pct + 50) / 100;
-        /* solo si acabas de atacar, para que no lo gaste un gato */
-        /* ni patada de SELECT ni golpes flojos (menos de 2/3 de tu media) */
-        if (est.impacto > 0 && ahora - t_ataque < 1500000 && ahora - t_select > 2500000 &&
-            (!est.golpes_n || dmg * 3 * est.golpes_n >= suma * 2)) {
+        /* cuerpo a cuerpo: solo tu golpe baja tu filo (ni gatos ni amigos).
+           Arco, ballestas o filo en 0: por boton y fuerza del golpe */
+        int con_filo = ahora - t_filo < 150000, mio;
+        if (con_filo) usa_filo = 1;
+        if (usa_filo && est.val[5] > 0)
+            mio = con_filo;
+        else
+            mio = ahora - t_ataque < 1500000 && ahora - t_select > 2500000 &&
+                  (!est.golpes_n || dmg * 3 * est.golpes_n >= suma * 2);
+        if (est.impacto > 0 && mio) {
             extra += dmg * (300 + g->p[P_DANO] * 20) / 100 + est.max * 3 / 100;
             est.golpe_dmg = extra + dmg < hp + dmg ? extra + dmg : hp + dmg - 1;
             est.golpe_sangre = 45;
