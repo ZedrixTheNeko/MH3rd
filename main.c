@@ -136,11 +136,76 @@ static void anotar_record(unsigned int m)
 #define JUG_AGUANTE_MAX (*(volatile short *)0x0964A49A)
 
 static int vida_antes = 0;
+static int prog_cambiado = 0;
+static unsigned int t_combate = 0;
+
+static void guardar_progreso(void)
+{
+    int f = sceIoOpen(RUTA "gremios.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, est.prog, sizeof(est.prog)); sceIoClose(f); prog_cambiado = 0; }
+}
+
+static void cargar_progreso(void)
+{
+    int i, k;
+    int f = sceIoOpen(RUTA "gremios.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, est.prog, sizeof(est.prog)); sceIoClose(f); }
+    for (i = 0; i < 9; i++) {
+        Prog *g = &est.prog[i];
+        if (g->nivel < 1 || g->nivel > NIVEL_MAX) { g->nivel = 1; g->xp = 0; }
+        for (k = 0; k < 5; k++) if (g->p[k] > PUNTOS_MAX) g->p[k] = 0;
+        if (puntos_libres(g) < 0) for (k = 0; k < 5; k++) g->p[k] = 0;
+    }
+}
+
+static void ganar_xp(int xp)
+{
+    Prog *g = &est.prog[est.gremio];
+    if (!est.gremio || g->nivel >= NIVEL_MAX) return;
+    g->xp += xp;
+    prog_cambiado = 1;
+    while (g->nivel < NIVEL_MAX && g->xp >= xp_para(g->nivel)) {
+        g->xp -= xp_para(g->nivel);
+        g->nivel++;
+        msg = "SUBES DE NIVEL!"; msg_t = 90;
+        guardar_progreso();
+    }
+}
+
+/* vida y aguante maximos: base del juego mas las mejoras del gremio puesto */
+static void aplicar_mejoras(void)
+{
+    static int base_v = 0, puesto_v = 0, base_a = 0, puesto_a = 0, estable = 0;
+    int v, a, quiero, antes;
+    const Prog *g = &est.prog[est.gremio];
+
+    if (!est.en_caza) { estable = 0; return; }   /* se recuerda lo puesto: no sumar dos veces */
+    if (estable < 30) { estable++; return; }
+
+    v = JUG_VIDA_MAX;
+    if (v != puesto_v) base_v = puesto_v = v;          /* el juego lo cambio */
+    quiero = base_v + (est.gremio ? g->p[P_VIDA] * 5 : 0);
+    if (quiero > 225) quiero = 225;
+    if (quiero != v) {
+        antes = JUG_VIDA;
+        JUG_VIDA_MAX = puesto_v = quiero;
+        if (antes == v || antes > quiero) { JUG_VIDA = JUG_ROJA = quiero; vida_antes = 0; }
+    }
+
+    a = JUG_AGUANTE_MAX;
+    if (a != puesto_a) base_a = puesto_a = a;
+    quiero = base_a + (est.gremio ? g->p[P_AGUANTE] * 30 : 0);   /* 5 puntos = 30 */
+    if (quiero > 1350) quiero = 1350;
+    if (quiero != a) {
+        JUG_AGUANTE_MAX = puesto_a = quiero;
+        if (JUG_AGUANTE > quiero) JUG_AGUANTE = quiero;
+    }
+}
 
 static int en_caceria(void)
 {
     int v = JUG_VIDA, x = JUG_VIDA_MAX;
-    return x >= 50 && x <= 250 && v > 0 && v <= x;
+    return x >= 50 && x <= 250 && v >= 0 && v <= x;
 }
 
 /* Vampiro: todo golpe recibido duele el doble (el extra nunca te mata) */
@@ -160,15 +225,15 @@ static void vigilar_vida(void)
     vida_antes = v;
 }
 
-/* en furia: recuperas el 10% del dano hecho */
+/* en furia: recuperas del 10% al 45% del dano base */
 static void robar_vida(int dmg)
 {
     static int resto = 0;
     int cura, v;
     if (!en_caceria()) return;
-    resto += dmg;
-    cura = resto / 10;
-    resto %= 10;
+    resto += dmg * (10 + est.prog[G_VAMPIRO].p[P_DRENAR] * 35 / 15);
+    cura = resto / 100;
+    resto %= 100;
     if (!cura) return;
     v = JUG_VIDA + cura;
     if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
@@ -198,7 +263,12 @@ static void actualizar(void)
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
     vigilar_vida();
-    est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1200;
+    est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
+    aplicar_mejoras();
+    /* combate: desde el primer golpe hasta matar, salir o 2 minutos sin pegar */
+    if (est.combate && (!est.en_caza || sceKernelGetSystemTimeLow() - t_combate > 120000000))
+        est.combate = 0;
+    if (prog_cambiado && !(est.reloj % 900)) guardar_progreso();
     if (est.cura_t > 0) est.cura_t--;
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
@@ -229,11 +299,12 @@ static void actualizar(void)
     /* Vampiro: en furia el monstruo recibe un 25% extra; si no, la sangre se llena */
     if (dmg > 0 && est.gremio == G_VAMPIRO) {
         if (est.furia > 0 && hp > 1) {
-            int extra = (dmg + 1) / 2;
+            int extra = (dmg * (50 + est.prog[G_VAMPIRO].p[P_DANO] * 5) + 50) / 100;
             if (extra >= hp) extra = hp - 1;
-            hp -= extra; dmg += extra;
+            hp -= extra;
             *(volatile short *)(m + 0x246) = hp;
-            robar_vida(dmg);
+            robar_vida(dmg);                       /* sobre el dano base */
+            dmg += extra;
         } else if (!est.furia && est.max > 0) {
             est.sangre += 1 + dmg * 666 / est.max;     /* llena con ~15% de su vida */
             if (est.sangre > 100) est.sangre = 100;
@@ -241,6 +312,9 @@ static void actualizar(void)
     }
     est.hp = hp;
     if (dmg > 0) {
+        est.combate = hp > 0;
+        t_combate = ahora;
+        ganar_xp(dmg);
         Golpe *g = &est.golpes[n];
         int prom = est.golpes_n ? suma / est.golpes_n : dmg;
         n = (n + 1) % 6;
@@ -261,7 +335,12 @@ static void actualizar(void)
         est.segundos = (ahora - t_inicio) / 1000000;
         est.dps = suma / (est.segundos > 0 ? est.segundos : 1);
     }
-    if (dmg > 0 && hp == 0) { est.resumen = 240; anotar_record(m); }
+    if (dmg > 0 && hp == 0) {
+        est.resumen = 240;
+        anotar_record(m);
+        ganar_xp(est.max / 3);
+        guardar_progreso();
+    }
     else if (est.resumen > 0) est.resumen--;
 
     for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
@@ -345,7 +424,7 @@ static void botones(SceCtrlData *pad, int num)
         antes = b;
         if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
             est.menu = !est.menu;
-            if (!est.menu) guardar_ajustes();
+            if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
         } else if (est.menu) {
             int p = est.pestana, c;
             if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 3) % 4; est.cursor = 0; }
@@ -363,8 +442,23 @@ static void botones(SceCtrlData *pad, int num)
                     if (c == 0) est.recoger = !est.recoger;
                     else est.zona = (est.zona + 3 + paso) % 3;
                 } else if (p == 2) {
-                    est.gremio = (est.gremio + 9 + paso) % 9;
-                    est.sangre = est.furia = 0;
+                    Prog *g = &est.prog[est.gremio];
+                    if (est.combate) { /* bloqueado en combate */ }
+                    else if (c == 0) {
+                        est.gremio = (est.gremio + 9 + paso) % 9;
+                        est.sangre = est.furia = 0;
+                    } else if (!est.gremio) { }
+                    else if (c == 6) {
+                        if (nuevo & PSP_CTRL_CIRCLE) {
+                            int k;
+                            for (k = 0; k < 5; k++) g->p[k] = 0;
+                            prog_cambiado = 1;
+                        }
+                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO) &&
+                               puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
+                        g->p[c - 1]++;
+                        prog_cambiado = 1;
+                    }
                 } else if (c == 0) est.ver_valores = !est.ver_valores;
                 else if (nuevo & PSP_CTRL_CIRCLE) {
                     if (c == 1) volcar_jugador();
@@ -384,7 +478,8 @@ static void botones(SceCtrlData *pad, int num)
                 if (!monstruo) { msg = "FIJA UN OBJETIVO"; msg_t = 60; }
                 else if (est.sangre < 100) { msg = "FALTA SANGRE"; msg_t = 60; }
                 else {
-                    est.sangre = 0; est.furia = 450;          /* 15 s a 30 FPS */
+                    est.sangre = 0;
+                    est.furia = (15 + est.prog[G_VAMPIRO].p[P_DURACION]) * 30;
                     msg = "FURIA DE SANGRE!"; msg_t = 60;
                 }
             }
@@ -476,6 +571,7 @@ int module_start(SceSize args, void *argp)
 {
     cargar_ajustes();
     cargar_records();
+    cargar_progreso();
     instalar();
     return 0;
 }
