@@ -26,20 +26,21 @@ static const char *msg = 0;
 
 static void guardar_ajustes(void)
 {
-    unsigned char a[7] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
-                           est.gremio, est.zona };
+    unsigned char a[8] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
+                           est.gremio, est.zona, est.rapida };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
-    if (f >= 0) { sceIoWrite(f, a, 7); sceIoClose(f); }
+    if (f >= 0) { sceIoWrite(f, a, 8); sceIoClose(f); }
 }
 
 static void cargar_ajustes(void)
 {
-    unsigned char a[7] = { 1, 1, 1, 0, 1, 0, 1 };
+    unsigned char a[8] = { 1, 1, 1, 0, 1, 0, 1, 1 };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_RDONLY, 0777);
-    if (f >= 0) { sceIoRead(f, a, 7); sceIoClose(f); }
+    if (f >= 0) { sceIoRead(f, a, 8); sceIoClose(f); }
     est.ver_barra = a[0]; est.ver_dano = a[1]; est.ver_combo = a[2];
     est.abajo = a[3]; est.recoger = a[4];
     est.gremio = a[5] % 9; est.zona = a[6] % 3;
+    est.rapida = a[7] != 0;
 }
 
 static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
@@ -368,6 +369,16 @@ static void actualizar(void)
     filo_antes = est.val[5];
     vigilar_vida();
     acelerar_recoleccion();
+    /* Vampiro con la barra llena: +1 de vida por segundo */
+    if (est.gremio == G_VAMPIRO && est.sangre >= 100 && en_caceria() && !(est.reloj % 30)) {
+        int v = JUG_VIDA;
+        if (v > 0 && v < JUG_VIDA_MAX) {
+            v++;
+            JUG_VIDA = v;
+            if (JUG_ROJA < v) JUG_ROJA = v;
+            vida_antes = v;
+        }
+    }
     est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
     aplicar_mejoras();
     /* combate: desde el primer golpe hasta matar, salir o 2 minutos sin pegar */
@@ -588,7 +599,7 @@ static void botones(SceCtrlData *pad, int num)
         {   /* circulo mantenido 0.4 s, sin mover la palanca ni otros botones */
             static unsigned int desde = 0;
             int quieto = pad[i].Lx > 90 && pad[i].Lx < 166 && pad[i].Ly > 90 && pad[i].Ly < 166;
-            if (est.recoger && !est.menu && quieto && (b & PSP_CTRL_CIRCLE) &&
+            if (est.recoger && est.rapida && !est.menu && quieto && (b & PSP_CTRL_CIRCLE) &&
                 !(b & (PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS |
                        PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT))) {
                 if (!desde) desde = pad[i].TimeStamp | 1;
@@ -613,6 +624,7 @@ static void botones(SceCtrlData *pad, int num)
                     *v[c] = !*v[c];
                 } else if (p == 1) {
                     if (c == 0) est.recoger = !est.recoger;
+                    else if (c == 1) est.rapida = !est.rapida;
                     else est.zona = (est.zona + 3 + paso) % 3;
                 } else if (p == 2) {
                     Prog *g = &est.prog[est.gremio];
