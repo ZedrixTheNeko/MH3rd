@@ -47,12 +47,25 @@ static int leer16(unsigned int a) { return *(volatile short *)a; }
 
 static int es_grande(unsigned int m) { return valido(m) && leer16(m + 0x288) > 400; }
 
-/* solo el objetivo fijado con el truco Lock-On */
+/* con el truco Lock-On: el objetivo fijado. Sin el: el monstruo grande de mi zona */
 static unsigned int buscar_monstruo(void)
 {
     volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
-    if (LOCK_ACTIVO != 1 || LOCK_INDICE >= 6) return 0;
-    return es_grande(t[LOCK_INDICE]) ? t[LOCK_INDICE] : 0;
+    unsigned int m, libre = 0;
+    unsigned char zona;
+    int i;
+
+    if (LOCK_ACTIVO == 1 && LOCK_INDICE < 6 && es_grande(t[LOCK_INDICE])) return t[LOCK_INDICE];
+    if (!est.en_caza) return 0;
+    zona = *(volatile unsigned char *)0x096499A6;
+    for (i = 0; i < 6; i++) {
+        m = t[i];
+        if (!es_grande(m) || *(volatile unsigned char *)(m + 0xD6) != zona) continue;
+        if (leer16(m + 0x246) > leer16(m + 0x288)) continue;
+        if (m == ultimo) return m;                  /* seguir con el mismo */
+        if (!libre && leer16(m + 0x246) > 0) libre = m;
+    }
+    return libre;
 }
 
 static const char *nombre_de(unsigned int m)
@@ -136,6 +149,8 @@ static void anotar_record(unsigned int m)
 #define JUG_AGUANTE_MAX (*(volatile short *)0x0964A49A)
 
 static int vida_antes = 0;
+static unsigned int t_ataque = 0;
+static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
 static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
 
@@ -226,12 +241,12 @@ static void vigilar_vida(void)
 }
 
 /* en furia: recuperas del 10% al 45% del dano base */
-static void robar_vida(int dmg)
+static void robar_vida(int dmg, int pct)
 {
     static int resto = 0;
     int cura, v;
     if (!en_caceria()) return;
-    resto += dmg * (10 + est.prog[G_VAMPIRO].p[P_DRENAR] * 35 / 15);
+    resto += dmg * pct;
     cura = resto / 100;
     resto %= 100;
     if (!cura) return;
@@ -267,6 +282,49 @@ static void provisiones(void)
     msg = "PROVISIONES!"; msg_t = 45;
 }
 
+static void pacto_de_sangre(void)
+{
+    int coste, v;
+    if (nivel_vampiro(&est) < 10) { msg = "PACTO: NIVEL 10"; msg_t = 60; return; }
+    if (!est.en_caza || !monstruo || est.furia || est.sangre >= 100) return;
+    coste = JUG_VIDA_MAX / 4;
+    if (JUG_VIDA <= coste) { msg = "POCA VIDA"; msg_t = 45; return; }
+    v = JUG_VIDA - coste;
+    JUG_VIDA = JUG_ROJA = v;
+    vida_antes = v;                         /* no contar como golpe recibido */
+    est.sangre += 50;
+    if (est.sangre > 100) est.sangre = 100;
+    est.pacto = 30;
+    msg = "PACTO DE SANGRE"; msg_t = 45;
+}
+
+static int sangre_lista(void)
+{
+    if (est.furia || est.impacto) return 0;
+    if (!monstruo) { msg = "SIN OBJETIVO"; msg_t = 60; return 0; }
+    if (est.sangre < 100) { msg = "FALTA SANGRE"; msg_t = 60; return 0; }
+    return 1;
+}
+
+static void activar_furia(void)
+{
+    if (!sangre_lista()) return;
+    est.sangre = 0;
+    est.furia = (15 + est.prog[G_VAMPIRO].p[P_DURACION]) * 30;
+    msg = "FURIA DE SANGRE!"; msg_t = 60;
+    if (nivel_vampiro(&est) >= 20 && !est.luna_usada) {
+        est.luna = est.luna_usada = 1;
+        msg_t = 0;
+    }
+}
+
+static void activar_impacto(void)
+{
+    if (!sangre_lista()) return;
+    est.sangre = 0;
+    est.impacto = 600;                       /* 20 segundos para acertar */
+}
+
 static const char *aviso_antes = 0;
 static int ver_aviso = 0, aviso_brutal = 0;
 
@@ -293,6 +351,11 @@ static void actualizar(void)
     if (est.cura_t > 0) est.cura_t--;
     if (est.espera > 0) est.espera--;
     if (est.comio > 0) est.comio--;
+    if (est.pacto > 0) est.pacto--;
+    if (est.impacto > 0) est.impacto--;
+    if (est.golpe_sangre > 0) est.golpe_sangre--;
+    if (!est.en_caza) est.impacto = 0;
+    if (pendiente > 0 && --pendiente == 0) activar_furia();
     if (!est.en_caza) est.espera = 0;
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
@@ -310,6 +373,8 @@ static void actualizar(void)
         est.golpes_n = est.segundos = est.resumen = 0;
         suma = ver_aviso = aviso_brutal = 0;
         est.sangre = est.furia = 0;
+        est.luna = est.luna_usada = 0;
+        est.impacto = est.golpe_sangre = 0;
         aviso_antes = 0;
         for (i = 0; i < 6; i++) est.golpes[i].vida = 0;
     }
@@ -320,18 +385,50 @@ static void actualizar(void)
     if (est.st > est.st_max) est.st_max = est.st;
 
     dmg = est.hp - hp;
-    /* Vampiro: en furia el monstruo recibe un 25% extra; si no, la sangre se llena */
+    /* Vampiro: furia, sed, frenesi y luna carmesi */
+    est.frenesi = 0;
+    if (est.gremio == G_VAMPIRO && est.en_caza && nivel_vampiro(&est) >= 15)
+        est.frenesi = (JUG_VIDA_MAX - JUG_VIDA) * 40 / JUG_VIDA_MAX;
+    if (!est.furia) est.luna = 0;
     if (dmg > 0 && est.gremio == G_VAMPIRO) {
-        if (est.furia > 0 && hp > 1) {
-            int extra = (dmg * (50 + est.prog[G_VAMPIRO].p[P_DANO] * 5) + 50) / 100;
-            if (extra >= hp) extra = hp - 1;
+        const Prog *g = &est.prog[G_VAMPIRO];
+        int pct = est.frenesi, extra, drena = 0;
+        if (est.furia > 0) {
+            pct += 50 + g->p[P_DANO] * 5 + (est.luna ? 25 : 0);
+            drena = 10 + g->p[P_DRENAR] * 35 / 15;
+            if (est.luna) drena = drena * 3 / 2;
+        } else {
+            if (nivel_vampiro(&est) >= 5) drena = 3;
+            if (est.max > 0) {
+                static int resto_s = 0;
+                resto_s += dmg * 400;                  /* llena con el 25% de su vida */
+                est.sangre += resto_s / est.max;
+                resto_s %= est.max;
+                if (est.sangre > 100) est.sangre = 100;
+            }
+        }
+        if (drena) robar_vida(dmg, drena);                  /* sobre el dano base */
+        extra = (dmg * pct + 50) / 100;
+        /* solo si acabas de atacar, para que no lo gaste un gato */
+        if (est.impacto > 0 && ahora - t_ataque < 1500000) {
+            extra += dmg * (300 + g->p[P_DANO] * 20) / 100 + est.max * 3 / 100;
+            est.golpe_dmg = extra + dmg < hp + dmg ? extra + dmg : hp + dmg - 1;
+            est.golpe_sangre = 45;
+            est.temblor = 20;
+            est.impacto = 0;
+            if (est.en_caza) {                              /* cura un 25% */
+                int v = JUG_VIDA + JUG_VIDA_MAX / 4;
+                if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+                JUG_VIDA = v;
+                if (JUG_ROJA < v) JUG_ROJA = v;
+                vida_antes = v;
+            }
+        }
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) {
             hp -= extra;
-            *(volatile short *)(m + 0x246) = hp;
-            robar_vida(dmg);                       /* sobre el dano base */
             dmg += extra;
-        } else if (!est.furia && est.max > 0) {
-            est.sangre += 1 + dmg * 666 / est.max;     /* llena con ~15% de su vida */
-            if (est.sangre > 100) est.sangre = 100;
+            *(volatile short *)(m + 0x246) = hp;
         }
     }
     est.hp = hp;
@@ -458,8 +555,8 @@ static void botones(SceCtrlData *pad, int num)
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
         } else if (est.menu) {
             int p = est.pestana, c;
-            if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 3) % 4; est.cursor = 0; }
-            if (nuevo & PSP_CTRL_RTRIGGER) { est.pestana = (p + 1) % 4; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 4) % 5; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_RTRIGGER) { est.pestana = (p + 1) % 5; est.cursor = 0; }
             p = est.pestana;
             if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + FILAS[p] - 1) % FILAS[p];
             if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % FILAS[p];
@@ -490,7 +587,11 @@ static void botones(SceCtrlData *pad, int num)
                         g->p[c - 1]++;
                         prog_cambiado = 1;
                     }
-                } else if (c == 0) est.ver_valores = !est.ver_valores;
+                } else if (p != 3) { }
+                else if (c == 0) est.ver_valores = !est.ver_valores;
+                else if (c == 4) {                      /* nivel de prueba: 0 5 10 15 20 */
+                    if (!est.combate) est.prueba = (est.prueba + 25 + paso * 5) % 25;
+                }
                 else if (nuevo & PSP_CTRL_CIRCLE) {
                     if (c == 1) volcar_jugador();
                     else volcar(c == 2 ? RUTA "normal.bin" : RUTA "captura.bin");
@@ -511,18 +612,26 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
-        if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_TRIANGLE) &&
-            (((b & PSP_CTRL_RTRIGGER) && (b & PSP_CTRL_CIRCLE)) || (b & PSP_CTRL_SELECT))) {
-            if (!est.furia) {
-                if (!monstruo) { msg = "FIJA UN OBJETIVO"; msg_t = 60; }
-                else if (est.sangre < 100) { msg = "FALTA SANGRE"; msg_t = 60; }
-                else {
-                    est.sangre = 0;
-                    est.furia = (15 + est.prog[G_VAMPIRO].p[P_DURACION]) * 30;
-                    msg = "FURIA DE SANGRE!"; msg_t = 60;
+        if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
+            (b & PSP_CTRL_SQUARE)) {
+            if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) pacto_de_sangre();
+            pad[i].Buttons &= ~PSP_CTRL_SQUARE;
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_RTRIGGER)))   /* tambien al mantener (cargas) */
+            t_ataque = sceKernelGetSystemTimeLow();
+        if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
+            (b & PSP_CTRL_TRIANGLE)) {
+            if (b & PSP_CTRL_CIRCLE) {
+                if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) {
+                    pendiente = 0;
+                    activar_impacto();
                 }
-            }
+            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT))
+                pendiente = 10;               /* un tercio de segundo para el circulo */
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            t_ataque = 0;
             pulsado = 0;
             continue;
         }
