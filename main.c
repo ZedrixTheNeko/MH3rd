@@ -156,6 +156,25 @@ static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
 static unsigned int t_filo = 0;     /* ultima vez que bajo tu filo */
 static int filo_antes = 0, usa_filo = 0;
+static int sobre_primero = 0;       /* primer golpe de la sobrecarga */
+static int recolectando = 0;        /* manteniendo circulo, quieto */
+
+/* velocidad del jugador (del truco "Speed Hack"): solo al recolectar */
+#define JUG_VELOCIDAD   (*(volatile float *)0x0964A594)
+#define VEL_RECOGER     2.5f
+
+static int en_caceria(void);
+
+static void acelerar_recoleccion(void)
+{
+    static int puesto = 0;
+    int si = recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0);
+    if (si && (JUG_VELOCIDAD == 1.0f || puesto)) { JUG_VELOCIDAD = VEL_RECOGER; puesto = 1; }
+    else if (!si && puesto) {
+        if (JUG_VELOCIDAD == VEL_RECOGER) JUG_VELOCIDAD = 1.0f;
+        puesto = 0;
+    }
+}
 
 static void guardar_progreso(void)
 {
@@ -326,7 +345,8 @@ static void activar_impacto(void)
 {
     if (!sangre_lista()) return;
     est.sangre = 0;
-    est.impacto = 600;                       /* 20 segundos para acertar */
+    est.impacto = 210;                       /* 7 segundos activa */
+    sobre_primero = 1;
 }
 
 static const char *aviso_antes = 0;
@@ -349,6 +369,7 @@ static void actualizar(void)
     if (est.val[5] < filo_antes) t_filo = ahora;
     filo_antes = est.val[5];
     vigilar_vida();
+    acelerar_recoleccion();
     est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
     aplicar_mejoras();
     /* combate: desde el primer golpe hasta matar, salir o 2 minutos sin pegar */
@@ -407,7 +428,7 @@ static void actualizar(void)
             if (est.luna) drena = drena * 3 / 2;
         } else {
             if (nivel_vampiro(&est) >= 5) drena = 3;
-            if (est.max > 0) {
+            if (est.max > 0 && !est.impacto) {
                 static int resto_s = 0;
                 resto_s += dmg * 400;                  /* llena con el 25% de su vida */
                 est.sangre += resto_s / est.max;
@@ -426,18 +447,22 @@ static void actualizar(void)
         else
             mio = ahora - t_ataque < 1500000 && ahora - t_select > 2500000 &&
                   (!est.golpes_n || dmg * 3 * est.golpes_n >= suma * 2);
+        /* durante 7 s todos tus golpes pegan x2.5 (x4 con DANO al maximo) */
         if (est.impacto > 0 && mio) {
-            extra += dmg * (300 + g->p[P_DANO] * 20) / 100 + est.max * 3 / 100;
-            est.golpe_dmg = extra + dmg < hp + dmg ? extra + dmg : hp + dmg - 1;
-            est.golpe_sangre = 45;
-            est.temblor = 20;
-            est.impacto = 0;
-            if (est.en_caza) {                              /* cura un 25% */
-                int v = JUG_VIDA + JUG_VIDA_MAX / 4;
-                if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
-                JUG_VIDA = v;
-                if (JUG_ROJA < v) JUG_ROJA = v;
-                vida_antes = v;
+            extra += dmg * (150 + g->p[P_DANO] * 10) / 100;
+            if (sobre_primero) {            /* estallido y cura solo una vez */
+                sobre_primero = 0;
+                extra += est.max * 3 / 100;
+                est.golpe_dmg = extra + dmg < hp + dmg ? extra + dmg : hp + dmg - 1;
+                est.golpe_sangre = 45;
+                est.temblor = 20;
+                if (est.en_caza) {                          /* cura un 25% */
+                    int v = JUG_VIDA + JUG_VIDA_MAX / 4;
+                    if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+                    JUG_VIDA = v;
+                    if (JUG_ROJA < v) JUG_ROJA = v;
+                    vida_antes = v;
+                }
             }
         }
         if (extra >= hp) extra = hp - 1;
@@ -566,6 +591,16 @@ static void botones(SceCtrlData *pad, int num)
         unsigned int b = pad[i].Buttons;
         unsigned int nuevo = b & ~antes;
         antes = b;
+        {   /* circulo mantenido 0.4 s, sin mover la palanca ni otros botones */
+            static unsigned int desde = 0;
+            int quieto = pad[i].Lx > 90 && pad[i].Lx < 166 && pad[i].Ly > 90 && pad[i].Ly < 166;
+            if (est.recoger && !est.menu && quieto && (b & PSP_CTRL_CIRCLE) &&
+                !(b & (PSP_CTRL_TRIANGLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS |
+                       PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT))) {
+                if (!desde) desde = pad[i].TimeStamp | 1;
+                recolectando = pad[i].TimeStamp - desde > 400000;
+            } else { desde = 0; recolectando = 0; }
+        }
         if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
             est.menu = !est.menu;
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
