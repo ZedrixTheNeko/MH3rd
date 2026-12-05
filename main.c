@@ -150,6 +150,7 @@ static void anotar_record(unsigned int m)
 
 static int vida_antes = 0;
 static unsigned int t_ataque = 0;
+static unsigned int t_select = 0;   /* SELECT = patada: no gasta la sobrecarga */
 static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
 static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
@@ -341,6 +342,7 @@ static void actualizar(void)
     est.val[2] = JUG_VIDA_MAX;
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
+    est.val[5] = *(volatile short *)0x0964ACF6;   /* filo, SIN CONFIRMAR */
     vigilar_vida();
     est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
     aplicar_mejoras();
@@ -410,7 +412,9 @@ static void actualizar(void)
         if (drena) robar_vida(dmg, drena);                  /* sobre el dano base */
         extra = (dmg * pct + 50) / 100;
         /* solo si acabas de atacar, para que no lo gaste un gato */
-        if (est.impacto > 0 && ahora - t_ataque < 1500000) {
+        /* ni patada de SELECT ni golpes flojos (menos de 2/3 de tu media) */
+        if (est.impacto > 0 && ahora - t_ataque < 1500000 && ahora - t_select > 2500000 &&
+            (!est.golpes_n || dmg * 3 * est.golpes_n >= suma * 2)) {
             extra += dmg * (300 + g->p[P_DANO] * 20) / 100 + est.max * 3 / 100;
             est.golpe_dmg = extra + dmg < hp + dmg ? extra + dmg : hp + dmg - 1;
             est.golpe_sangre = 45;
@@ -619,6 +623,7 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
+        if (b & PSP_CTRL_SELECT) t_select = sceKernelGetSystemTimeLow();
         if (!est.menu && (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_RTRIGGER)))   /* tambien al mantener (cargas) */
             t_ataque = sceKernelGetSystemTimeLow();
         if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
