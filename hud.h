@@ -19,7 +19,7 @@ typedef struct { int sin_uso; } Lienzo;
 
 /* cada rectangulo son dos vertices (sprite) que dibuja el GE */
 typedef struct { unsigned int color; short x, y, z, relleno; } Vertice;
-#define MAX_VERT 16000
+#define MAX_VERT 28000
 static Vertice vert[MAX_VERT] __attribute__((aligned(16)));
 static int n_vert = 0;
 
@@ -107,8 +107,13 @@ typedef struct {
     Prog prog[9];
     int combate, subio;
     int espera, comio, bono;     /* cazador: cuadros de espera y de efecto */
+    int prueba, luna, luna_usada, frenesi, pacto;
+    int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
     int val[5];                 /* valores del jugador sin confirmar */
 } Estado;
+
+/* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
+static int nivel_vampiro(const Estado *e) { return e->prueba ? e->prueba : e->prog[7].nivel; }
 
 static void barra(Lienzo *l, int x, int y, int w, int h, int v, int rastro, int max,
                   unsigned int claro, unsigned int oscuro)
@@ -231,9 +236,9 @@ static void barra_sangre(Lienzo *l, Estado *e)
         int cae = e->reloj % 18;
         rect(l, 114 + lleno - 3, y + 6 + cae / 2, 2, 3, RGB(200,15,30));
     }
-    texto(l, 114, y + 8, e->furia ? "FURIA DE SANGRE" : e->sangre >= 100 ? "SELECT TRI" : "SANGRE",
+    texto(l, 114, y + 8, e->furia ? "FURIA DE SANGRE" : e->impacto ? "GOLPEA!" : e->sangre >= 100 ? "SELECT TRI   MAS CIR" : "SANGRE",
           1, c);
-    par(l, 210, y + 8, "NV ", pr->nivel, "");
+    par(l, 210, y + 8, "NV ", nivel_vampiro(e), "");
 }
 
 /* borde, goteo y estallido al activar */
@@ -290,7 +295,8 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[4] = { 4, 2, 7, 4 };
+static const int FILAS[5] = { 4, 2, 7, 5, 1 };
+
 
 enum { I_OJO, I_ESPADA, I_ESCUDO, I_RUEDA, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO };
 static const unsigned char ICONOS[10][8] = {
@@ -351,6 +357,71 @@ static void zarpazo(Lienzo *l, int x, int y, int sentido)
         }
 }
 
+static const char *titulo_vampiro(int n)
+{
+    return n >= 20 ? "SENOR CARMESI" : n >= 15 ? "FRENETICO" : n >= 10 ? "PACTADO" :
+           n >= 5 ? "SEDIENTO" : "NEOFITO";
+}
+
+/* emblema propio: gota con colmillos */
+static void emblema(Lienzo *l, int x, int y)
+{
+    static const unsigned short G[16] = { 0x0180,0x0180,0x03C0,0x07E0,0x0FF0,0x1FF8,0x3FFC,0x3FFC,
+                                          0x7FFE,0x7FFE,0x6666,0x6666,0x366C,0x3FFC,0x1FF8,0x07E0 };
+    int i, j;
+    rombo(l, x + 24, y + 24, 34, RGB(200,170,90));
+    rombo(l, x + 24, y + 24, 31, RGB(28,8,10));
+    for (j = 0; j < 16; j++)
+        for (i = 0; i < 16; i++)
+            if (G[j] & (0x8000 >> i))
+                rect(l, x + i * 3, y + j * 3, 3, 3,
+                     (j >= 10 && j <= 12) ? RGB(240,225,200) : RGB(220 - j * 6, 25, 35));
+}
+
+static void poderes(Lienzo *l, Estado *e)
+{
+    static const char *const NOM[4] = { "SED", "PACTO", "FRENESI", "LUNA CARMESI" };
+    static const char *const DES[4] = { "ROBAS 3/100 SIN FURIA",
+        "SELECT CUADRADO: VIDA POR SANGRE", "MENOS VIDA, MAS DANO",
+        "PRIMERA FURIA DE CADA CAZA" };
+    int i, n = nivel_vampiro(e);
+
+    if (e->gremio != G_VAMPIRO) {
+        centrado(l, 140, e->gremio == 1 ? "PODERES DEL CAZADOR: PRONTO" : "ELIGE VAMPIRO", 1,
+                 RGB(170,170,170));
+        return;
+    }
+    emblema(l, 90, 94);
+    texto(l, 160, 86, titulo_vampiro(n), 2, RGB(235,50,55));
+    texto(l, 160, 104, "SELECT TRI CIR: IMPACTO DE SANGRE", 1, RGB(255,150,130));
+    if (e->prueba) par(l, 160, 116, "NIVEL DE PRUEBA ", n, "");
+    else par(l, 160, 116, "NIVEL ", n, "");
+    for (i = 0; i < 4; i++) {
+        int pide = 5 * (i + 1), y = 136 + i * 23, si = n >= pide;
+        rect(l, 72, y - 2, 4, 18, si ? RGB(225,55,45) : RGB(60,50,45));
+        texto(l, 150, y, NOM[i], 1, si ? RGB(255,215,80) : RGB(110,100,95));
+        texto(l, 150, y + 10, DES[i], 1, si ? RGB(215,208,195) : RGB(80,74,70));
+        if (si) texto(l, 360, y, "ACTIVA", 1, RGB(110,230,110));
+        else par(l, 354, y, "NIVEL ", pide, "");
+    }
+}
+
+/* luna roja que asciende durante la furia definitiva */
+static void luna_carmesi(Lienzo *l, Estado *e, int paso)
+{
+    int cx = 345, cy = paso < 40 ? 220 - paso * 2 : 140, r = 22, y, x;
+    for (y = -r; y <= r; y += 2) {
+        for (x = 0; (x + 1) * (x + 1) + y * y <= r * r; x++) ;
+        rect(l, cx - x, cy + y, 2 * x, 2, (e->reloj & 16) ? RGB(215,25,40) : RGB(185,15,35));
+    }
+    rect(l, cx - 9, cy - 8, 8, 6, RGB(130,8,25));
+    rect(l, cx + 3, cy + 5, 11, 7, RGB(130,8,25));
+    for (x = 0; x < 14; x++)                    /* brasas que suben */
+        rect(l, 12 + x * 34, 266 - (e->reloj * (2 + x % 3) + x * 41) % 120, 3, 3,
+             RGB(255,60,50));
+    if (paso < 75) centrado(l, 112, "LUNA CARMESI", 3, RGB(255,70,60));
+}
+
 static void marco_menu(Lienzo *l)
 {
     unsigned int oro = RGB(200,170,90), bronce = RGB(110,76,40);
@@ -369,18 +440,20 @@ static void marco_menu(Lienzo *l)
 
 static void menu(Lienzo *l, Estado *e)
 {
-    static const char *const PEST[4] = { "HUD", "CAZA", "GREMIO", "DEPURAR" };
-    static const char *const OP[4][7] = {
+    static const char *const PEST[5] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES" };
+    static const char *const OP[5][7] = {
         { "BARRA", "DANO", "COMBO Y DPS", "POSICION" },
         { "AUTO RECOGER", "SOLO MI ZONA" },
         { "GREMIO", "VIDA", "AGUANTE", "DRENAR", "DURACION FURIA", "DANO FURIA",
           "REINICIAR PUNTOS" },
-        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR CAPTURA" } };
-    static const unsigned char ICO[4][7] = {
+        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR CAPTURA", "NIVEL PRUEBA" },
+        { "" } };
+    static const unsigned char ICO[5][7] = {
         { I_VIDA, I_LLAMA, I_ESPADA, I_OJO },
         { I_GOTA, I_OJO },
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
-        { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA } };
+        { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA, I_ESCUDO },
+        { I_ESCUDO } };
     const Prog *g = &e->prog[e->gremio];
     int i, p = e->pestana;
 
@@ -390,15 +463,17 @@ static void menu(Lienzo *l, Estado *e)
     centrado(l, 16, "MONSTER HUNTER 3RD", 1, RGB(210,200,180));
     titulo(l, 27, "INFINITE", 3);
 
-    for (i = 0; i < 4; i++) {
-        int x = 68 + i * 87;
+    for (i = 0; i < 5; i++) {
+        int x = 68 + i * 69;
         unsigned int c = i == p ? RGB(255,225,150) : RGB(125,115,105);
-        rect(l, x, 54, 83, 19, i == p ? RGB(200,170,90) : RGB(60,48,38));
-        rect(l, x + 1, 55, 81, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
-        icono(l, x + 7, 59, i, 1, c);
-        texto(l, x + 50 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
+        rect(l, x, 54, 68, 19, i == p ? RGB(200,170,90) : RGB(60,48,38));
+        rect(l, x + 1, 55, 66, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
+        icono(l, x + 4, 59, i < 4 ? i : I_GOTA, 1, c);
+        texto(l, x + 40 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
     }
 
+    if (p == 4) poderes(l, e);
+    else
     for (i = 0; i < FILAS[p]; i++) {
         const char *v = "";
         int y = 81 + i * 17, sel = i == e->cursor, apagada = 0;
@@ -422,7 +497,9 @@ static void menu(Lienzo *l, Estado *e)
                         (i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : e->ver_combo) ? "SI" : "NO";
         else if (p == 1) v = i == 0 ? (e->recoger ? "SI" : "NO") :
                         e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
-        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : "CIRCULO";
+        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : i < 4 ? "CIRCULO" :
+                 e->prueba == 5 ? "5" : e->prueba == 10 ? "10" : e->prueba == 15 ? "15" :
+                 e->prueba == 20 ? "20" : "NO";
         else if (i == 0) v = GREMIOS[e->gremio];
 
         if (p == 2 && i >= 1 && i <= 5) {
@@ -460,10 +537,10 @@ static void menu(Lienzo *l, Estado *e)
     }
     if (p == 3) {
         if (e->en_caza)
-            for (i = 0; i < 5; i++) par(l, 94, 156 + i * 11, NOMBRE_VAL[i], e->val[i], "");
-        else texto(l, 94, 156, "SIN CACERIA", 1, RGB(150,150,150));
-        par(l, 280, 156, "ZONA: ", e->zona_a, "");
-        par(l, 280, 167, "MONSTRUO: ", e->zona_m, "");
+            for (i = 0; i < 5; i++) par(l, 94, 170 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+        else texto(l, 94, 170, "SIN CACERIA", 1, RGB(150,150,150));
+        par(l, 280, 170, "ZONA: ", e->zona_a, "");
+        par(l, 280, 181, "MONSTRUO: ", e->zona_m, "");
     }
 
     rect(l, 68, 232, 344, 1, RGB(110,76,40));
@@ -491,6 +568,43 @@ static void dibujar(Lienzo *l, Estado *e)
     if (e->resumen > 0) { resumen(l, e); return; }
     if (e->hp <= 0) return;
     if (e->furia) efectos_furia(l, e);
+    if (e->furia && e->luna) {
+        int paso = (15 + e->prog[G_VAMPIRO].p[P_DURACION]) * 30 - e->furia;
+        if (paso < 75) luna_carmesi(l, e, paso);          /* solo la entrada */
+        else texto(l, 114, e->abajo ? 200 : 110, "LUNA CARMESI", 1, RGB(255,70,60));
+    }
+    if (e->impacto > 0) {                     /* sobrecarga: rayos junto a la barra */
+        int y = e->abajo ? 222 : 70;
+        for (i = 0; i < 10; i++) {
+            int x = 114 + i * 10 + (e->reloj * 3 + i * 7) % 9;
+            rect(l, x, y - 3 + (e->reloj + i) % 4, 2, 4, RGB(255,230,230));
+            rect(l, x + 2, y + 3 + (e->reloj + i * 3) % 4, 2, 3, RGB(255,60,60));
+        }
+        centrado(l, e->abajo ? 188 : 122, "SOBRECARGA!", (e->reloj & 8) ? 2 : 1, RGB(255,80,70));
+    }
+    if (e->golpe_sangre > 0) {                /* estallido */
+        int paso = 45 - e->golpe_sangre, k;
+        char t[16];
+        if (paso < 14)
+            for (k = 0; k < 24; k++) {        /* esquirlas en 8 direcciones */
+                static const signed char D[8][2] = { {10,0},{7,7},{0,10},{-7,7},{-10,0},{-7,-7},{0,-10},{7,-7} };
+                int r = paso * (2 + k / 8);
+                rect(l, 240 + D[k % 8][0] * r / 2, 136 + D[k % 8][1] * r / 3, 7 - k / 8 * 2,
+                     7 - k / 8 * 2, k < 8 ? RGB(255,220,200) : RGB(235,25,40));
+            }
+        numero(t, e->golpe_dmg);
+        centrado(l, 112, t, 5, RGB(255,70,50));
+        centrado(l, 152, "IMPACTO DE SANGRE", 2, RGB(255,200,180));
+    }
+    if (e->gremio == G_VAMPIRO) {
+        int y = e->abajo ? 210 : 100;
+        if (e->frenesi) par(l, 114, y, "FRENESI MAS ", e->frenesi, "/100");
+        if (e->pacto > 0) {                    /* sangre que vuela a la barra */
+            for (i = 0; i < 8; i++)
+                rect(l, 240 - (240 - 150) * (30 - e->pacto) / 30 + (i * 13) % 31 - 15,
+                     170 - 96 * (30 - e->pacto) / 30 + (i * 7) % 19, 4, 4, RGB(230,25,40));
+        }
+    }
     if (e->cura_t > 0) {                      /* vida robada, sube flotando */
         char c[16], *p = c;
         const char *s = "VIDA ";
