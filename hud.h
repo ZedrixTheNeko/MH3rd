@@ -109,7 +109,7 @@ typedef struct {
     int espera, comio, bono;     /* cazador: cuadros de espera y de efecto */
     int prueba, luna, luna_usada, frenesi, pacto;
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
-    int val[5];                 /* valores del jugador sin confirmar */
+    int val[6];                 /* valores del jugador sin confirmar */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -320,14 +320,14 @@ static void icono(Lienzo *l, int x, int y, int n, int e, unsigned int c)
             if (ICONOS[n][j] & (0x80 >> i)) rect(l, x + i * e, y + j * e, e, e, c);
 }
 
-static const char *const NOMBRE_VAL[5] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA: ", "AGUANTE: ", "AGUANTE MAXIMO: " };
+static const char *const NOMBRE_VAL[6] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA: ", "AGUANTE: ", "AGUANTE MAXIMO: ", "FILO: " };
 
 /* valores en vivo, para jugar mientras se miran */
 static void valores(Lienzo *l, Estado *e)
 {
     int i;
     if (!e->en_caza) return;
-    for (i = 0; i < 5; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+    for (i = 0; i < 6; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
 }
 
 /* titulo con degradado de oro a brasa */
@@ -537,7 +537,7 @@ static void menu(Lienzo *l, Estado *e)
     }
     if (p == 3) {
         if (e->en_caza)
-            for (i = 0; i < 5; i++) par(l, 94, 170 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+            for (i = 0; i < 6; i++) par(l, 94, 166 + i * 11, NOMBRE_VAL[i], e->val[i], "");
         else texto(l, 94, 170, "SIN CACERIA", 1, RGB(150,150,150));
         par(l, 280, 170, "ZONA: ", e->zona_a, "");
         par(l, 280, 181, "MONSTRUO: ", e->zona_m, "");
