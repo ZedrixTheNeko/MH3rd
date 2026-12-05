@@ -117,6 +117,8 @@ typedef struct {
     int espera, comio, bono;     /* cazador: cuadros de espera y de efecto */
     int prueba, luna, luna_usada, frenesi, pacto;
     int rapida;                 /* recoleccion rapida si/no */
+    int menu_caza, pag;         /* menu reducido de caza */
+    int zenny, ran_id[3], ran_n[3];     /* SIN CONFIRMAR: para la tienda */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
     int val[6];                 /* valores del jugador sin confirmar */
 } Estado;
@@ -331,12 +333,25 @@ static void icono(Lienzo *l, int x, int y, int n, int e, unsigned int c)
 
 static const char *const NOMBRE_VAL[6] = { "VIDA: ", "VIDA ROJA: ", "VIDA MAXIMA: ", "AGUANTE: ", "AGUANTE MAXIMO: ", "FILO: " };
 
+/* dinero y primeras ranuras de la bolsa, para comprobar direcciones */
+static void tienda_datos(Lienzo *l, Estado *e, int x, int y)
+{
+    static const char *const R[3] = { "R1 ID ", "R2 ID ", "R3 ID " };
+    int i;
+    par(l, x, y, "ZENNY: ", e->zenny, "");
+    for (i = 0; i < 3; i++) {
+        par(l, x, y + 10 + i * 10, R[i], e->ran_id[i], "");
+        par(l, x + 72, y + 10 + i * 10, "CANT ", e->ran_n[i], "");
+    }
+}
+
 /* valores en vivo, para jugar mientras se miran */
 static void valores(Lienzo *l, Estado *e)
 {
     int i;
     if (!e->en_caza) return;
     for (i = 0; i < 6; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+    tienda_datos(l, e, 112, 166);
 }
 
 /* titulo con degradado de oro a brasa */
@@ -598,6 +613,7 @@ static void menu(Lienzo *l, Estado *e)
         else texto(l, 94, 170, "SIN CACERIA", 1, RGB(150,150,150));
         par(l, 280, 170, "ZONA: ", e->zona_a, "");
         par(l, 280, 181, "MONSTRUO: ", e->zona_m, "");
+        tienda_datos(l, e, 280, 192);
     }
 
     rect(l, 68, 232, 344, 1, RGB(110,76,40));
@@ -605,7 +621,7 @@ static void menu(Lienzo *l, Estado *e)
     else centrado(l, 238, "L R: PESTANA    CIRCULO: ELEGIR", 1, RGB(160,150,135));
     centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(120,112,102));
 
-    if (quieto > 20 && (p != 4 || vam)) {
+    if (quieto > 90 && (p != 4 || vam)) {      /* 3 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };
@@ -619,8 +635,110 @@ static void menu(Lienzo *l, Estado *e)
         else if (c == 6) d = RE;
         else if (c <= 2) d = AY_GRE[c];
         else d = vam ? AY_VAM[c - 3] : h ? AY_CAZ[c - 3] : NO;
-        cartel(l, ysel, quieto - 20, d);
+        cartel(l, ysel, quieto - 90, d);
     }
+    dy_menu = 0;
+}
+
+/* menu reducido: solo dentro de una caceria */
+static const int FILAS_CAZA[3] = { 1, 6, 8 };
+
+static void menu_caza(Lienzo *l, Estado *e)
+{
+    static const char *const PEST[3] = { "ESTADO", "PODERES", "AJUSTES" };
+    static const char *const AJ[8] = { "BARRA", "DANO", "COMBO Y DPS", "POSICION", "AUTO RECOGER",
+        "RECOGIDA RAPIDA", "VER VALORES", "GUARDAR CAPTURA" };
+    static const char *const HAB[6] = { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO",
+        "FRENESI", "LUNA CARMESI" };
+    static const char *const BOT[2] = { "SELECT TRI", "SELECT TRI CIR" };
+    static int antes = -1, quieto = 0, ult = 0, abre = 0;
+    const Prog *g = &e->prog[e->gremio];
+    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, p = e->pag, c = e->cursor;
+    int i, y, onda = e->reloj & 31;
+
+    if (onda > 15) onda = 31 - onda;
+    if ((unsigned int)(e->reloj - ult) > 3) { abre = 8; antes = -1; }
+    ult = e->reloj;
+    if (antes != p * 16 + c) { antes = p * 16 + c; quieto = 0; }
+    else if (quieto < 1000) quieto++;
+    dy_menu = abre * abre / 2;
+    if (abre) abre--;
+
+    rect(l, 100, 34, 280, 204, RGB(200,170,90));
+    rect(l, 102, 36, 276, 200, RGB(12,9,9));
+    rombo(l, 101, 35, 5, RGB(160,28,22));
+    rombo(l, 379, 35, 5, RGB(160,28,22));
+    for (i = 0; i < 3; i++) {
+        int x = 106 + i * 90;
+        rect(l, x, 40, 88, 17, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
+        rect(l, x + 1, 41, 86, 15, i == p ? RGB(115,28,22) : RGB(26,20,18));
+        texto(l, x + 44 - largo(PEST[i]) * 3, 45, PEST[i], 1,
+              i == p ? RGB(255,235,170) : RGB(125,115,105));
+    }
+
+    if (p == 0) {
+        titulo(l, 64, GREMIOS[e->gremio], 2);
+        if (!e->gremio) centrado(l, 110, "ELIGE GREMIO EN EL PUEBLO", 1, RGB(215,208,195));
+        else {
+            int max = xp_para(g->nivel);
+            par(l, 112, 84, "NIVEL ", g->nivel, "/21");
+            barra(l, 180, 85, 130, 5, g->nivel >= NIVEL_MAX ? 130 : g->xp * 130 / max, 0, 130,
+                  RGB(190,120,255), RGB(120,60,200));
+            par(l, 320, 84, "PTS ", puntos_libres(g), "");
+            par(l, 112, 98, "VIDA +", g->p[0] * 5, "");
+            par(l, 240, 98, "AGUANTE +", g->p[1] * 5, "");
+            rect(l, 112, 111, 256, 1, RGB(110,76,40));
+            texto(l, 112, 117, "ACTIVO AHORA", 1, RGB(255,200,90));
+            y = 131;
+            if (vam) {
+                par(l, 112, y, "SANGRE ", e->sangre, "%"); y += 13;
+                if (e->furia) { par(l, 112, y, "FURIA: ", (e->furia + 29) / 30, " S"); y += 13; }
+                if (e->impacto) { par(l, 112, y, "IMPACTO ARMADO: ", (e->impacto + 29) / 30, " S"); y += 13; }
+                if (e->frenesi) { par(l, 112, y, "FRENESI: +", e->frenesi, "% DANO"); y += 13; }
+                texto(l, 112, y, e->sangre >= 100 ? "DANO RECIBIDO X1.5" : "DANO RECIBIDO X2", 1,
+                      RGB(255,140,120)); y += 13;
+                if (e->sangre >= 100) texto(l, 112, y, "+1 DE VIDA POR SEGUNDO", 1, RGB(120,230,120));
+            } else if (caz) {
+                if (e->espera) par(l, 112, y, "PROVISIONES EN ", (e->espera + 29) / 30, " S");
+                else texto(l, 112, y, "PROVISIONES LISTAS", 1, RGB(120,230,120));
+            }
+        }
+    } else if (p == 1 && !vam) {
+        centrado(l, 100, caz ? "PROVISIONES" : "SIN PODERES", 1, RGB(255,215,80));
+        if (caz) centrado(l, 118, "SELECT TRIANGULO: CURA Y AGUANTE", 1, RGB(215,208,195));
+    } else {
+        int paso = p == 1 ? 18 : 17;
+        for (i = 0; i < FILAS_CAZA[p]; i++) {
+            int sel = i == c, apagada = p == 1 && i >= 2 && nivel_vampiro(e) < 5 * (i - 1);
+            unsigned int col = sel ? RGB(255,255,225) : apagada ? RGB(85,80,78) : RGB(180,170,155);
+            y = 66 + i * paso;
+            if (sel) {
+                rect(l, 106, y - 5, 268, 16, RGB(130 + onda * 5,70 + onda * 3,30));
+                rect(l, 107, y - 4, 266, 14, RGB(66 + onda,28,20));
+                rect(l, 106, y - 4, 4, 14, RGB(255,200,70));
+            }
+            texto(l, 116, y, p == 1 ? HAB[i] : AJ[i], 1, col);
+            if (p == 1) {
+                if (i < 2) texto(l, 368 - largo(BOT[i]) * 6, y, BOT[i], 1,
+                                 e->sangre >= 100 ? RGB(120,230,120) : RGB(255,160,110));
+                else if (!apagada) texto(l, 332, y, "ACTIVA", 1, RGB(110,230,110));
+                else par(l, 320, y, "NIVEL ", 5 * (i - 1), "");
+            } else {
+                int v = i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : i == 2 ? e->ver_combo :
+                        i == 4 ? e->recoger : i == 5 ? e->rapida : e->ver_valores;
+                const char *t = i == 3 ? (e->abajo ? "ABAJO" : "ARRIBA") : i == 7 ? "CIRCULO" :
+                                v ? "SI" : "NO";
+                texto(l, 368 - largo(t) * 6, y, t, 1, col);
+            }
+        }
+        if (p == 1) {
+            centrado(l, 182, "BARRA LLENA: ELIGE FURIA O IMPACTO", 1, RGB(255,150,130));
+            if (quieto > 90) cartel(l, 66 + c * paso, quieto - 90, AY_POD[c]);
+        } else if (quieto > 90 && c >= 4 && c < 6)
+            cartel(l, 66 + c * paso, quieto - 90, AY_CAZA[c - 4]);
+    }
+    centrado(l, 214, "L R: PESTANA", 1, RGB(160,150,135));
+    centrado(l, 225, "SELECT Y ARRIBA: CERRAR", 1, RGB(120,112,102));
     dy_menu = 0;
 }
 
