@@ -365,8 +365,8 @@ static void actualizar(void)
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
     est.val[5] = *(volatile short *)0x0964ACF6;   /* filo */
-    est.zenny = *(volatile int *)0x09FAC8D4;            /* SIN CONFIRMAR */
-    for (int k = 0; k < 3; k++) {                       /* bolsa: id y cantidad */
+    est.zenny = *(volatile int *)0x09FAC8D4;            /* dinero */
+    for (int k = 0; k < 8; k++) {                       /* bolsa: id y cantidad */
         est.ran_id[k] = *(volatile unsigned short *)(0x09FAF7FE + k * 4);
         est.ran_n[k] = *(volatile unsigned short *)(0x09FAF800 + k * 4);
     }
@@ -578,6 +578,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (monstruo && en_mi_zona() && !est.menu) dibujar(&l, &est);   /* el menu tapa todo */
         if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
+        if (!est.menu) cartel_dinero(&l, &est);
         if (est.gremio == G_CAZADOR && !est.menu && !est.resumen && est.en_caza &&
             (est.espera || (monstruo && en_mi_zona())))
             barra_cazador(&l, &est);
