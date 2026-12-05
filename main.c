@@ -167,7 +167,7 @@ static void ganar_xp(int xp)
     while (g->nivel < NIVEL_MAX && g->xp >= xp_para(g->nivel)) {
         g->xp -= xp_para(g->nivel);
         g->nivel++;
-        msg = "SUBES DE NIVEL!"; msg_t = 90;
+        est.subio = 150;                      /* 5 segundos */
         guardar_progreso();
     }
 }
@@ -246,6 +246,27 @@ static void robar_vida(int dmg)
     vida_antes = v;
 }
 
+/* Cazador: recupera vida y aguante de golpe */
+static void provisiones(void)
+{
+    const Prog *g = &est.prog[G_CAZADOR];
+    int v, max;
+    float a, tope;
+    if (!est.en_caza || JUG_VIDA <= 0) return;
+    if (est.espera) { msg = "AUN NO"; msg_t = 40; return; }
+    max = JUG_VIDA_MAX;
+    v = JUG_VIDA + max * (30 + g->p[2] * 2) / 100;          /* 30% a 60% */
+    if (v > max) v = max;
+    JUG_VIDA = v;
+    if (JUG_ROJA < v) JUG_ROJA = v;
+    tope = JUG_AGUANTE_MAX;
+    a = JUG_AGUANTE + tope * (50 + g->p[4] * 50 / 15) / 100.0f;   /* 50% a 100% */
+    JUG_AGUANTE = a > tope ? tope : a;
+    est.espera = (60 - 2 * g->p[3]) * 30;                    /* 60 a 30 segundos */
+    est.comio = 45;
+    msg = "PROVISIONES!"; msg_t = 45;
+}
+
 static const char *aviso_antes = 0;
 static int ver_aviso = 0, aviso_brutal = 0;
 
@@ -270,6 +291,9 @@ static void actualizar(void)
         est.combate = 0;
     if (prog_cambiado && !(est.reloj % 900)) guardar_progreso();
     if (est.cura_t > 0) est.cura_t--;
+    if (est.espera > 0) est.espera--;
+    if (est.comio > 0) est.comio--;
+    if (!est.en_caza) est.espera = 0;
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
     if (!m) { monstruo = 0; est.resumen = 0; return; }
@@ -338,7 +362,9 @@ static void actualizar(void)
     if (dmg > 0 && hp == 0) {
         est.resumen = 240;
         anotar_record(m);
-        ganar_xp(est.max / 3);
+        est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
+                   (est.segundos < 180 ? 50 : est.segundos < 360 ? 25 : 0) / 100;
+        ganar_xp(est.max / 3 + est.bono);
         guardar_progreso();
     }
     else if (est.resumen > 0) est.resumen--;
@@ -401,9 +427,14 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         Lienzo l;
         n_vert = 0;
         actualizar();
-        if (monstruo && en_mi_zona()) dibujar(&l, &est);
+        if (monstruo && en_mi_zona() && !est.menu) dibujar(&l, &est);   /* el menu tapa todo */
         if (est.menu) menu(&l, &est);
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
+        if (est.gremio == G_CAZADOR && !est.menu && !est.resumen && est.en_caza &&
+            (est.espera || (monstruo && en_mi_zona())))
+            barra_cazador(&l, &est);
+        if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
+        if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
@@ -454,7 +485,7 @@ static void botones(SceCtrlData *pad, int num)
                             for (k = 0; k < 5; k++) g->p[k] = 0;
                             prog_cambiado = 1;
                         }
-                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO) &&
+                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR) &&
                                puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
                         g->p[c - 1]++;
                         prog_cambiado = 1;
@@ -471,6 +502,14 @@ static void botones(SceCtrlData *pad, int num)
                 msg = est.recoger ? "RECOGER SI" : "RECOGER NO"; msg_t = 60;
                 guardar_ajustes();
             }
+        }
+        if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_TRIANGLE) &&
+            (((b & PSP_CTRL_RTRIGGER) && (b & PSP_CTRL_CIRCLE)) || (b & PSP_CTRL_SELECT))) {
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SELECT | PSP_CTRL_RTRIGGER))
+                provisiones();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            pulsado = 0;
+            continue;
         }
         if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_TRIANGLE) &&
             (((b & PSP_CTRL_RTRIGGER) && (b & PSP_CTRL_CIRCLE)) || (b & PSP_CTRL_SELECT))) {
