@@ -365,6 +365,11 @@ static void actualizar(void)
     est.val[3] = (int)JUG_AGUANTE / 6;       /* 600 unidades = 100 puntos */
     est.val[4] = JUG_AGUANTE_MAX / 6;
     est.val[5] = *(volatile short *)0x0964ACF6;   /* filo */
+    est.zenny = *(volatile int *)0x09FAC8D4;            /* SIN CONFIRMAR */
+    for (int k = 0; k < 3; k++) {                       /* bolsa: id y cantidad */
+        est.ran_id[k] = *(volatile unsigned short *)(0x09FAF7FE + k * 4);
+        est.ran_n[k] = *(volatile unsigned short *)(0x09FAF800 + k * 4);
+    }
     if (est.val[5] < filo_antes) t_filo = ahora;
     filo_antes = est.val[5];
     vigilar_vida();
@@ -571,7 +576,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         n_vert = 0;
         actualizar();
         if (monstruo && en_mi_zona() && !est.menu) dibujar(&l, &est);   /* el menu tapa todo */
-        if (est.menu) menu(&l, &est);
+        if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
         if (est.gremio == G_CAZADOR && !est.menu && !est.resumen && est.en_caza &&
             (est.espera || (monstruo && en_mi_zona())))
@@ -608,7 +613,25 @@ static void botones(SceCtrlData *pad, int num)
         }
         if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
             est.menu = !est.menu;
+            if (est.menu) {                     /* en caceria: menu reducido */
+                est.menu_caza = est.en_caza;
+                est.cursor = est.pag = 0;
+                if (!est.menu_caza && est.pestana > 4) est.pestana = 0;
+            }
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
+        } else if (est.menu && est.menu_caza) {
+            int c;
+            if (nuevo & PSP_CTRL_LTRIGGER) { est.pag = (est.pag + 2) % 3; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_RTRIGGER) { est.pag = (est.pag + 1) % 3; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + FILAS_CAZA[est.pag] - 1) % FILAS_CAZA[est.pag];
+            if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % FILAS_CAZA[est.pag];
+            c = est.cursor;
+            if (est.pag == 2 && (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE))) {
+                int *v[7] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo,
+                              &est.recoger, &est.rapida, &est.ver_valores };
+                if (c < 7) *v[c] = !*v[c];
+                else if (nuevo & PSP_CTRL_CIRCLE) volcar(RUTA "captura.bin");
+            }
         } else if (est.menu) {
             int p = est.pestana, c;
             if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 4) % 5; est.cursor = 0; }
