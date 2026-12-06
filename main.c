@@ -18,8 +18,10 @@ PSP_MODULE_INFO("MHP3HUD", PSP_MODULE_USER, 1, 0);
 
 static Estado est;
 static unsigned int monstruo = 0, ultimo = 0;
+static unsigned int atrapado = 0;     /* monstruo ya capturado */
+static int cuadros_pelea = 0;
 static int suma = 0, msg_t = 0;
-static unsigned int t_inicio = 0, t_golpe = 0;
+static unsigned int t_golpe = 0;
 static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
@@ -61,7 +63,7 @@ static unsigned int buscar_monstruo(void)
     zona = *(volatile unsigned char *)0x096499A6;
     for (i = 0; i < 6; i++) {
         m = t[i];
-        if (!es_grande(m) || *(volatile unsigned char *)(m + 0xD6) != zona) continue;
+        if (!es_grande(m) || m == atrapado || *(volatile unsigned char *)(m + 0xD6) != zona) continue;
         if (leer16(m + 0x246) > leer16(m + 0x288)) continue;
         if (m == ultimo) return m;                  /* seguir con el mismo */
         if (!libre && leer16(m + 0x246) > 0) libre = m;
@@ -198,7 +200,7 @@ static void anotar_record(unsigned int m)
 static int vida_antes = 0;
 static unsigned int t_ataque = 0;
 static unsigned int t_select = 0;   /* SELECT = patada: no gasta la sobrecarga */
-static int espera_prov = 0;
+static int espera_danza = 0;
 static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
 static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
@@ -212,16 +214,18 @@ static int recolectando = 0;        /* manteniendo circulo, quieto */
 
 static int en_caceria(void);
 
-static void acelerar_recoleccion(void)
+/* un solo sitio decide la velocidad; si el juego pone otra, no se toca */
+static void velocidad(void)
 {
-    static int puesto = 0;
-    if (est.aire) { puesto = 0; return; }       /* manda Segundo aire */
-    int si = recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0);
-    if (si && (JUG_VELOCIDAD == 1.0f || puesto)) { JUG_VELOCIDAD = VEL_RECOGER; puesto = 1; }
-    else if (!si && puesto) {
-        if (JUG_VELOCIDAD == VEL_RECOGER) JUG_VELOCIDAD = 1.0f;
-        puesto = 0;
-    }
+    static float puesto = 1.0f;
+    float quiero = 1.0f, v = JUG_VELOCIDAD;
+    int caz = est.gremio == G_CAZADOR && est.en_caza;
+    if (caz && est.danza) quiero = 1.3f;
+    else if (caz && est.aire) quiero = 1.35f;
+    else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
+    else if (caz && est.nv_racha == 3) quiero = 1.15f;
+    if (quiero != puesto && (v == 1.0f || v == puesto)) { JUG_VELOCIDAD = quiero; puesto = quiero; }
+    else if (quiero == puesto && quiero != 1.0f && v == 1.0f) JUG_VELOCIDAD = quiero;
 }
 
 static void guardar_progreso(void)
@@ -354,49 +358,157 @@ static void provisiones(void)
     msg = "PROVISIONES!"; msg_t = 45;
 }
 
-static void gran_caceria(void)
+static void ultima_reserva(void)
 {
-    if (nivel_cazador(&est) < 20) { msg = "GRAN CACERIA: NIVEL 20"; msg_t = 60; return; }
-    if (!est.en_caza || est.gran_usada) { msg = "YA USADA"; msg_t = 60; return; }
-    est.gran_usada = 1;
-    est.gran = 900;
-    msg = "GRAN CACERIA!"; msg_t = 90;
+    if (nivel_cazador(&est) < 20) { msg = "ULTIMA RESERVA: NIVEL 20"; msg_t = 60; return; }
+    if (!est.en_caza || est.reserva_usada || JUG_VIDA < 2) { msg = "YA USADA"; msg_t = 60; return; }
+    est.reserva_usada = 1;
+    est.escudo = est.escudo_max = JUG_VIDA / 2;
+    msg = "ULTIMA RESERVA!"; msg_t = 90;
 }
 
-/* Segundo aire, Reserva y Gran caceria: una vez por cuadro */
+static void danza(void)
+{
+    if (!est.en_caza || est.danza) return;
+    if (est.nv_racha < 3) { msg = "FALTA RACHA"; msg_t = 45; return; }
+    est.danza = 240;                                     /* 8 segundos */
+    est.acumulado = 0;
+    msg = "DANZA DE COLMILLOS!"; msg_t = 60;
+}
+
+static int nivel_de_racha(int r) { return r >= 20 ? 3 : r >= 12 ? 2 : r >= 5 ? 1 : 0; }
+
+/* cada golpe tuyo del Cazador: racha, filo y segundo tajo */
+static void golpe_cazador(int dmg)
+{
+    int antes = est.nv_racha;
+    if (est.gremio != G_CAZADOR || !est.en_caza) return;
+    if (est.racha < 20) est.racha++;
+    est.nv_racha = nivel_de_racha(est.racha);
+    if (est.nv_racha > antes) est.subio_racha = 24;
+    if (est.danza) {
+        int f = *(volatile short *)0x0964ACF6;
+        est.acumulado += dmg * 30 / 100;
+        if (f > 0 && f < est.filo_max) {                 /* recupera filo */
+            f += dmg / 3 + 1;
+            if (f > est.filo_max) f = est.filo_max;
+            *(volatile short *)0x0964ACF6 = f;
+            filo_antes = f;
+        }
+    }
+}
+
+static int cuantos(int id)
+{
+    int k, n = 0;
+    for (k = 0; k < 24; k++) if (BOLSA_ID(k) == id) n += BOLSA_N(k);
+    return n;
+}
+
+static void curar(int c)
+{
+    int v = JUG_VIDA;
+    if (v <= 0) return;
+    v += c;
+    if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+    JUG_VIDA = v;
+    if (JUG_ROJA < v) JUG_ROJA = v;
+}
+
+/* racha, preparacion, danza, escudo y recargas: una vez por cuadro */
 static void cazador(void)
 {
-    static int corre = 0;
-    int caz = est.gremio == G_CAZADOR, max = caz && nivel_cazador(&est) >= 15 ? 2 : 1;
-    if (!est.en_caza) est.aire = est.gran = 0;
+    static int vida = 0, pocion = -1, piedra = -1, filete = -1;
+    static float ag = 0;
+    int caz = est.gremio == G_CAZADOR, max = caz && nivel_cazador(&est) >= 15 ? 2 : 1, v, d;
+
     if (est.espera > 0 && --est.espera == 0) est.cargas++;
     if (est.cargas > max) est.cargas = max;
     if (est.cargas < max && !est.espera)
         est.espera = (60 - 2 * est.prog[G_CAZADOR].p[3]) * 30;
-    if (caz && est.en_caza && !est.aire_usado && nivel_cazador(&est) >= 5 &&
-        JUG_VIDA > 0 && JUG_VIDA * 4 < JUG_VIDA_MAX) {
-        int v = JUG_VIDA + JUG_VIDA_MAX / 4;
-        JUG_VIDA = v;
-        if (JUG_ROJA < v) JUG_ROJA = v;
+    if (est.subio_racha > 0) est.subio_racha--;
+    if (est.roto > 0) est.roto--;
+    if (est.estallido > 0) est.estallido--;
+
+    if (!caz || !est.en_caza) {
+        est.aire = est.danza = est.racha = est.nv_racha = est.escudo = 0;
+        est.afilado = est.filete = est.acumulado = 0;
+        vida = 0;
+        pocion = piedra = filete = -1;
+        return;
+    }
+
+    /* golpe recibido: se rompe la racha; el escudo paga primero */
+    v = JUG_VIDA;
+    d = vida - v;
+    if (vida > 0 && d >= 2) {
+        if (est.racha >= 5) est.roto = 24;
+        est.racha = est.nv_racha = 0;
+        if (est.escudo > 0 && v > 0) {
+            int paga = d < est.escudo ? d : est.escudo;
+            est.escudo -= paga;
+            curar(paga);
+            v = JUG_VIDA;
+        }
+    }
+
+    /* preparacion: usar objetos importa (se nota al bajar la cantidad) */
+    if (bolsa_valida()) {
+        int p = cuantos(8), a = cuantos(91), f = cuantos(44);
+        if (pocion > 0 && p < pocion) {
+            curar(10);
+            if (est.escudo_max && est.reserva_usada) est.escudo = est.escudo_max;
+            est.comio = 45;
+        }
+        if (piedra > 0 && a < piedra) { est.afilado = 45 * 30; msg = "FILO PREPARADO"; msg_t = 45; }
+        if (filete > 0 && f < filete) { est.filete = 20 * 30; msg = "BIEN ALIMENTADO"; msg_t = 45; }
+        pocion = p; piedra = a; filete = f;
+    }
+
+    if (!est.aire_usado && nivel_cazador(&est) >= 5 && JUG_VIDA > 0 &&
+        JUG_VIDA * 4 < JUG_VIDA_MAX) {
+        curar(JUG_VIDA_MAX / 4);
         est.aire_usado = 1;
         est.aire = 240;                                  /* 8 segundos */
         est.comio = 45;
         msg = "SEGUNDO AIRE!"; msg_t = 60;
     }
-    if (est.aire > 0) {
-        est.aire--;
-        if (JUG_VELOCIDAD == 1.0f || JUG_VELOCIDAD == VEL_RECOGER) { JUG_VELOCIDAD = 1.35f; corre = 1; }
+    vida = JUG_VIDA;
+
+    if (est.aire > 0) est.aire--;
+    if (est.afilado > 0) est.afilado--;
+    if (est.filete > 0) est.filete--;
+    {
+        float a = JUG_AGUANTE, tope = (float)JUG_AGUANTE_MAX;
+        if (est.aire || est.danza || (est.filete && a < ag)) a = est.filete && !est.aire && !est.danza ? ag : tope;
+        else if (est.nv_racha >= 2 && a > ag && a < tope) a += 3.0f;     /* recupera mas rapido */
+        if (a > tope) a = tope;
+        JUG_AGUANTE = a;
+        ag = a;
     }
-    if (!est.aire && corre) { if (JUG_VELOCIDAD == 1.35f) JUG_VELOCIDAD = 1.0f; corre = 0; }
-    if (est.gran > 0) est.gran--;
-    if ((est.aire || est.gran) && est.en_caza) JUG_AGUANTE = (float)JUG_AGUANTE_MAX;
+    if (est.danza > 0 && --est.danza == 0) {             /* estallido final */
+        if (ultimo && ultimo != atrapado && es_grande(ultimo) && est.acumulado > 0) {
+            int hp = leer16(ultimo + 0x246), x = est.acumulado;
+            if (x >= hp) x = hp - 1;
+            if (x > 0) {
+                *(volatile short *)(ultimo + 0x246) = hp - x;
+                est.golpe_caz = x;
+                est.estallido = 45;
+                est.temblor = 20;
+            }
+        }
+        est.acumulado = est.racha = est.nv_racha = 0;
+    }
 }
 
-/* dano extra del Cazador en % */
-static int pct_cazador(int hp, int max)
+/* dano extra del Cazador en % (m = el monstruo golpeado) */
+static int pct_cazador(unsigned int m, int hp, int max)
 {
+    static const int R[4] = { 0, 10, 20, 35 };
     if (est.gremio != G_CAZADOR || !est.en_caza) return 0;
-    return (est.gran ? 25 : 0) + (nivel_cazador(&est) >= 10 && hp * 4 < max ? 30 : 0);
+    return R[est.nv_racha] + (est.afilado ? 15 : 0) +
+           (es_grande(m) && leer16(m + 0xBC2) == 0 ? 20 : 0) +          /* presa debil */
+           (nivel_cazador(&est) >= 10 && hp * 4 < max ? 30 : 0);
 }
 
 /* numero flotante y combo */
@@ -441,7 +553,7 @@ static void otros_monstruos(unsigned int principal, unsigned int ahora)
         vida[i] = hp;
         if (m == principal || d <= 0 || d > 2000 || max <= 0 || hp > max ||
             *(volatile unsigned char *)(m + 0xD6) != zona || !golpe_propio(ahora)) continue;
-        pct = pct_cazador(hp, max);
+        pct = pct_cazador(m, hp, max);
         if (est.gremio == G_VAMPIRO) {
             const Prog *g = &est.prog[G_VAMPIRO];
             int drena = 0;
@@ -468,7 +580,8 @@ static void otros_monstruos(unsigned int principal, unsigned int ahora)
             vida[i] = hp;
             *(volatile short *)(m + 0x246) = hp;
         }
-        ganar_xp(est.gran ? d * 2 : d);
+        ganar_xp(d);
+        golpe_cazador(d);
         anotar_golpe(d, d, ahora);
         est.combate = 1;
         t_combate = ahora;
@@ -482,8 +595,31 @@ static void soltar_fijado(void)
     unsigned int m;
     if (!est.en_caza || LOCK_ACTIVO != 1 || LOCK_INDICE >= 6) { mal = 0; return; }
     m = ((volatile unsigned int *)TABLA_MONSTRUOS)[LOCK_INDICE];
-    if (es_grande(m) && leer16(m + 0x246) > 0) mal = 0;
+    if (es_grande(m) && m != atrapado && leer16(m + 0x246) > 0) mal = 0;
     else if (++mal >= 15) { LOCK_ACTIVO = 0; mal = 0; }
+}
+
+/* captura: el objetivo se cumple (D pasa a 1, B 3 o 4) y el jefe sigue con vida */
+static void detectar_captura(void)
+{
+    static int antes = 1;
+    int hp;
+    if (!est.en_caza) { atrapado = 0; antes = 1; est.capturado = 0; return; }
+    if (!est.mis[3]) { antes = 0; atrapado = 0; return; }
+    if (antes || est.mis[1] < 3 || est.mis[1] > 4) return;
+    antes = 1;
+    if (!ultimo || !es_grande(ultimo)) return;
+    hp = leer16(ultimo + 0x246);
+    if (hp <= 0 || hp * 5 > leer16(ultimo + 0x288) * 2) return;     /* mas del 40%: no */
+    atrapado = ultimo;
+    est.capturado = 1;
+    est.resumen = 240;
+    est.combate = 0;
+    anotar_record(ultimo);
+    est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
+               (est.segundos < 180 ? 50 : est.segundos < 360 ? 25 : 0) / 100;
+    ganar_xp(est.max / 3 + est.bono);
+    guardar_progreso();
 }
 
 /* mision.txt: apunta cada cambio de estado, para aprender a detectar la captura */
@@ -577,7 +713,7 @@ static void actualizar(void)
     if (est.val[5] < filo_antes) t_filo = ahora;
     filo_antes = est.val[5];
     vigilar_vida();
-    acelerar_recoleccion();
+    velocidad();
     /* Vampiro con la barra llena: +1 de vida por segundo */
     if (est.gremio == G_VAMPIRO && est.sangre >= 100 && en_caceria() && !(est.reloj % 30)) {
         int v = JUG_VIDA;
@@ -613,7 +749,8 @@ static void actualizar(void)
             est.tiempo = est.filo_max = 0;
             est.sangre = est.furia = est.espera = est.combo = 0;
             est.cargas = 2;                         /* se recorta al maximo del nivel */
-            est.aire_usado = est.gran_usada = 0;
+            est.aire_usado = est.reserva_usada = 0;
+            est.escudo_max = 0;
         }
     }
     if (est.menu && est.menu_caza && est.pag == 3) {
@@ -626,16 +763,24 @@ static void actualizar(void)
     if (est.golpe_sangre > 0) est.golpe_sangre--;
     if (!est.en_caza) est.impacto = 0;
     if (pendiente > 0 && --pendiente == 0) activar_furia();
-    if (espera_prov > 0 && --espera_prov == 0) provisiones();
+    if (espera_danza > 0 && --espera_danza == 0) danza();
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
     cazador();
+    detectar_captura();
     otros_monstruos(m, ahora);
     soltar_fijado();
     anotar_mision(m);
     if (est.combo && ahora - t_golpe >= 4000000) est.combo = 0;
     for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
-    if (!m) { monstruo = 0; est.resumen = 0; return; }
+    if (atrapado && (m == atrapado || (!m && est.capturado))) {      /* solo el resumen */
+        monstruo = atrapado;
+        est.hp = 0;
+        est.aviso = 0;
+        if (est.resumen > 0) est.resumen--;
+        return;
+    }
+    if (!m) { monstruo = 0; est.resumen = 0; est.presa_debil = 0; return; }
     hp = leer16(m + 0x246);
     if (hp < 0) hp = 0;
 
@@ -647,6 +792,7 @@ static void actualizar(void)
         est.st_max = 1;
         est.intro = est.temblor = est.combo = est.dps = est.record = 0;
         est.golpes_n = est.segundos = est.resumen = 0;
+        est.capturado = est.max_combo = cuadros_pelea = 0;
         suma = ver_aviso = aviso_brutal = 0;
         usa_filo = 0;
         est.luna = est.luna_usada = 0;
@@ -658,6 +804,7 @@ static void actualizar(void)
     est.nombre = nombre_de(m);
     est.max = leer16(m + 0x288);
     est.st = leer16(m + 0xBC2);
+    est.presa_debil = est.gremio == G_CAZADOR && est.st == 0 && hp > 0;
     if (est.st > est.st_max) est.st_max = est.st;
 
     dmg = est.hp - hp;
@@ -716,7 +863,7 @@ static void actualizar(void)
         }
     }
     if (dmg > 0 && hp > 0) {                          /* Rematador y Gran caceria */
-        int extra = (dmg * pct_cazador(hp, est.max) + 50) / 100;
+        int extra = (dmg * pct_cazador(m, hp, est.max) + 50) / 100;
         if (extra >= hp) extra = hp - 1;
         if (extra > 0) {
             hp -= extra;
@@ -726,20 +873,22 @@ static void actualizar(void)
     }
     est.hp = hp;
     if (dmg > 0) {
-        if (est.gran) ganar_xp(dmg);                  /* XP doble */
+        if (golpe_propio(ahora)) golpe_cazador(dmg);
         est.combate = hp > 0;
         t_combate = ahora;
         ganar_xp(dmg);
         int prom = est.golpes_n ? suma / est.golpes_n : dmg;
         if (est.golpes_n >= 5 && dmg > est.record) aviso_brutal = 45;
         if (dmg > est.record) est.record = dmg;
-        if (!est.golpes_n) t_inicio = ahora;
         anotar_golpe(dmg, prom, ahora);
+        if (est.combo > est.max_combo) est.max_combo = est.combo;
         suma += dmg;
         est.golpes_n++;
     }
     if (est.golpes_n && hp > 0) {
-        est.segundos = (ahora - t_inicio) / 1000000;
+        /* solo cuenta el tiempo peleando: se pausa tras 15 s sin golpear */
+        if (ahora - t_golpe < 15000000) cuadros_pelea++;
+        est.segundos = cuadros_pelea / 30;
         est.dps = suma / (est.segundos > 0 ? est.segundos : 1);
     }
     if (dmg > 0 && hp == 0) {
@@ -757,7 +906,7 @@ static void actualizar(void)
 
     est.aviso = 0;
     if (aviso_brutal > 0) { est.aviso = "BRUTAL!"; aviso_brutal--; }
-    else if (hp > 0 && hp * 5 <= est.max) est.aviso = "CAPTURABLE!";
+    else if (hp > 0 && hp * 4 <= est.max) est.aviso = "CAPTURABLE!";
     else if (est.st == 0) est.aviso = "CANSADO!";
     if (est.aviso != aviso_antes) { aviso_antes = est.aviso; ver_aviso = 60; }
     if (ver_aviso > 0) ver_aviso--; else est.aviso = 0;
@@ -920,15 +1069,22 @@ static void botones(SceCtrlData *pad, int num)
                 guardar_ajustes();
             }
         }
-        if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_TRIANGLE) &&
-            (((b & PSP_CTRL_RTRIGGER) && (b & PSP_CTRL_CIRCLE)) || (b & PSP_CTRL_SELECT))) {
-            if ((b & PSP_CTRL_SELECT) && (b & PSP_CTRL_CIRCLE)) {
+        if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_SELECT) &&
+            (b & PSP_CTRL_SQUARE)) {                       /* Ultima reserva */
+            if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) ultima_reserva();
+            pad[i].Buttons &= ~PSP_CTRL_SQUARE;
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_SELECT) &&
+            (b & PSP_CTRL_TRIANGLE)) {
+            if (b & PSP_CTRL_CIRCLE) {                     /* Provisiones */
                 if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) {
-                    espera_prov = 0;
-                    gran_caceria();
+                    espera_danza = 0;
+                    provisiones();
                 }
-            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SELECT | PSP_CTRL_RTRIGGER))
-                espera_prov = 8;
+            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT))
+                espera_danza = 8;
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
             pulsado = 0;
             continue;
