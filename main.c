@@ -142,6 +142,29 @@ static void volcar(const char *ruta)
 }
 
 /* 64 KB alrededor de los datos del jugador: jug1.bin ... jug9.bin */
+/* memoria completa (56 MB) en ram1.bin, ram2.bin...: no sobrescribe los anteriores */
+static void volcar_ram(void)
+{
+    char ruta[] = RUTA "ram1.bin";
+    char *num = ruta + sizeof(ruta) - 6;
+    unsigned int dir;
+    int f, i;
+    if (est.en_caza) { msg = "SOLO EN EL PUEBLO"; msg_t = 90; return; }
+    for (i = 1; i <= 9; i++) {
+        *num = '0' + i;
+        f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+        if (f < 0) break;
+        sceIoClose(f);
+    }
+    if (i > 9) { msg = "BORRA LOS RAM"; msg_t = 90; return; }
+    f = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) { msg = "NO SE PUDO"; msg_t = 90; return; }
+    for (dir = 0x08800000; dir < 0x0C000000; dir += 0x100000)
+        if (sceIoWrite(f, (void *)dir, 0x100000) != 0x100000) break;
+    sceIoClose(f);
+    msg = dir >= 0x0C000000 ? "RAM GUARDADA" : "RAM INCOMPLETA"; msg_t = 120;
+}
+
 static void volcar_jugador(void)
 {
     char ruta[] = RUTA "jug1.bin";
@@ -1162,7 +1185,8 @@ static void botones(SceCtrlData *pad, int num)
                 }
                 else if (nuevo & PSP_CTRL_CIRCLE) {
                     if (c == 1) volcar_jugador();
-                    else volcar(c == 2 ? RUTA "normal.bin" : RUTA "captura.bin");
+                    else if (c == 3) volcar_ram();
+                    else volcar(RUTA "normal.bin");
                 }
             }
         } else if (b & PSP_CTRL_SELECT) {
