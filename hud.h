@@ -137,6 +137,10 @@ typedef struct {
     char tl_txt[64], tl_rem[20], tl_cod[48], tl_yo[20], tl_de[16];
     const char *tl_msg;
     int s_ki, s_modo, s_t, s_cortes, s_ctr, s_ctr_cd, s_conc, s_desenf, s_tajo, s_ult, s_tx, s_sang, s_contra;   /* samurai */
+    int hab_e[3], hab_p[3], hab_n[3];      /* circulos de habilidad: estado, porcentaje, numero */
+    int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
+    const char *obj_nombre;
+    int d_golpes, d_bloq, d_filo, diff_n;  /* depuracion */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
@@ -341,6 +345,7 @@ static void emblema_gremio(Lienzo *l, int x, int y, int g, int pct, int reloj,
 }
 
 /* solo la barra del gremio, junto a la HUD original y con su mismo estilo */
+static void habilidades(Lienzo *l, Estado *e);
 static void hud_jugador(Lienzo *l, Estado *e)
 {
     int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI;
@@ -446,6 +451,106 @@ static void hud_jugador(Lienzo *l, Estado *e)
     if (gua && e->g_choque > 0) par(l, 300, 49, "+", e->g_ult, "");
     if (gua && e->g_modo == 2 && e->g_barrera > 0) par(l, 330, 47, "", e->g_barrera, "");
     par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : sam ? nivel_samurai(e) : e->prog[e->gremio].nivel, "");
+    habilidades(l, e);
+}
+
+
+/* ---------- circulos de habilidad (SEL+TRI arriba, SEL+CIR abajo a la derecha, SEL+CUA abajo a la izquierda) ---------- */
+static void glifo_boton(Lienzo *l, int cx, int cy, int k, unsigned int c)
+{
+    int i;
+    if (k == 0) {                                         /* triangulo */
+        for (i = 0; i < 7; i++) rect(l, cx - i / 2, cy - 4 + i, 1 + (i / 2) * 2, 1, c);
+        rect(l, cx - 3, cy + 2, 7, 1, c);
+    } else if (k == 1) {                                  /* circulo */
+        anillo(l, cx, cy, 5, 2, 100, c, c);
+    } else {                                              /* cuadrado */
+        rect(l, cx - 4, cy - 4, 9, 2, c); rect(l, cx - 4, cy + 3, 9, 2, c);
+        rect(l, cx - 4, cy - 4, 2, 9, c); rect(l, cx + 3, cy - 4, 2, 9, c);
+    }
+}
+
+static void habilidades(Lienzo *l, Estado *e)
+{
+    static const short POS[3][2] = { { 310, 62 }, { 328, 86 }, { 290, 84 } };
+    static int prev[3], flash[3];
+    unsigned int col, luz, gris = RGB(110,106,116);
+    int k, i, r = 12;
+    switch (e->gremio) {
+    case G_VAMPIRO:  col = RGB(205,30,45);  luz = RGB(255,130,125); break;
+    case G_CAZADOR:  col = RGB(80,190,70);  luz = RGB(200,255,170); break;
+    case G_GUARDIAN: col = RGB(210,45,35);  luz = RGB(255,205,90);  break;
+    case G_SAMURAI:  col = RGB(255,110,160); luz = RGB(255,232,240); break;
+    default:         col = RGB(200,170,90); luz = RGB(255,235,170); break;
+    }
+    for (k = 0; k < 3; k++) {
+        int st = e->hab_e[k], cx = POS[k][0], cy = POS[k][1], p = e->hab_p[k], n = e->hab_n[k];
+        char t[12], *q;
+        if (st != 3 && prev[k] == 3) flash[k] = 0;
+        if (st == 3 && prev[k] != 3 && prev[k] != 0) flash[k] = 14;       /* acaba de quedar lista */
+        prev[k] = st;
+        if (!st) continue;
+        disco(l, cx, cy, r + 1, RGB(6,4,8));
+        disco(l, cx, cy, r - 1, st == 1 ? RGB(26,24,30) : RGB(16,12,22));
+        if (st == 1) {                                                    /* bloqueada: nivel */
+            anillo(l, cx, cy, r, 2, 100, RGB(70,68,76), RGB(70,68,76));
+            q = numero(t, n); *q = 0;
+            texto(l, cx - largo(t) * 3 + 1, cy - 2, t, 1, RGB(150,146,156));
+        } else if (st == 2) {                                             /* cargando: gris que se llena */
+            anillo(l, cx, cy, r, 3, p, col, RGB(52,48,58));
+            if (n > 0 && n < 100) {
+                q = numero(t, n); *q = 0;
+                texto(l, cx - largo(t) * 3 + 1, cy - 2, t, 1, RGB(235,230,235));
+            } else if (n >= 100) glifo_boton(l, cx, cy, k, gris);
+            else glifo_boton(l, cx, cy, k, gris);
+        } else if (st == 3) {                                             /* lista: pulso y chispas */
+            int pul = (e->reloj / 3) % 6, ro = r + 1 + (pul < 3 ? pul : 5 - pul) / 2;
+            anillo(l, cx, cy, r, 3, 100, (e->reloj & 8) ? luz : col, col);
+            anillo(l, cx, cy, ro + 1, 1, 100, col, col);
+            glifo_boton(l, cx, cy, k, luz);
+            for (i = 0; i < 3; i++) {
+                static const signed char G[8][2] = { {0,-14},{10,-10},{14,0},{10,10},{0,14},{-10,10},{-14,0},{-10,-10} };
+                int a = (e->reloj / 2 + i * 3 + k) & 7;
+                rect(l, cx + G[a][0], cy + G[a][1], 2, 2, i & 1 ? luz : RGB(255,255,255));
+            }
+        } else {                                                          /* activa: cuenta atras */
+            anillo(l, cx, cy, r, 3, p, RGB(255,255,255), col);
+            if (n > 0) {
+                q = numero(t, n); *q = 0;
+                texto(l, cx - largo(t) * 3 + 1, cy - 2, t, 1, luz);
+            } else glifo_boton(l, cx, cy, k, luz);
+        }
+        if (flash[k] > 0) {                                               /* destello al quedar lista */
+            int g = 14 - flash[k];
+            anillo(l, cx, cy, r + 2 + g, 2, 100, flash[k] > 6 ? RGB(255,255,255) : luz, luz);
+            flash[k]--;
+        }
+    }
+}
+
+/* selector de objetivo: L+izq/der cambia, L+arriba fija; nombre al cambiar */
+static void selector_objetivo(Lienzo *l, Estado *e)
+{
+    char t[24], *p = t;
+    if (e->obj_n > 1) {
+        int y = 104;
+        *p++ = 'L'; *p++ = '<'; *p++ = ' ';
+        p = numero(p, e->obj_i); *p++ = '/'; p = numero(p, e->obj_n); *p++ = ' '; *p++ = '>';
+        if (e->obj_fijo) { *p++ = ' '; *p++ = '+'; }
+        *p = 0;
+        texto(l, 283, y + 1, t, 1, RGB(10,8,12));
+        texto(l, 282, y, t, 1, e->obj_fijo ? RGB(255,215,90) : RGB(235,230,215));
+    }
+    if (e->obj_t > 0 && e->obj_nombre && *e->obj_nombre) {
+        char b[40], *q = b;
+        const char *s = "OBJETIVO ";
+        while (*s) *q++ = *s++;
+        s = e->obj_nombre;
+        while (*s && q < b + 38) *q++ = *s++;
+        *q = 0;
+        centrado(l, 150, b, 2, e->obj_t > 8 ? RGB(255,235,150) : RGB(190,170,100));
+        rect(l, 240 - largo(b) * 6, 168, largo(b) * 12, 2, RGB(255,215,90));
+    }
 }
 
 /* cruces verdes que suben al usar las provisiones */
@@ -659,7 +764,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[7] = { 4, 3, 7, 5, 6, 37, 2 };
+static const int FILAS[7] = { 4, 3, 7, 6, 6, 37, 2 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -780,6 +885,11 @@ static void valores(Lienzo *l, Estado *e)
     int i;
     if (!e->en_caza) return;
     for (i = 0; i < 6; i++) par(l, 112, 100 + i * 11, NOMBRE_VAL[i], e->val[i], "");
+    par(l, 260, 100, "GOLPES ", e->d_golpes, "");               /* contadores de depuracion */
+    par(l, 260, 111, "BLOQUEOS ", e->d_bloq, "");
+    par(l, 260, 122, "FILO CON R ", e->d_filo, "");
+    par(l, 260, 133, "DIFF ", e->diff_n, "");
+    par(l, 260, 144, "OBJETIVOS ", e->obj_n, "");
     {   /* datos que toca el truco "Complete Mission" */
         static const char *const M[5] = { "MISION A: ", "MISION B: ", "MISION C: ",
                                           "MISION D: ", "MISION E: " };
@@ -956,13 +1066,13 @@ static void menu(Lienzo *l, Estado *e)
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
         { "GREMIO", "VIDA", "AGUANTE", "DRENAR", "DURACION FURIA", "DANO FURIA",
           "REINICIAR PUNTOS" },
-        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR RAM", "NIVEL PRUEBA" },
+        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR RAM", "NIVEL PRUEBA", "COMPARAR A B C" },
         { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO", "FRENESI", "LUNA CARMESI" }, { "" } };
     static const unsigned char ICO[6][7] = {
         { I_VIDA, I_LLAMA, I_ESPADA, I_OJO },
         { I_GOTA, I_RAYO, I_OJO },
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
-        { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA, I_ESCUDO },
+        { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA, I_ESCUDO, I_OJO },
         { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO }, { 0 } };
     static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT TRI CIR" };
     static int ult = 0, abre = 0, quieto = 0, antes = -1, sy = 0;
@@ -1060,7 +1170,7 @@ static void menu(Lienzo *l, Estado *e)
         else if (p == 1) v = i == 0 ? (e->recoger ? "SI" : "NO") :
                         i == 1 ? (e->rapida ? "SI" : "NO") :
                         e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
-        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : i < 4 ? "CIRCULO" :
+        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : (i < 4 || i == 5) ? "CIRCULO" :
                  e->prueba == 5 ? "5" : e->prueba == 10 ? "10" : e->prueba == 15 ? "15" :
                  e->prueba == 20 ? "20" : "NO";
         else if (p == 2 && i == 0) v = GREMIOS[e->gremio];
@@ -1479,6 +1589,7 @@ static void globales(Lienzo *l, Estado *e)
 {
     char t[32];
     int i;
+    selector_objetivo(l, e);
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
     if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
