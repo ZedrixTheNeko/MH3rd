@@ -78,6 +78,52 @@ static const char *nombre_de(unsigned int m)
 }
 
 /* copia los datos del monstruo para investigar la captura */
+/* bolsa: 24 ranuras de (id, cantidad) */
+#define BOLSA_ID(k)   (*(volatile unsigned short *)(0x09FAF7FE + (k) * 4))
+#define BOLSA_N(k)    (*(volatile unsigned short *)(0x09FAF800 + (k) * 4))
+#define DINERO        (*(volatile int *)0x09FAC8D4)
+
+/* no se escribe nada si la memoria no tiene forma de bolsa */
+static int bolsa_valida(void)
+{
+    int k;
+    for (k = 0; k < 24; k++)
+        if (BOLSA_ID(k) > 0x300 || BOLSA_N(k) > 99) return 0;
+    return DINERO >= 0 && DINERO <= 9999999;
+}
+
+static int ranura_de(int id)
+{
+    int k;
+    for (k = 0; k < 24; k++)
+        if (BOLSA_ID(k) == id && BOLSA_N(k)) return k;
+    return -1;
+}
+
+static void comprar(int n)
+{
+    const Articulo *a = &ARTICULOS[n];
+    int k;
+    if (est.en_pelea || est.tienda_espera) return;
+    if (!est.en_caza || !bolsa_valida()) { est.tienda_msg = "NO DISPONIBLE"; return; }
+    if (est.comprado[n] >= a->limite) { est.tienda_msg = "AGOTADO EN ESTA CAZA"; return; }
+    if (DINERO < a->precio) { est.tienda_msg = "NO TE ALCANZA EL DINERO"; return; }
+    k = ranura_de(a->id);
+    if (k >= 0) {
+        if (BOLSA_N(k) >= a->pila) { est.tienda_msg = "NO PUEDES LLEVAR MAS"; return; }
+        BOLSA_N(k) = BOLSA_N(k) + 1;
+    } else {
+        for (k = 0; k < 24 && (BOLSA_ID(k) || BOLSA_N(k)); k++) ;
+        if (k == 24) { est.tienda_msg = "MOCHILA LLENA"; return; }
+        BOLSA_ID(k) = a->id;
+        BOLSA_N(k) = 1;
+    }
+    DINERO = DINERO - a->precio;
+    est.comprado[n]++;
+    est.tienda_espera = 30 * 30;                    /* 30 segundos */
+    est.tienda_msg = "COMPRADO!";
+}
+
 static void volcar(const char *ruta)
 {
     int f;
@@ -152,6 +198,7 @@ static void anotar_record(unsigned int m)
 static int vida_antes = 0;
 static unsigned int t_ataque = 0;
 static unsigned int t_select = 0;   /* SELECT = patada: no gasta la sobrecarga */
+static int espera_prov = 0;
 static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
 static int prog_cambiado = 0;
 static unsigned int t_combate = 0;
@@ -168,6 +215,7 @@ static int en_caceria(void);
 static void acelerar_recoleccion(void)
 {
     static int puesto = 0;
+    if (est.aire) { puesto = 0; return; }       /* manda Segundo aire */
     int si = recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0);
     if (si && (JUG_VELOCIDAD == 1.0f || puesto)) { JUG_VELOCIDAD = VEL_RECOGER; puesto = 1; }
     else if (!si && puesto) {
@@ -249,7 +297,7 @@ static int en_caceria(void)
 static void vigilar_vida(void)
 {
     int v, d, nueva;
-    if (est.gremio != G_VAMPIRO || !monstruo || !en_caceria()) { vida_antes = 0; return; }
+    if (est.gremio != G_VAMPIRO || !en_caceria()) { vida_antes = 0; return; }
     v = JUG_VIDA;
     d = vida_antes - v;
     if (vida_antes > 0 && d >= 2) {          /* 1 punto puede ser veneno */
@@ -291,7 +339,7 @@ static void provisiones(void)
     int v, max;
     float a, tope;
     if (!est.en_caza || JUG_VIDA <= 0) return;
-    if (est.espera) { msg = "AUN NO"; msg_t = 40; return; }
+    if (est.cargas <= 0) { msg = "AUN NO"; msg_t = 40; return; }
     max = JUG_VIDA_MAX;
     v = JUG_VIDA + max * (30 + g->p[2] * 2) / 100;          /* 30% a 60% */
     if (v > max) v = max;
@@ -300,16 +348,168 @@ static void provisiones(void)
     tope = JUG_AGUANTE_MAX;
     a = JUG_AGUANTE + tope * (50 + g->p[4] * 50 / 15) / 100.0f;   /* 50% a 100% */
     JUG_AGUANTE = a > tope ? tope : a;
-    est.espera = (60 - 2 * g->p[3]) * 30;                    /* 60 a 30 segundos */
+    est.cargas--;
+    if (!est.espera) est.espera = (60 - 2 * g->p[3]) * 30;   /* 60 a 30 segundos */
     est.comio = 45;
     msg = "PROVISIONES!"; msg_t = 45;
+}
+
+static void gran_caceria(void)
+{
+    if (nivel_cazador(&est) < 20) { msg = "GRAN CACERIA: NIVEL 20"; msg_t = 60; return; }
+    if (!est.en_caza || est.gran_usada) { msg = "YA USADA"; msg_t = 60; return; }
+    est.gran_usada = 1;
+    est.gran = 900;
+    msg = "GRAN CACERIA!"; msg_t = 90;
+}
+
+/* Segundo aire, Reserva y Gran caceria: una vez por cuadro */
+static void cazador(void)
+{
+    static int corre = 0;
+    int caz = est.gremio == G_CAZADOR, max = caz && nivel_cazador(&est) >= 15 ? 2 : 1;
+    if (!est.en_caza) est.aire = est.gran = 0;
+    if (est.espera > 0 && --est.espera == 0) est.cargas++;
+    if (est.cargas > max) est.cargas = max;
+    if (est.cargas < max && !est.espera)
+        est.espera = (60 - 2 * est.prog[G_CAZADOR].p[3]) * 30;
+    if (caz && est.en_caza && !est.aire_usado && nivel_cazador(&est) >= 5 &&
+        JUG_VIDA > 0 && JUG_VIDA * 4 < JUG_VIDA_MAX) {
+        int v = JUG_VIDA + JUG_VIDA_MAX / 4;
+        JUG_VIDA = v;
+        if (JUG_ROJA < v) JUG_ROJA = v;
+        est.aire_usado = 1;
+        est.aire = 240;                                  /* 8 segundos */
+        est.comio = 45;
+        msg = "SEGUNDO AIRE!"; msg_t = 60;
+    }
+    if (est.aire > 0) {
+        est.aire--;
+        if (JUG_VELOCIDAD == 1.0f || JUG_VELOCIDAD == VEL_RECOGER) { JUG_VELOCIDAD = 1.35f; corre = 1; }
+    }
+    if (!est.aire && corre) { if (JUG_VELOCIDAD == 1.35f) JUG_VELOCIDAD = 1.0f; corre = 0; }
+    if (est.gran > 0) est.gran--;
+    if ((est.aire || est.gran) && est.en_caza) JUG_AGUANTE = (float)JUG_AGUANTE_MAX;
+}
+
+/* dano extra del Cazador en % */
+static int pct_cazador(int hp, int max)
+{
+    if (est.gremio != G_CAZADOR || !est.en_caza) return 0;
+    return (est.gran ? 25 : 0) + (nivel_cazador(&est) >= 10 && hp * 4 < max ? 30 : 0);
+}
+
+/* numero flotante y combo */
+static void anotar_golpe(int dmg, int prom, unsigned int ahora)
+{
+    static int n = 0;
+    Golpe *g = &est.golpes[n];
+    n = (n + 1) % 6;
+    g->dmg = dmg;
+    g->vida = 60;
+    g->tam = dmg * 4 < prom * 3 ? 1 : dmg * 4 > prom * 5 ? 3 : 2;
+    if (g->tam == 3) est.temblor = 10;
+    est.combo = (est.combo && ahora - t_golpe < 4000000) ? est.combo + 1 : 1;
+    t_golpe = ahora;
+}
+
+static int golpe_propio(unsigned int ahora)
+{
+    if (usa_filo && est.val[5] > 0) return ahora - t_filo < 150000;
+    return ahora - t_ataque < 1500000 && ahora - t_select > 2500000;
+}
+
+/* los demas monstruos (pequenos y otro grande): llenan la barra, dan XP y numeros */
+static void otros_monstruos(unsigned int principal, unsigned int ahora)
+{
+    static unsigned int visto[6];
+    static int vida[6], tope[6], resto = 0;
+    volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+    int i, zona;
+    if (!est.en_caza) { for (i = 0; i < 6; i++) visto[i] = 0; return; }
+    if (ahora - t_filo < 150000) usa_filo = 1;
+    zona = *(volatile unsigned char *)0x096499A6;
+    for (i = 0; i < 6; i++) {
+        unsigned int m = t[i];
+        int hp, max, d, extra, pct;
+        if (!valido(m)) { visto[i] = 0; continue; }
+        hp = leer16(m + 0x246);
+        max = leer16(m + 0x288);
+        if (hp < 0) hp = 0;
+        if (m != visto[i] || max != tope[i]) { visto[i] = m; tope[i] = max; vida[i] = hp; continue; }
+        d = vida[i] - hp;
+        vida[i] = hp;
+        if (m == principal || d <= 0 || d > 2000 || max <= 0 || hp > max ||
+            *(volatile unsigned char *)(m + 0xD6) != zona || !golpe_propio(ahora)) continue;
+        pct = pct_cazador(hp, max);
+        if (est.gremio == G_VAMPIRO) {
+            const Prog *g = &est.prog[G_VAMPIRO];
+            int drena = 0;
+            if (nivel_vampiro(&est) >= 15) pct += (JUG_VIDA_MAX - JUG_VIDA) * 40 / JUG_VIDA_MAX;
+            if (est.furia > 0) {
+                pct += 50 + g->p[P_DANO] * 5 + (est.luna ? 25 : 0);
+                drena = 10 + g->p[P_DRENAR] * 35 / 15;
+            } else {
+                if (nivel_vampiro(&est) >= 5) drena = 3;
+                if (!est.impacto) {
+                    resto += d * 100;                  /* 250 de dano llenan la barra */
+                    est.sangre += resto / 250;
+                    resto %= 250;
+                    if (est.sangre > 100) est.sangre = 100;
+                }
+            }
+            if (drena) robar_vida(d, drena);
+        }
+        extra = (d * pct + 50) / 100;
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) {
+            hp -= extra;
+            d += extra;
+            vida[i] = hp;
+            *(volatile short *)(m + 0x246) = hp;
+        }
+        ganar_xp(est.gran ? d * 2 : d);
+        anotar_golpe(d, d, ahora);
+        est.combate = 1;
+        t_combate = ahora;
+    }
+}
+
+/* apaga el truco Lock-On si el objetivo murio o desaparecio */
+static void soltar_fijado(void)
+{
+    static int mal = 0;
+    unsigned int m;
+    if (!est.en_caza || LOCK_ACTIVO != 1 || LOCK_INDICE >= 6) { mal = 0; return; }
+    m = ((volatile unsigned int *)TABLA_MONSTRUOS)[LOCK_INDICE];
+    if (es_grande(m) && leer16(m + 0x246) > 0) mal = 0;
+    else if (++mal >= 15) { LOCK_ACTIVO = 0; mal = 0; }
+}
+
+/* mision.txt: apunta cada cambio de estado, para aprender a detectar la captura */
+static void anotar_mision(unsigned int m)
+{
+    static int antes[5], lineas = 0;
+    int i, f, v[8], cambio = 0;
+    char t[96], *p = t;
+    for (i = 0; i < 5; i++) { if (est.mis[i] != antes[i]) cambio = 1; antes[i] = est.mis[i]; }
+    if (!cambio || !est.en_caza || lineas >= 200) return;
+    lineas++;
+    for (i = 0; i < 5; i++) v[i] = est.mis[i];
+    v[5] = m ? *(volatile unsigned char *)(m + 0x62) : 0;
+    v[6] = m ? leer16(m + 0x246) : 0;
+    v[7] = m ? leer16(m + 0x288) : 0;
+    for (i = 0; i < 8; i++) { p = numero(p, v[i]); *p++ = ' '; }
+    p[-1] = '\n';
+    f = sceIoOpen(RUTA "mision.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    if (f >= 0) { sceIoWrite(f, t, p - t); sceIoClose(f); }
 }
 
 static void pacto_de_sangre(void)
 {
     int coste, v;
     if (nivel_vampiro(&est) < 10) { msg = "PACTO: NIVEL 10"; msg_t = 60; return; }
-    if (!est.en_caza || !monstruo || est.furia || est.sangre >= 100) return;
+    if (!est.en_caza || est.furia || est.sangre >= 100) return;
     coste = JUG_VIDA_MAX / 4;
     if (JUG_VIDA <= coste) { msg = "POCA VIDA"; msg_t = 45; return; }
     v = JUG_VIDA - coste;
@@ -324,7 +524,7 @@ static void pacto_de_sangre(void)
 static int sangre_lista(void)
 {
     if (est.furia || est.impacto) return 0;
-    if (!monstruo) { msg = "SIN OBJETIVO"; msg_t = 60; return 0; }
+    if (!est.en_caza) { msg = "SIN OBJETIVO"; msg_t = 60; return 0; }
     if (est.sangre < 100) { msg = "FALTA SANGRE"; msg_t = 60; return 0; }
     return 1;
 }
@@ -353,7 +553,6 @@ static int ver_aviso = 0, aviso_brutal = 0;
 
 static void actualizar(void)
 {
-    static int n = 0;
     unsigned int m = buscar_monstruo(), ahora = sceKernelGetSystemTimeLow();
     int hp, i, dmg;
 
@@ -366,6 +565,11 @@ static void actualizar(void)
     est.val[4] = JUG_AGUANTE_MAX / 6;
     est.val[5] = *(volatile short *)0x0964ACF6;   /* filo */
     est.zenny = *(volatile int *)0x09FAC8D4;            /* dinero */
+    est.mis[0] = *(volatile unsigned char *)0x09FB2B18;
+    est.mis[1] = *(volatile unsigned char *)0x09FB2CD4;
+    est.mis[2] = *(volatile unsigned char *)0x09FB2CDB;
+    est.mis[3] = *(volatile unsigned char *)0x09FB2CF0;
+    est.mis[4] = *(volatile unsigned short *)0x09FB2BFC;
     for (int k = 0; k < 8; k++) {                       /* bolsa: id y cantidad */
         est.ran_id[k] = *(volatile unsigned short *)(0x09FAF7FE + k * 4);
         est.ran_n[k] = *(volatile unsigned short *)(0x09FAF800 + k * 4);
@@ -391,16 +595,46 @@ static void actualizar(void)
         est.combate = 0;
     if (prog_cambiado && !(est.reloj % 900)) guardar_progreso();
     if (est.cura_t > 0) est.cura_t--;
-    if (est.espera > 0) est.espera--;
+    if (est.tienda_espera > 0) est.tienda_espera--;
+    /* tienda cerrada con un monstruo grande en tu zona o golpe hace menos de 15 s */
+    est.en_pelea = (monstruo && en_mi_zona() && est.hp > 0) ||
+                   (est.combate && sceKernelGetSystemTimeLow() - t_combate < 15000000);
+    {   /* las compras se reinician tras 10 s fuera de una caza */
+        static int fuera = 0;
+        int k;
+        if (est.en_caza) {
+            fuera = 0;
+            est.tiempo++;
+            if (est.val[5] > est.filo_max && est.val[5] < 1000) est.filo_max = est.val[5];
+        }
+        else if (++fuera == 300) {
+            for (k = 0; k < N_ART; k++) est.comprado[k] = 0;
+            est.tienda_espera = 0;
+            est.tiempo = est.filo_max = 0;
+            est.sangre = est.furia = est.espera = est.combo = 0;
+            est.cargas = 2;                         /* se recorta al maximo del nivel */
+            est.aire_usado = est.gran_usada = 0;
+        }
+    }
+    if (est.menu && est.menu_caza && est.pag == 3) {
+        int k = ranura_de(ARTICULOS[est.cursor].id);
+        est.tienes = k >= 0 ? BOLSA_N(k) : 0;
+    }
     if (est.comio > 0) est.comio--;
     if (est.pacto > 0) est.pacto--;
     if (est.impacto > 0) est.impacto--;
     if (est.golpe_sangre > 0) est.golpe_sangre--;
     if (!est.en_caza) est.impacto = 0;
     if (pendiente > 0 && --pendiente == 0) activar_furia();
-    if (!est.en_caza) est.espera = 0;
+    if (espera_prov > 0 && --espera_prov == 0) provisiones();
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
+    cazador();
+    otros_monstruos(m, ahora);
+    soltar_fijado();
+    anotar_mision(m);
+    if (est.combo && ahora - t_golpe >= 4000000) est.combo = 0;
+    for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
     if (!m) { monstruo = 0; est.resumen = 0; return; }
     hp = leer16(m + 0x246);
     if (hp < 0) hp = 0;
@@ -415,7 +649,6 @@ static void actualizar(void)
         est.golpes_n = est.segundos = est.resumen = 0;
         suma = ver_aviso = aviso_brutal = 0;
         usa_filo = 0;
-        est.sangre = est.furia = 0;
         est.luna = est.luna_usada = 0;
         est.impacto = est.golpe_sangre = 0;
         aviso_antes = 0;
@@ -482,27 +715,29 @@ static void actualizar(void)
             *(volatile short *)(m + 0x246) = hp;
         }
     }
+    if (dmg > 0 && hp > 0) {                          /* Rematador y Gran caceria */
+        int extra = (dmg * pct_cazador(hp, est.max) + 50) / 100;
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) {
+            hp -= extra;
+            dmg += extra;
+            *(volatile short *)(m + 0x246) = hp;
+        }
+    }
     est.hp = hp;
     if (dmg > 0) {
+        if (est.gran) ganar_xp(dmg);                  /* XP doble */
         est.combate = hp > 0;
         t_combate = ahora;
         ganar_xp(dmg);
-        Golpe *g = &est.golpes[n];
         int prom = est.golpes_n ? suma / est.golpes_n : dmg;
-        n = (n + 1) % 6;
-        g->dmg = dmg;
-        g->vida = 60;
-        g->tam = dmg * 4 < prom * 3 ? 1 : dmg * 4 > prom * 5 ? 3 : 2;
-        if (g->tam == 3) est.temblor = 10;
         if (est.golpes_n >= 5 && dmg > est.record) aviso_brutal = 45;
         if (dmg > est.record) est.record = dmg;
         if (!est.golpes_n) t_inicio = ahora;
-        est.combo = (est.golpes_n && ahora - t_golpe < 4000000) ? est.combo + 1 : 1;
-        t_golpe = ahora;
+        anotar_golpe(dmg, prom, ahora);
         suma += dmg;
         est.golpes_n++;
     }
-    if (est.combo && ahora - t_golpe >= 4000000) est.combo = 0;
     if (est.golpes_n && hp > 0) {
         est.segundos = (ahora - t_inicio) / 1000000;
         est.dps = suma / (est.segundos > 0 ? est.segundos : 1);
@@ -517,7 +752,6 @@ static void actualizar(void)
     }
     else if (est.resumen > 0) est.resumen--;
 
-    for (i = 0; i < 6; i++) if (est.golpes[i].vida > 0) est.golpes[i].vida--;
     if (est.rastro > hp) est.rastro -= 1 + (est.rastro - hp) / 20;
     if (est.rastro < hp) est.rastro = hp;
 
@@ -576,12 +810,11 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         n_vert = 0;
         actualizar();
         if (monstruo && en_mi_zona() && !est.menu) dibujar(&l, &est);   /* el menu tapa todo */
+        if (est.en_caza && !est.menu && !est.resumen) globales(&l, &est);
         if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
         if (!est.menu) cartel_dinero(&l, &est);
-        if (est.gremio == G_CAZADOR && !est.menu && !est.resumen && est.en_caza &&
-            (est.espera || (monstruo && en_mi_zona())))
-            barra_cazador(&l, &est);
+        if (est.en_caza && !est.menu && !est.resumen) hud_jugador(&l, &est);
         if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
@@ -622,16 +855,18 @@ static void botones(SceCtrlData *pad, int num)
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
         } else if (est.menu && est.menu_caza) {
             int c;
-            if (nuevo & PSP_CTRL_LTRIGGER) { est.pag = (est.pag + 2) % 3; est.cursor = 0; }
-            if (nuevo & PSP_CTRL_RTRIGGER) { est.pag = (est.pag + 1) % 3; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_LTRIGGER) { est.pag = (est.pag + 3) % 4; est.cursor = 0; est.tienda_msg = 0; }
+            if (nuevo & PSP_CTRL_RTRIGGER) { est.pag = (est.pag + 1) % 4; est.cursor = 0; est.tienda_msg = 0; }
             if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + FILAS_CAZA[est.pag] - 1) % FILAS_CAZA[est.pag];
             if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % FILAS_CAZA[est.pag];
             c = est.cursor;
+            if (nuevo & (PSP_CTRL_UP | PSP_CTRL_DOWN)) est.tienda_msg = 0;
+            if (est.pag == 3 && (nuevo & PSP_CTRL_CIRCLE)) comprar(c);
             if (est.pag == 2 && (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE))) {
                 int *v[7] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo,
                               &est.recoger, &est.rapida, &est.ver_valores };
                 if (c < 7) *v[c] = !*v[c];
-                else if (nuevo & PSP_CTRL_CIRCLE) volcar(RUTA "captura.bin");
+                else if (nuevo & PSP_CTRL_CIRCLE) volcar(c == 7 ? RUTA "captura.bin" : RUTA "normal.bin");
             }
         } else if (est.menu) {
             int p = est.pestana, c;
@@ -687,8 +922,13 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_TRIANGLE) &&
             (((b & PSP_CTRL_RTRIGGER) && (b & PSP_CTRL_CIRCLE)) || (b & PSP_CTRL_SELECT))) {
-            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SELECT | PSP_CTRL_RTRIGGER))
-                provisiones();
+            if ((b & PSP_CTRL_SELECT) && (b & PSP_CTRL_CIRCLE)) {
+                if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) {
+                    espera_prov = 0;
+                    gran_caceria();
+                }
+            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SELECT | PSP_CTRL_RTRIGGER))
+                espera_prov = 8;
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
             pulsado = 0;
             continue;
