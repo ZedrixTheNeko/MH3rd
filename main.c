@@ -261,6 +261,7 @@ static void anotar_record(unsigned int m)
 
 static int vida_antes = 0;
 static unsigned int t_ataque = 0;
+static unsigned int r_t = 0;        /* ultima vez que tuviste R (guardia) */
 static unsigned int t_select = 0;   /* SELECT = patada: no gasta la sobrecarga */
 static int espera_danza = 0;
 static int pendiente = 0;          /* SELECT+triangulo esperando el circulo */
@@ -282,10 +283,12 @@ static void velocidad(void)
     static float puesto = 1.0f;
     float quiero = 1.0f, v = JUG_VELOCIDAD;
     int caz = est.gremio == G_CAZADOR && est.en_caza;
+    int sam = est.gremio == G_SAMURAI && est.en_caza;
     if (caz && est.danza) quiero = 1.3f;
     else if (caz && est.aire) quiero = 1.35f;
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
+    else if (sam) quiero = 1.12f;                         /* el Samurai corre y rueda mas rapido */
     if (quiero != puesto && (v == 1.0f || v == puesto)) { JUG_VELOCIDAD = quiero; puesto = quiero; }
     else if (quiero == puesto && quiero != 1.0f && v == 1.0f) JUG_VELOCIDAD = quiero;
 }
@@ -390,10 +393,12 @@ static int en_caceria(void)
 
 /* Vampiro: todo golpe recibido duele el doble (el extra nunca te mata) */
 static void guardian_vida(void);
+static void samurai_vida(void);
 static void vigilar_vida(void)
 {
     int v, d, nueva;
     if (est.gremio == G_GUARDIAN) { guardian_vida(); return; }
+    if (est.gremio == G_SAMURAI) { samurai_vida(); return; }
     if (est.gremio != G_VAMPIRO || !en_caceria()) { vida_antes = 0; return; }
     v = JUG_VIDA;
     d = vida_antes - v;
@@ -513,17 +518,32 @@ static void curar(int c)
 /* ---------- Guardian ---------- */
 /* todo golpe recibido se reduce a la mitad (60% con el medidor lleno y nivel 15);
    lo que se absorbe llena el medidor, el doble de rapido al bloquear */
+static float ag_g = 0;
+static unsigned int t_gv = 0;                  /* ultimo golpe recibido por el Guardian */
+
+/* Muro firme: al bloquear pierdes la mitad del aguante gastado y recuperas 1 de filo */
+static void muro_firme(void)
+{
+    int f = *(volatile short *)0x0964ACF6;
+    float perdido = ag_g - JUG_AGUANTE;
+    if (perdido > 0 && perdido <= 240.0f) JUG_AGUANTE = JUG_AGUANTE + perdido / 2;
+    if (f > 0 && f < est.filo_max) {
+        *(volatile short *)0x0964ACF6 = f + 1;
+        filo_antes = f + 1;
+    }
+}
+
 static void guardian_vida(void)
 {
-    static float ag = 0;
     int v, d;
-    if (!en_caceria()) { vida_antes = 0; ag = 0; return; }
+    if (!en_caceria()) { vida_antes = 0; ag_g = 0; return; }
     v = JUG_VIDA;
     d = vida_antes - v;
     if (vida_antes > 0 && v > 0 && d >= 2) {
         const Prog *g = &est.prog[G_GUARDIAN];
+        t_gv = sceKernelGetSystemTimeLow();
         int lleno = est.g_med >= G_TOPE || est.g_modo == 1;
-        int pct = lleno && nivel_guardian(&est) >= 15 ? 60 : 50;
+        int pct = lleno && nivel_guardian(&est) >= 15 ? 70 : 60;
         int bloq = sceKernelGetSystemTimeLow() - t_filo < 300000;
         int paga = 0, vuelve, nuevo, fill;
         if (est.g_barrera > 0) {                       /* la barrera paga primero, completo */
@@ -537,25 +557,17 @@ static void guardian_vida(void)
         if (nuevo > JUG_VIDA_MAX) nuevo = JUG_VIDA_MAX;
         JUG_VIDA = nuevo;
         if (JUG_ROJA < nuevo) JUG_ROJA = nuevo;
-        fill = (vuelve * (bloq ? 3 : 1) + (bloq ? 4 : 0)) * (100 + g->p[P_DRENAR] * 3) / 100;
+        fill = (vuelve * (bloq ? 4 : 2) + (bloq ? 6 : 0)) * (100 + g->p[P_DRENAR] * 3) / 100;
         est.g_med += fill;
         if (est.g_med > G_TOPE) est.g_med = G_TOPE;
         est.g_choque = 20;
         est.g_ult = fill;
         ganar_xp(vuelve);
-        if (bloq) {                                    /* Muro firme: pierdes la mitad de aguante y filo */
-            int f = *(volatile short *)0x0964ACF6;
-            float perdido = ag - JUG_AGUANTE;
-            if (perdido > 0 && perdido <= 240.0f) JUG_AGUANTE = JUG_AGUANTE + perdido / 2;
-            if (f > 0 && f < est.filo_max) {
-                *(volatile short *)0x0964ACF6 = f + 1;
-                filo_antes = f + 1;
-            }
-        }
+        if (bloq) muro_firme();
         v = nuevo;
     }
     vida_antes = v;
-    ag = JUG_AGUANTE;
+    ag_g = JUG_AGUANTE;
 }
 
 static void furia_acumulada(void)
@@ -597,6 +609,26 @@ static void guardian(void)
         est.g_med = est.g_modo = est.g_barrera = est.g_bar_max = est.g_bar_t = est.g_lleno_t = 0;
         return;
     }
+    {                                                    /* bloqueo sin dano: tambien llena el medidor */
+        static unsigned int tf_vis = 0, t_bloq = 0;
+        unsigned int ahora = sceKernelGetSystemTimeLow();
+        if (t_filo != tf_vis) {
+            tf_vis = t_filo;
+            if (ahora - r_t < 200000) t_bloq = ahora;
+        }
+        if (t_bloq && ahora - t_bloq > 250000) {
+            unsigned int tb = t_bloq;
+            t_bloq = 0;
+            if (tb - t_golpe > 150000 && tb - t_gv > 400000 && ahora - t_gv > 400000 && est.g_med < G_TOPE) {
+                int fill = 15 * (100 + est.prog[G_GUARDIAN].p[P_DRENAR] * 3) / 100;
+                est.g_med += fill;
+                if (est.g_med > G_TOPE) est.g_med = G_TOPE;
+                est.g_choque = 20;
+                est.g_ult = fill;
+                muro_firme();
+            }
+        }
+    }
     if (est.g_modo == 2 && (est.g_barrera <= 0 || --est.g_bar_t <= 0)) { est.g_barrera = 0; est.g_modo = 0; }
     if (est.g_modo == 1) {                               /* armada: 20 s para soltarla, no se pierde nada */
         if (++est.g_lleno_t > 600) { est.g_modo = 0; est.g_lleno_t = 0; msg = "FURIA APAGADA"; msg_t = 45; }
@@ -605,6 +637,225 @@ static void guardian(void)
             est.g_med = 0; est.g_lleno_t = 0; msg = "MEDIDOR PERDIDO"; msg_t = 45;
         }
     } else if (est.g_modo == 0) est.g_lleno_t = 0;
+}
+
+/* ---------- SAMURAI ---------- */
+static int s_armado = 0;                  /* desenfunde listo (cuadros para acertar) */
+static int s_sang_m = 0;                  /* cuadros de sangrado que quedan */
+static int s_corte = 0;                   /* cortes por soltar */
+static int cd_conc = 0;                   /* recarga del tajo concentrado */
+static float ag_s = 0;
+static unsigned int t_sa = 0;             /* ultimo golpe de ataque (triangulo o circulo) */
+
+/* dano directo al jefe mostrado: nunca lo mata y no cuenta como dano tuyo */
+static int sam_dano(int d)
+{
+    unsigned int m = monstruo;
+    int hp;
+    if (!m || !valido(m) || d <= 0) return 0;
+    hp = *(volatile short *)(m + 0x246);
+    if (d >= hp) d = hp - 1;
+    if (d <= 0) return 0;
+    *(volatile short *)(m + 0x246) = hp - d;
+    est.hp -= d;
+    return d;
+}
+
+static void samurai_sangrado(void)
+{
+    s_sang_m = 300;
+}
+
+/* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
+static int samurai_golpe(int dmg)
+{
+    const Prog *g = &est.prog[G_SAMURAI];
+    int lv = nivel_samurai(&est), extra = 0;
+    if (est.s_modo == 0) { est.s_ki += 3; if (est.s_ki > 100) est.s_ki = 100; }
+    if (est.s_modo == 1) {
+        if (est.s_cortes < 30) est.s_cortes++;
+        samurai_sangrado();
+    }
+    if (lv >= 20) samurai_sangrado();                    /* Muramasa */
+    if (est.s_conc > 0) {                                /* tajo concentrado */
+        extra += dmg * (300 + g->p[4] * 10) / 100 + est.max * 3 / 100;
+        est.s_conc = 0;
+        cd_conc = 600;
+        est.s_ult = extra + dmg;
+        est.s_tajo = 10;
+        est.s_tx++;
+        est.temblor = 24;
+        msg = "TAJO CONCENTRADO!"; msg_t = 45;
+    }
+    if (s_armado > 0) {                                  /* desenfunde */
+        extra += dmg * 120 / 100 + est.max / 100;
+        s_armado = 0;
+        est.s_desenf = 24;
+        est.temblor = 14;
+        msg = "DESENFUNDE!"; msg_t = 40;
+    }
+    return extra;
+}
+
+static void tajo_sakura(void)
+{
+    if (!est.en_caza) return;
+    if (nivel_samurai(&est) < 5) { msg = "SAKURA: NIVEL 5"; msg_t = 45; return; }
+    if (est.s_modo != 0) return;
+    if (est.s_ki < 100) { msg = "KI INCOMPLETO"; msg_t = 45; return; }
+    est.s_modo = 1;
+    est.s_t = 900;
+    est.s_cortes = 0;
+    est.s_ki = 0;
+    est.temblor = 12;
+    msg = "TAJO SAKURA!"; msg_t = 60;
+}
+
+static void samurai_envaina(void)
+{
+    if (est.s_modo != 2) return;
+    est.s_modo = 3;
+    est.s_t = 90;
+    msg = 0; msg_t = 0;
+}
+
+static void tajo_concentrado(void)
+{
+    if (!est.en_caza) return;
+    if (nivel_samurai(&est) < 10) { msg = "CONCENTRADO: NIVEL 10"; msg_t = 45; return; }
+    if (est.s_conc > 0) return;
+    if (cd_conc > 0) { msg = "RECARGANDO"; msg_t = 30; return; }
+    est.s_conc = 300;
+    msg = "TAJO CONCENTRADO"; msg_t = 40;
+}
+
+static void contraataque(void)
+{
+    const Prog *g = &est.prog[G_SAMURAI];
+    if (!est.en_caza) return;
+    if (nivel_samurai(&est) < 15) { msg = "CONTRAATAQUE: NIVEL 15"; msg_t = 45; return; }
+    if (est.s_ctr > 0) return;
+    if (est.s_ctr_cd > 0) { msg = "RECARGANDO"; msg_t = 30; return; }
+    est.s_ctr = 90 + g->p[3] * 3;                        /* 3 s + 0.1 s por punto */
+    est.s_ctr_cd = 750;
+    msg = "POSTURA!"; msg_t = 40;
+}
+
+/* vida del Samurai: la postura anula el golpe y lo devuelve; si te hieren, el ki baja a la mitad */
+static void samurai_vida(void)
+{
+    int v, d;
+    if (!en_caceria()) { vida_antes = 0; return; }
+    v = JUG_VIDA;
+    d = vida_antes - v;
+    if (vida_antes > 0 && v > 0 && d >= 2) {
+        if (est.s_ctr > 0) {
+            int ap;
+            JUG_VIDA = vida_antes;
+            if (JUG_ROJA < vida_antes) JUG_ROJA = vida_antes;
+            v = vida_antes;
+            ap = sam_dano(d * 4 + est.max * 3 / 100);
+            est.s_ult = ap;
+            est.s_tajo = 10;
+            est.s_tx++;
+            est.s_contra = 40;
+            est.s_ctr = 0;
+            est.s_ki += 35;
+            if (est.s_ki > 100) est.s_ki = 100;
+            est.temblor = 16;
+            msg = "CONTRAATAQUE!"; msg_t = 50;
+            if (ap > 0) ganar_xp(ap);
+        } else {
+            est.s_ki /= 2;
+        }
+    }
+    vida_antes = v;
+}
+
+/* temporizadores y estados del Samurai, una vez por cuadro */
+static void samurai(void)
+{
+    static int f_s = 0, alt = 0;
+    float a, mx;
+    int f;
+    if (est.s_tajo > 0) est.s_tajo--;
+    if (est.s_desenf > 0) est.s_desenf--;
+    if (est.s_contra > 0) est.s_contra--;
+    if (est.gremio != G_SAMURAI || !est.en_caza) {
+        est.s_ki = est.s_modo = est.s_t = est.s_cortes = est.s_ctr = est.s_ctr_cd = est.s_conc = 0;
+        est.s_sang = 0;
+        s_sang_m = s_armado = s_corte = cd_conc = 0;
+        f_s = 0;
+        return;
+    }
+    if (est.s_ctr > 0) est.s_ctr--;
+    if (est.s_ctr_cd > 0) est.s_ctr_cd--;
+    if (cd_conc > 0) cd_conc--;
+    if (s_armado > 0) s_armado--;
+    if (est.s_conc > 0 && --est.s_conc == 0) { msg = "CONCENTRADO PERDIDO"; msg_t = 40; }
+
+    if (s_sang_m > 0) {                                  /* sangrado: un tick por segundo */
+        s_sang_m--;
+        if (!(s_sang_m % 30)) {
+            int t = est.max * (4 + est.prog[G_SAMURAI].p[2] / 3) / 1000;
+            if (t < 1) t = 1;
+            sam_dano(t);
+        }
+    }
+    est.s_sang = s_sang_m;
+
+    switch (est.s_modo) {
+    case 1:                                              /* sakura: 30 s */
+        if (--est.s_t <= 0) {
+            if (est.s_cortes > 0) { est.s_modo = 2; est.s_t = 300; msg = "ENVAINA EL ARMA!"; msg_t = 60; }
+            else est.s_modo = 0;
+        }
+        break;
+    case 2:                                              /* 10 s para envainar */
+        if (--est.s_t <= 0) { est.s_modo = 0; est.s_cortes = 0; msg = "CORTES PERDIDOS"; msg_t = 45; }
+        break;
+    case 3:                                              /* 3 s de silencio */
+        if (--est.s_t <= 0) { est.s_modo = 4; est.s_t = 0; s_corte = est.s_cortes; }
+        break;
+    case 4:                                              /* lluvia de cortes */
+        if (++est.s_t >= 3) {
+            int d = est.max * (8 + est.prog[G_SAMURAI].p[4] / 2) / 1000, ap;
+            est.s_t = 0;
+            if (d < 1) d = 1;
+            ap = sam_dano(d);
+            est.s_ult = ap > 0 ? ap : d;
+            est.s_tajo = 8;
+            est.s_tx++;
+            est.temblor = 6;
+            samurai_sangrado();
+            if (ap > 0) ganar_xp(ap);
+            if (s_corte > 0) s_corte--;
+            if (est.s_cortes > 0) est.s_cortes--;
+        }
+        if (s_corte <= 0) { est.s_modo = 0; est.s_cortes = 0; est.s_ki = 0; msg = "SAKURA!"; msg_t = 45; }
+        break;
+    }
+
+    a = JUG_AGUANTE;                                     /* cuesta menos aguante y vuelve mas rapido */
+    mx = JUG_AGUANTE_MAX;
+    if (a < ag_s && ag_s - a <= 240.0f) a += (ag_s - a) * 4 / 10;
+    else if (a < mx && a >= ag_s) a += 0.8f;
+    if (a > mx) a = mx;
+    JUG_AGUANTE = a;
+    ag_s = a;
+
+    f = *(volatile short *)0x0964ACF6;                   /* el filo se gasta la mitad */
+    if (f_s > 0 && f < f_s && f_s - f <= 3) {
+        int lost = f_s - f, back = lost / 2;
+        if (lost & 1) { alt ^= 1; back += alt; }
+        if (back > 0) {
+            f += back;
+            *(volatile short *)0x0964ACF6 = f;
+            filo_antes = f;
+            est.val[5] = f;
+        }
+    }
+    f_s = f;
 }
 
 /* racha, preparacion, danza, escudo y recargas: una vez por cuadro */
@@ -988,6 +1239,7 @@ static void actualizar(void)
     if (est.furia > 0) est.furia--;
     cazador();
     guardian();
+    samurai();
     detectar_captura();
     otros_monstruos(m, ahora);
     soltar_fijado();
@@ -1100,6 +1352,15 @@ static void actualizar(void)
         est.g_med = 0;
         est.g_modo = 0;
         est.g_lleno_t = 0;
+    }
+    if (dmg > 0 && hp > 0 && est.gremio == G_SAMURAI && est.en_caza && golpe_propio(ahora)) {
+        int extra = samurai_golpe(dmg);
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) {
+            hp -= extra;
+            dmg += extra;
+            *(volatile short *)(m + 0x246) = hp;
+        }
     }
     if (dmg > 0 && hp > 0) {                          /* Rematador y Gran caceria */
         int extra = (dmg * pct_cazador(m, hp, est.max) + 50) / 100;
@@ -1514,7 +1775,7 @@ static void botones(SceCtrlData *pad, int num)
                             for (k = 0; k < 5; k++) g->p[k] = 0;
                             prog_cambiado = 1;
                         }
-                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN) &&
+                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN || est.gremio == G_SAMURAI) &&
                                puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
                         g->p[c - 1]++;
                         prog_cambiado = 1;
@@ -1553,6 +1814,20 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
+        if (!est.menu && est.gremio == G_SAMURAI && !(b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_SQUARE))
+            samurai_envaina();                             /* enfundar */
+        if (!est.menu && est.gremio == G_SAMURAI && (b & PSP_CTRL_SELECT) &&
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE))) {   /* sakura / concentrado / contraataque */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) tajo_sakura();
+                else if (b & PSP_CTRL_CIRCLE) tajo_concentrado();
+                else contraataque();
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
+            pulsado = 0;
+            continue;
+        }
         if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_SELECT) &&
             (b & PSP_CTRL_SQUARE)) {                       /* Ultima reserva */
             if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) ultima_reserva();
@@ -1581,6 +1856,12 @@ static void botones(SceCtrlData *pad, int num)
             continue;
         }
         if (b & PSP_CTRL_SELECT) t_select = sceKernelGetSystemTimeLow();
+        if (b & PSP_CTRL_RTRIGGER) r_t = sceKernelGetSystemTimeLow();
+        if (!est.menu && est.gremio == G_SAMURAI && (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE))) {
+            unsigned int ta = sceKernelGetSystemTimeLow();
+            if (ta - t_sa > 3000000) s_armado = 60;       /* desenfunde: 3 s sin atacar */
+            t_sa = ta;
+        }
         if (!est.menu && (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_RTRIGGER)))   /* tambien al mantener (cargas) */
             t_ataque = sceKernelGetSystemTimeLow();
         if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
