@@ -51,6 +51,47 @@ static int leer16(unsigned int a) { return *(volatile short *)a; }
 
 static int es_grande(unsigned int m) { return valido(m) && leer16(m + 0x288) > 400; }
 
+/* objetivo elegido a mano con L: -1 = automatico, 0..5 = posicion en la tabla */
+static int obj_sel = -1;
+
+static int objetivo_ok(unsigned int m)
+{
+    int hp;
+    if (!valido(m) || m == atrapado) return 0;
+    if (*(volatile unsigned char *)(m + 0xD6) != *(volatile unsigned char *)0x096499A6) return 0;
+    hp = leer16(m + 0x246);
+    return hp > 0 && hp <= leer16(m + 0x288) && leer16(m + 0x288) > 0;
+}
+
+static int lista_objetivos(int *idx)
+{
+    volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+    int i, n = 0;
+    for (i = 0; i < 6; i++) if (objetivo_ok(t[i])) idx[n++] = i;
+    return n;
+}
+
+static void cambiar_objetivo(int paso)
+{
+    volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+    int idx[6], n, k, cur = 0;
+    if (!est.en_caza) return;
+    n = lista_objetivos(idx);
+    if (n < 2) { msg = "UN SOLO OBJETIVO"; msg_t = 40; return; }
+    for (k = 0; k < n; k++) if (t[idx[k]] == (monstruo ? monstruo : ultimo)) cur = k;
+    obj_sel = idx[(cur + paso + n) % n];
+    est.obj_t = 75;
+}
+
+static void fijar_objetivo(void)
+{
+    volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+    int i;
+    if (!est.en_caza) return;
+    if (obj_sel >= 0) { obj_sel = -1; msg = "OBJETIVO AUTOMATICO"; msg_t = 45; return; }
+    for (i = 0; i < 6; i++) if (monstruo && t[i] == monstruo) { obj_sel = i; msg = "OBJETIVO FIJADO"; msg_t = 45; return; }
+}
+
 /* con el truco Lock-On: el objetivo fijado. Sin el: el monstruo grande de mi zona */
 static unsigned int buscar_monstruo(void)
 {
@@ -59,6 +100,10 @@ static unsigned int buscar_monstruo(void)
     unsigned char zona;
     int i;
 
+    if (obj_sel >= 0) {
+        if (est.en_caza && objetivo_ok(t[obj_sel])) return t[obj_sel];
+        obj_sel = -1;
+    }
     if (LOCK_ACTIVO == 1 && LOCK_INDICE < 6 && es_grande(t[LOCK_INDICE])) return t[LOCK_INDICE];
     if (!est.en_caza) return 0;
     zona = *(volatile unsigned char *)0x096499A6;
@@ -164,6 +209,49 @@ static void volcar_ram(void)
         if (sceIoWrite(f, (void *)dir, 0x100000) != 0x100000) break;
     sceIoClose(f);
     msg = dir >= 0x0C000000 ? "RAM GUARDADA" : "RAM INCOMPLETA"; msg_t = 120;
+}
+
+/* comparador de memoria: A (estado 1), A2 (mismo estado, filtra el ruido), B (estado 2) -> diff.txt */
+#define CMP_BASE 0x09640000
+#define CMP_LEN  0x20000
+static unsigned char cmp_a[CMP_LEN], cmp_r[CMP_LEN];
+static int cmp_fase = 0;
+
+static void comparar_ram(void)
+{
+    static const char H[] = "0123456789ABCDEF";
+    unsigned int i, n = 0;
+    int f;
+    if (cmp_fase == 0) {
+        for (i = 0; i < CMP_LEN; i++) { cmp_a[i] = *(volatile unsigned char *)(CMP_BASE + i); cmp_r[i] = 0; }
+        cmp_fase = 1; msg = "A GUARDADO: ESPERA 2 S Y REPITE"; msg_t = 120; return;
+    }
+    if (cmp_fase == 1) {
+        for (i = 0; i < CMP_LEN; i++) {
+            unsigned char b = *(volatile unsigned char *)(CMP_BASE + i);
+            if (b != cmp_a[i]) cmp_r[i] = 1;
+        }
+        cmp_fase = 2; msg = "RUIDO FILTRADO: CAMBIA Y REPITE"; msg_t = 120; return;
+    }
+    f = sceIoOpen(RUTA "diff.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    cmp_fase = 0;
+    if (f < 0) { msg = "NO SE PUDO"; msg_t = 90; return; }
+    for (i = 0; i < CMP_LEN && n < 3000; i++) {
+        unsigned char b = *(volatile unsigned char *)(CMP_BASE + i);
+        if (b != cmp_a[i] && !cmp_r[i]) {
+            char lin[16];
+            unsigned int a = CMP_BASE + i;
+            int k;
+            for (k = 0; k < 8; k++) lin[k] = H[(a >> (28 - k * 4)) & 15];
+            lin[8] = ' '; lin[9] = H[cmp_a[i] >> 4]; lin[10] = H[cmp_a[i] & 15];
+            lin[11] = ' '; lin[12] = H[b >> 4]; lin[13] = H[b & 15]; lin[14] = '\n';
+            sceIoWrite(f, lin, 15);
+            n++;
+        }
+    }
+    sceIoClose(f);
+    est.diff_n = n;
+    msg = "DIFF.TXT LISTO"; msg_t = 120;
 }
 
 static void volcar_jugador(void)
@@ -368,7 +456,7 @@ static void aplicar_mejoras(void)
     if (v != puesto_v) base_v = puesto_v = v;          /* el juego lo cambio */
     quiero = base_v + (est.gremio ? g->p[P_VIDA] * 5 : 0);
     if (quiero > 225) quiero = 225;
-    if (est.gremio == G_GUARDIAN) quiero = quiero / 2;          /* Guardian: mitad de vida */
+    if (est.gremio == G_GUARDIAN) quiero = quiero * 7 / 10;      /* Guardian: 70% de vida */
     if (quiero != v) {
         antes = JUG_VIDA;
         JUG_VIDA_MAX = puesto_v = quiero;
@@ -611,11 +699,14 @@ static void guardian(void)
     }
     {                                                    /* bloqueo sin dano: tambien llena el medidor */
         static unsigned int tf_vis = 0, t_bloq = 0;
+        static float ap = 0;
         unsigned int ahora = sceKernelGetSystemTimeLow();
-        if (t_filo != tf_vis) {
-            tf_vis = t_filo;
-            if (ahora - r_t < 200000) t_bloq = ahora;
-        }
+        float caida = ap - JUG_AGUANTE;
+        int ev = 0;
+        ap = JUG_AGUANTE;
+        if (t_filo != tf_vis) { tf_vis = t_filo; ev = 1; }              /* el filo bajo */
+        if (caida >= 6.0f && caida <= 240.0f) ev = 1;                   /* o se gasto aguante */
+        if (ev && !t_bloq && ahora - r_t < 250000) t_bloq = ahora;
         if (t_bloq && ahora - t_bloq > 250000) {
             unsigned int tb = t_bloq;
             t_bloq = 0;
@@ -625,6 +716,7 @@ static void guardian(void)
                 if (est.g_med > G_TOPE) est.g_med = G_TOPE;
                 est.g_choque = 20;
                 est.g_ult = fill;
+                est.d_bloq++;
                 muro_firme();
             }
         }
@@ -646,18 +738,21 @@ static int s_corte = 0;                   /* cortes por soltar */
 static int cd_conc = 0;                   /* recarga del tajo concentrado */
 static float ag_s = 0;
 static unsigned int t_sa = 0;             /* ultimo golpe de ataque (triangulo o circulo) */
+static unsigned int s_obj = 0;            /* ultimo monstruo que golpeaste */
+static int s_lock = 0, s_lock_hp = 0;     /* vida bloqueada tras el contraataque */
 
 /* dano directo al jefe mostrado: nunca lo mata y no cuenta como dano tuyo */
 static int sam_dano(int d)
 {
-    unsigned int m = monstruo;
+    unsigned int m = s_obj;
     int hp;
+    if (!m || !valido(m) || *(volatile short *)(m + 0x246) <= 1) m = monstruo;
     if (!m || !valido(m) || d <= 0) return 0;
     hp = *(volatile short *)(m + 0x246);
     if (d >= hp) d = hp - 1;
     if (d <= 0) return 0;
     *(volatile short *)(m + 0x246) = hp - d;
-    est.hp -= d;
+    if (m == monstruo) est.hp -= d;
     return d;
 }
 
@@ -667,18 +762,13 @@ static void samurai_sangrado(void)
 }
 
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
-static int samurai_golpe(int dmg)
+static int samurai_golpe(int dmg, int max, unsigned int m)
 {
     const Prog *g = &est.prog[G_SAMURAI];
-    int lv = nivel_samurai(&est), extra = 0;
-    if (est.s_modo == 0) { est.s_ki += 3; if (est.s_ki > 100) est.s_ki = 100; }
-    if (est.s_modo == 1) {
-        if (est.s_cortes < 30) est.s_cortes++;
-        samurai_sangrado();
-    }
-    if (lv >= 20) samurai_sangrado();                    /* Muramasa */
+    int extra = 0;
+    s_obj = m;
     if (est.s_conc > 0) {                                /* tajo concentrado */
-        extra += dmg * (300 + g->p[4] * 10) / 100 + est.max * 3 / 100;
+        extra += dmg * (300 + g->p[4] * 10) / 100 + max * 3 / 100;
         est.s_conc = 0;
         cd_conc = 600;
         est.s_ult = extra + dmg;
@@ -688,13 +778,32 @@ static int samurai_golpe(int dmg)
         msg = "TAJO CONCENTRADO!"; msg_t = 45;
     }
     if (s_armado > 0) {                                  /* desenfunde */
-        extra += dmg * 120 / 100 + est.max / 100;
+        extra += dmg * 120 / 100 + max / 100;
         s_armado = 0;
         est.s_desenf = 24;
         est.temblor = 14;
         msg = "DESENFUNDE!"; msg_t = 40;
     }
     return extra;
+}
+
+/* cada golpe tuyo (baja el filo sin guardia): ki, cortes y sangrado con cualquier monstruo */
+static void evento_golpe(unsigned int ahora)
+{
+    static unsigned int tf_ev = 0;
+    if (t_filo == tf_ev) return;
+    tf_ev = t_filo;
+    if (!est.en_caza) return;
+    if (ahora - r_t < 250000) { est.d_filo++; return; }           /* guardia */
+    est.d_golpes++;
+    if (est.gremio == G_SAMURAI) {
+        if (est.s_modo == 0) { est.s_ki += 4; if (est.s_ki > 100) est.s_ki = 100; }
+        if (est.s_modo == 1) { if (est.s_cortes < 30) est.s_cortes++; samurai_sangrado(); }
+        if (nivel_samurai(&est) >= 20) samurai_sangrado();       /* Muramasa */
+    } else if (est.gremio == G_GUARDIAN && est.g_med < G_TOPE && est.g_modo == 0) {
+        est.g_med += 3 * (100 + est.prog[G_GUARDIAN].p[P_DRENAR] * 3) / 100;
+        if (est.g_med > G_TOPE) est.g_med = G_TOPE;
+    }
 }
 
 static void tajo_sakura(void)
@@ -747,10 +856,19 @@ static void samurai_vida(void)
     int v, d;
     if (!en_caceria()) { vida_antes = 0; return; }
     v = JUG_VIDA;
+    if (s_lock > 0) {                                    /* golpes que duran varios cuadros */
+        s_lock--;
+        if (v < s_lock_hp) { JUG_VIDA = s_lock_hp; v = s_lock_hp; }
+        if (JUG_ROJA < v) JUG_ROJA = v;
+        vida_antes = v;
+        return;
+    }
     d = vida_antes - v;
-    if (vida_antes > 0 && v > 0 && d >= 2) {
+    if (vida_antes > 0 && d >= 2 && (v > 0 || est.s_ctr > 0)) {
         if (est.s_ctr > 0) {
             int ap;
+            s_lock = 24;
+            s_lock_hp = vida_antes;
             JUG_VIDA = vida_antes;
             if (JUG_ROJA < vida_antes) JUG_ROJA = vida_antes;
             v = vida_antes;
@@ -856,6 +974,80 @@ static void samurai(void)
         }
     }
     f_s = f;
+}
+
+/* estado de los tres circulos de habilidad: 0 oculta, 1 bloqueada, 2 cargando, 3 lista, 4 activa */
+static void hab(int k, int e, int p, int n)
+{
+    est.hab_e[k] = e;
+    est.hab_p[k] = p < 0 ? 0 : p > 100 ? 100 : p;
+    est.hab_n[k] = n;
+}
+
+static void habilidades_est(void)
+{
+    int i, lv;
+    for (i = 0; i < 3; i++) est.hab_e[i] = 0;
+    if (!est.en_caza || est.gremio <= 0) return;
+    if (est.obj_t > 0) est.obj_t--;
+    if (est.gremio == G_SAMURAI) {
+        const Prog *g = &est.prog[G_SAMURAI];
+        lv = nivel_samurai(&est);
+        if (lv < 5) hab(0, 1, 0, 5);
+        else if (est.s_modo) hab(0, 4, est.s_modo == 1 ? est.s_t * 100 / 900 : est.s_modo == 2 ? est.s_t * 100 / 300 : 100, est.s_modo <= 2 ? est.s_t / 30 + 1 : 0);
+        else if (est.s_ki >= 100) hab(0, 3, 100, 0);
+        else hab(0, 2, est.s_ki, est.s_ki);
+        if (lv < 10) hab(1, 1, 0, 10);
+        else if (est.s_conc > 0) hab(1, 4, est.s_conc * 100 / 300, est.s_conc / 30 + 1);
+        else if (cd_conc > 0) hab(1, 2, 100 - cd_conc * 100 / 600, cd_conc / 30 + 1);
+        else hab(1, 3, 100, 0);
+        if (lv < 15) hab(2, 1, 0, 15);
+        else if (est.s_ctr > 0) hab(2, 4, est.s_ctr * 100 / (90 + g->p[3] * 3), (est.s_ctr + 29) / 30);
+        else if (est.s_ctr_cd > 0) hab(2, 2, 100 - est.s_ctr_cd * 100 / 750, est.s_ctr_cd / 30 + 1);
+        else hab(2, 3, 100, 0);
+    } else if (est.gremio == G_GUARDIAN) {
+        lv = nivel_guardian(&est);
+        if (lv < 5) hab(0, 1, 0, 5);
+        else if (est.g_modo == 1) hab(0, 4, (600 - est.g_lleno_t) * 100 / 600, (600 - est.g_lleno_t) / 30);
+        else if (est.g_med >= G_TOPE) hab(0, 3, 100, 0);
+        else hab(0, 2, est.g_med * 100 / G_TOPE, est.g_med * 100 / G_TOPE);
+        if (lv < 10) hab(1, 1, 0, 10);
+        else if (est.g_modo == 2) hab(1, 4, est.g_bar_t * 100 / 900, est.g_bar_t / 30 + 1);
+        else if (est.g_med * 2 >= G_TOPE) hab(1, 3, 100, 0);
+        else hab(1, 2, est.g_med * 200 / G_TOPE, est.g_med * 200 / G_TOPE);
+    } else if (est.gremio == G_VAMPIRO) {
+        int dur = (15 + est.prog[G_VAMPIRO].p[P_DURACION]) * 30;
+        lv = nivel_vampiro(&est);
+        if (est.furia > 0) hab(0, 4, est.furia * 100 / dur, est.furia / 30 + 1);
+        else if (est.sangre >= 100 && !est.impacto) hab(0, 3, 100, 0);
+        else hab(0, 2, est.sangre, est.sangre);
+        if (est.impacto > 0) hab(1, 4, est.impacto * 100 / 600, est.impacto / 30 + 1);
+        else if (est.sangre >= 100 && !est.furia) hab(1, 3, 100, 0);
+        else hab(1, 2, est.sangre, est.sangre);
+        if (lv < 10) hab(2, 1, 0, 10);
+        else if (est.furia > 0 || est.sangre >= 100) hab(2, 2, est.sangre, 0);
+        else hab(2, 3, 100, 0);
+    } else if (est.gremio == G_CAZADOR) {
+        int total = (60 - 2 * est.prog[G_CAZADOR].p[3]) * 30;
+        lv = nivel_cazador(&est);
+        if (est.danza > 0) hab(0, 4, est.danza * 100 / 240, est.danza / 30 + 1);
+        else if (est.nv_racha == 3) hab(0, 3, 100, 0);
+        else hab(0, 2, est.racha * 5, 0);
+        if (est.cargas > 0) hab(1, 3, 100, 0);
+        else hab(1, 2, 100 - est.espera * 100 / (total > 0 ? total : 1), (est.espera + 29) / 30);
+        if (lv < 20) hab(2, 1, 0, 20);
+        else if (est.reserva_usada) hab(2, 2, 0, 0);
+        else hab(2, 3, 100, 0);
+    }
+    {   /* cuantos objetivos hay y cual miras */
+        int idx[6], n = lista_objetivos(idx), k;
+        volatile unsigned int *t = (volatile unsigned int *)TABLA_MONSTRUOS;
+        est.obj_n = n;
+        est.obj_i = 0;
+        for (k = 0; k < n; k++) if (t[idx[k]] == monstruo) est.obj_i = k + 1;
+        est.obj_fijo = obj_sel >= 0;
+        est.obj_nombre = monstruo && valido(monstruo) ? nombre_de(monstruo) : "";
+    }
 }
 
 /* racha, preparacion, danza, escudo y recargas: una vez por cuadro */
@@ -1040,6 +1232,7 @@ static void otros_monstruos(unsigned int principal, unsigned int ahora)
             if (drena) robar_vida(d, drena);
         }
         extra = (d * pct + 50) / 100;
+        if (est.gremio == G_SAMURAI && est.en_caza) extra += samurai_golpe(d, max, m);
         if (extra >= hp) extra = hp - 1;
         if (extra > 0) {
             hp -= extra;
@@ -1183,6 +1376,7 @@ static void actualizar(void)
     }
     if (est.val[5] < filo_antes) t_filo = ahora;
     filo_antes = est.val[5];
+    evento_golpe(ahora);
     vigilar_vida();
     velocidad();
     /* Vampiro con la barra llena: +1 de vida por segundo */
@@ -1240,6 +1434,7 @@ static void actualizar(void)
     cazador();
     guardian();
     samurai();
+    habilidades_est();
     detectar_captura();
     otros_monstruos(m, ahora);
     soltar_fijado();
@@ -1338,7 +1533,8 @@ static void actualizar(void)
     if (dmg > 0 && hp > 0 && est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 1 &&
         golpe_propio(ahora)) {                        /* Furia Acumulada: se suelta todo */
         const Prog *g = &est.prog[G_GUARDIAN];
-        int extra = est.g_med * 4 * (100 + g->p[P_DANO] * 5) / 100 + est.max * 2 / 100;
+        int extra = est.g_med * 22 / 10 * (100 + g->p[P_DANO] * 5) / 100 + est.max / 100;
+        if (extra > est.max * 35 / 100) extra = est.max * 35 / 100;     /* tope: 35% de la vida del monstruo */
         if (extra >= hp) extra = hp - 1;
         if (extra > 0) {
             hp -= extra;
@@ -1354,7 +1550,7 @@ static void actualizar(void)
         est.g_lleno_t = 0;
     }
     if (dmg > 0 && hp > 0 && est.gremio == G_SAMURAI && est.en_caza && golpe_propio(ahora)) {
-        int extra = samurai_golpe(dmg);
+        int extra = samurai_golpe(dmg, est.max, m);
         if (extra >= hp) extra = hp - 1;
         if (extra > 0) {
             hp -= extra;
@@ -1794,6 +1990,7 @@ static void botones(SceCtrlData *pad, int num)
                 else if (nuevo & PSP_CTRL_CIRCLE) {
                     if (c == 1) volcar_jugador();
                     else if (c == 3) volcar_ram();
+                    else if (c == 5) comparar_ram();
                     else volcar(RUTA "normal.bin");
                 }
             }
@@ -1811,6 +2008,14 @@ static void botones(SceCtrlData *pad, int num)
             } else if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SELECT)) escudo_celestial();
             t_select = sceKernelGetSystemTimeLow();
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.en_caza && (b & PSP_CTRL_LTRIGGER) && (b & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP))) {
+            if (nuevo & PSP_CTRL_LEFT) cambiar_objetivo(-1);           /* L + izquierda / derecha: otro monstruo */
+            else if (nuevo & PSP_CTRL_RIGHT) cambiar_objetivo(1);
+            else if (nuevo & PSP_CTRL_UP) fijar_objetivo();            /* L + arriba: fijar o soltar */
+            pad[i].Buttons &= ~(PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_UP);
             pulsado = 0;
             continue;
         }
