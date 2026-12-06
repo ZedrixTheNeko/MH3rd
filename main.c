@@ -84,6 +84,9 @@ static const char *nombre_de(unsigned int m)
 #define BOLSA_ID(k)   (*(volatile unsigned short *)(0x09FAF7FE + (k) * 4))
 #define BOLSA_N(k)    (*(volatile unsigned short *)(0x09FAF800 + (k) * 4))
 #define DINERO        (*(volatile int *)0x09FAC8D4)
+static void suma_s(int k, int n);
+static void sube_max(int k, int v);
+static void revisar_logros(void);
 
 /* no se escribe nada si la memoria no tiene forma de bolsa */
 static int bolsa_valida(void)
@@ -121,6 +124,7 @@ static void comprar(int n)
         BOLSA_N(k) = 1;
     }
     DINERO = DINERO - a->precio;
+    suma_s(S_COMPRAS, 1);
     est.comprado[n]++;
     est.tienda_espera = 30 * 30;                    /* 30 segundos */
     est.tienda_msg = "COMPRADO!";
@@ -175,6 +179,40 @@ static void cargar_records(void)
 {
     int f = sceIoOpen(RUTA "records.bin", PSP_O_RDONLY, 0777);
     if (f >= 0) { sceIoRead(f, records, sizeof(records)); sceIoClose(f); }
+}
+
+/* logros: estadisticas guardadas en logros.bin */
+static int lg_sucio = 0;
+
+static void guardar_logros(void)
+{
+    int f = sceIoOpen(RUTA "logros.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, &est.lg, sizeof(est.lg)); sceIoClose(f); lg_sucio = 0; }
+}
+
+static void cargar_logros(void)
+{
+    int i, f = sceIoOpen(RUTA "logros.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, &est.lg, sizeof(est.lg)); sceIoClose(f); }
+    for (i = 0; i < 16; i++) if (est.lg.s[i] < 0) est.lg.s[i] = 0;
+    for (i = 0; i < 48; i++) {
+        if (est.lg.hecho[i] > 1) est.lg.hecho[i] = 0;
+        if (est.lg.cobrado[i] > 1 || !est.lg.hecho[i]) est.lg.cobrado[i] = 0;
+    }
+}
+
+static void suma_s(int k, int n) { if (est.lg.s[k] < 2000000000 - n) est.lg.s[k] += n; lg_sucio = 1; }
+static void sube_max(int k, int v) { if (v > est.lg.s[k]) { est.lg.s[k] = v; lg_sucio = 1; } }
+
+/* una presa cae (abatida o capturada) */
+static void fin_caza(int captura)
+{
+    suma_s(S_CAZAS, 1);
+    suma_s(captura ? S_CAPTURAS : S_ABATIDAS, 1);
+    if (rango_caza(est.segundos, est.max_combo)[0] == 'S') suma_s(S_RANGOS, 1);
+    if (!est.herido) suma_s(S_INTOC, 1);
+    revisar_logros();
+    guardar_logros();
 }
 
 static void anotar_record(unsigned int m)
@@ -247,10 +285,10 @@ static void cargar_progreso(void)
     }
 }
 
-static void ganar_xp(int xp)
+static void dar_xp(int gi, int xp)
 {
-    Prog *g = &est.prog[est.gremio];
-    if (!est.gremio || g->nivel >= NIVEL_MAX) return;
+    Prog *g = &est.prog[gi];
+    if (gi <= 0 || gi > 8 || g->nivel >= NIVEL_MAX) return;
     g->xp += xp;
     prog_cambiado = 1;
     while (g->nivel < NIVEL_MAX && g->xp >= xp_para(g->nivel)) {
@@ -259,6 +297,34 @@ static void ganar_xp(int xp)
         est.subio = 150;                      /* 5 segundos */
         guardar_progreso();
     }
+}
+
+static void ganar_xp(int xp) { dar_xp(est.gremio, xp); }
+
+/* desbloqueo: se mira cada segundo */
+static void revisar_logros(void)
+{
+    int i, n = 0;
+    for (i = 0; i < N_LOG; i++) {
+        if (!est.lg.hecho[i] && valor_logro(&est, i) >= LOGROS[i].meta) { est.lg.hecho[i] = 1; lg_sucio = 1; }
+        if (est.lg.hecho[i] && !est.lg.cobrado[i]) n++;
+    }
+    est.nuevos = n;
+}
+
+static void cobrar_logro(int i)
+{
+    int k;
+    if (i < 0 || i >= N_LOG || est.en_caza || !est.lg.hecho[i] || est.lg.cobrado[i]) return;
+    if (LOGROS[i].zenny) {
+        if (DINERO < 0 || DINERO > 9999999) return;               /* lectura rara: no tocar */
+        DINERO = DINERO + LOGROS[i].zenny > 9999999 ? 9999999 : DINERO + LOGROS[i].zenny;
+    }
+    if (LOGROS[i].xp) for (k = 1; k < 9; k++) dar_xp(k, LOGROS[i].xp);
+    est.lg.cobrado[i] = 1;
+    prog_cambiado = 1;
+    guardar_logros();
+    revisar_logros();
 }
 
 /* vida y aguante maximos: base del juego mas las mejoras del gremio puesto */
@@ -363,6 +429,7 @@ static void ultima_reserva(void)
     if (nivel_cazador(&est) < 20) { msg = "ULTIMA RESERVA: NIVEL 20"; msg_t = 60; return; }
     if (!est.en_caza || est.reserva_usada || JUG_VIDA < 2) { msg = "YA USADA"; msg_t = 60; return; }
     est.reserva_usada = 1;
+    suma_s(S_RESERVA, 1);
     est.escudo = est.escudo_max = JUG_VIDA / 2;
     msg = "ULTIMA RESERVA!"; msg_t = 90;
 }
@@ -372,6 +439,7 @@ static void danza(void)
     if (!est.en_caza || est.danza) return;
     if (est.nv_racha < 3) { msg = "FALTA RACHA"; msg_t = 45; return; }
     est.danza = 240;                                     /* 8 segundos */
+    suma_s(S_DANZA, 1);
     est.acumulado = 0;
     msg = "DANZA DE COLMILLOS!"; msg_t = 60;
 }
@@ -422,6 +490,17 @@ static void cazador(void)
     static float ag = 0;
     int caz = est.gremio == G_CAZADOR, max = caz && nivel_cazador(&est) >= 15 ? 2 : 1, v, d;
 
+    {                                                    /* minutos de caza y dano recibido */
+        static int cuadros = 0, pv = 0;
+        if (!est.en_caza) { est.herido = 0; pv = 0; cuadros = 0; }
+        else {
+            if (++cuadros >= 1800) { cuadros = 0; suma_s(S_MIN, 1); }
+            if (pv > 0 && JUG_VIDA < pv) est.herido = 1;
+            pv = JUG_VIDA;
+        }
+        if (!(est.reloj % 30)) revisar_logros();
+        if (lg_sucio && !est.en_caza && !(est.reloj % 900)) guardar_logros();
+    }
     if (est.espera > 0 && --est.espera == 0) est.cargas++;
     if (est.cargas > max) est.cargas = max;
     if (est.cargas < max && !est.espera)
@@ -442,8 +521,13 @@ static void cazador(void)
     v = JUG_VIDA;
     d = vida - v;
     if (vida > 0 && d >= 2) {
-        if (est.racha >= 5) est.roto = 24;
-        est.racha = est.nv_racha = 0;
+        /* bloqueo: poco dano y ademas se gasto filo. La racha se conserva */
+        if (d * 100 <= JUG_VIDA_MAX * 15 && sceKernelGetSystemTimeLow() - t_filo < 300000) {
+            msg = "BLOQUEO: RACHA A SALVO"; msg_t = 30;
+        } else {
+            if (est.racha >= 5) est.roto = 24;
+            est.racha = est.nv_racha = 0;
+        }
         if (est.escudo > 0 && v > 0) {
             int paga = d < est.escudo ? d : est.escudo;
             est.escudo -= paga;
@@ -482,6 +566,10 @@ static void cazador(void)
         float a = JUG_AGUANTE, tope = (float)JUG_AGUANTE_MAX;
         if (est.aire || est.danza || (est.filete && a < ag)) a = est.filete && !est.aire && !est.danza ? ag : tope;
         else if (est.nv_racha >= 2 && a > ag && a < tope) a += 3.0f;     /* recupera mas rapido */
+        else if (a < ag && ag - a <= 120.0f && JUG_AGUANTE_MAX > 0) {   /* rodar y correr gastan menos */
+            float gasto = ag - a;
+            a += gasto * (est.nv_racha >= 2 ? 50 : 30) / 100.0f;
+        }
         if (a > tope) a = tope;
         JUG_AGUANTE = a;
         ag = a;
@@ -519,10 +607,14 @@ static void anotar_golpe(int dmg, int prom, unsigned int ahora)
     n = (n + 1) % 6;
     g->dmg = dmg;
     g->vida = 60;
+    suma_s(S_GOLPES, 1);
+    suma_s(S_DANO, dmg);
+    sube_max(S_GOLPE, dmg);
     g->tam = dmg * 4 < prom * 3 ? 1 : dmg * 4 > prom * 5 ? 3 : 2;
     if (g->tam == 3) est.temblor = 10;
     est.combo = (est.combo && ahora - t_golpe < 4000000) ? est.combo + 1 : 1;
     t_golpe = ahora;
+    sube_max(S_COMBO, est.combo);
 }
 
 static int golpe_propio(unsigned int ahora)
@@ -582,6 +674,7 @@ static void otros_monstruos(unsigned int principal, unsigned int ahora)
         }
         ganar_xp(d);
         golpe_cazador(d);
+        if (!es_grande(m)) suma_s(S_PEQ, 1);
         anotar_golpe(d, d, ahora);
         est.combate = 1;
         t_combate = ahora;
@@ -616,6 +709,7 @@ static void detectar_captura(void)
     est.resumen = 240;
     est.combate = 0;
     anotar_record(ultimo);
+    fin_caza(1);
     est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
                (est.segundos < 180 ? 50 : est.segundos < 360 ? 25 : 0) / 100;
     ganar_xp(est.max / 3 + est.bono);
@@ -670,6 +764,7 @@ static void activar_furia(void)
     if (!sangre_lista()) return;
     est.sangre = 0;
     est.furia = (15 + est.prog[G_VAMPIRO].p[P_DURACION]) * 30;
+    suma_s(S_FURIA, 1);
     msg = "FURIA DE SANGRE!"; msg_t = 60;
     if (nivel_vampiro(&est) >= 20 && !est.luna_usada) {
         est.luna = est.luna_usada = 1;
@@ -682,6 +777,7 @@ static void activar_impacto(void)
     if (!sangre_lista()) return;
     est.sangre = 0;
     est.impacto = 600;                       /* 20 segundos para acertar */
+    suma_s(S_IMPACTO, 1);
 }
 
 static const char *aviso_antes = 0;
@@ -894,6 +990,7 @@ static void actualizar(void)
     if (dmg > 0 && hp == 0) {
         est.resumen = 240;
         anotar_record(m);
+        fin_caza(0);
         est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
                    (est.segundos < 180 ? 50 : est.segundos < 360 ? 25 : 0) / 100;
         ganar_xp(est.max / 3 + est.bono);
@@ -962,7 +1059,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (est.en_caza && !est.menu && !est.resumen) globales(&l, &est);
         if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
-        if (!est.menu) cartel_dinero(&l, &est);
+        if (!est.menu) { cartel_dinero(&l, &est); aviso_logros(&l, &est); }
         if (est.en_caza && !est.menu && !est.resumen) hud_jugador(&l, &est);
         if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
@@ -999,9 +1096,9 @@ static void botones(SceCtrlData *pad, int num)
             if (est.menu) {                     /* en caceria: menu reducido */
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
-                if (!est.menu_caza && est.pestana > 4) est.pestana = 0;
+                if (!est.menu_caza && est.pestana > 5) est.pestana = 0;
             }
-            if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); }
+            if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); }
         } else if (est.menu && est.menu_caza) {
             int c;
             if (nuevo & PSP_CTRL_LTRIGGER) { est.pag = (est.pag + 3) % 4; est.cursor = 0; est.tienda_msg = 0; }
@@ -1019,8 +1116,8 @@ static void botones(SceCtrlData *pad, int num)
             }
         } else if (est.menu) {
             int p = est.pestana, c;
-            if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 4) % 5; est.cursor = 0; }
-            if (nuevo & PSP_CTRL_RTRIGGER) { est.pestana = (p + 1) % 5; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_LTRIGGER) { est.pestana = (p + 5) % 6; est.cursor = 0; }
+            if (nuevo & PSP_CTRL_RTRIGGER) { est.pestana = (p + 1) % 6; est.cursor = 0; }
             p = est.pestana;
             if (nuevo & PSP_CTRL_UP) est.cursor = (est.cursor + FILAS[p] - 1) % FILAS[p];
             if (nuevo & PSP_CTRL_DOWN) est.cursor = (est.cursor + 1) % FILAS[p];
@@ -1051,6 +1148,12 @@ static void botones(SceCtrlData *pad, int num)
                                puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
                         g->p[c - 1]++;
                         prog_cambiado = 1;
+                    }
+                } else if (p == 5) {
+                    if (nuevo & PSP_CTRL_CIRCLE) cobrar_logro(c);
+                    else {
+                        int t = est.cursor + paso * 6;
+                        est.cursor = t < 0 ? 0 : t >= N_LOG ? N_LOG - 1 : t;
                     }
                 } else if (p != 3) { }
                 else if (c == 0) est.ver_valores = !est.ver_valores;
@@ -1197,6 +1300,7 @@ int module_start(SceSize args, void *argp)
 {
     cargar_ajustes();
     cargar_records();
+    cargar_logros();
     cargar_progreso();
     instalar();
     return 0;
