@@ -136,6 +136,7 @@ typedef struct {
     int d_id, d_n, d_zen, d_usos, tl_oid, tl_on, tl_rl;               /* TransferLink: codigo leido */
     char tl_txt[64], tl_rem[20], tl_cod[48], tl_yo[20], tl_de[16];
     const char *tl_msg;
+    int s_ki, s_modo, s_t, s_cortes, s_ctr, s_ctr_cd, s_conc, s_desenf, s_tajo, s_ult, s_tx, s_sang, s_contra;   /* samurai */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
@@ -148,6 +149,11 @@ static int nivel_vampiro(const Estado *e) { return e->prueba ? e->prueba : e->pr
 static int nivel_cazador(const Estado *e) { return e->prueba ? e->prueba : e->prog[1].nivel; }
 
 static int nivel_guardian(const Estado *e) { return e->prueba ? e->prueba : e->prog[2].nivel; }
+
+static int nivel_samurai(const Estado *e) { return e->prueba ? e->prueba : e->prog[4].nivel; }
+
+static const char *const HAB_SAM[4] = { "TAJO SAKURA NV5", "TAJO CONCENTRADO NV10", "CONTRAATAQUE NV15",
+    "MURAMASA NV20" };
 
 static const char *const HAB_GUA[4] = { "FURIA ACUMULADA NV5", "ESCUDO CELESTIAL NV10", "CORAZON DE ROCA NV15",
     "BALUARTE NV20" };
@@ -281,12 +287,13 @@ static void panel_jefe(Lienzo *l, Estado *e)
     texto(l, x + w - largo(t) * 6, y - 12, t, 1, RGB(255,255,255));
 }
 
-static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "ASESINO",
+static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "SAMURAI",
                                         "EVASOR", "BOMBARDERO", "VAMPIRO", "ODIN" };
 #define G_VAMPIRO 7
 #define G_CAZADOR 1
 #define G_GUARDIAN 2
-#define G_TOPE 400                 /* medidor del Guardian: dano absorbido */
+#define G_SAMURAI 4
+#define G_TOPE 240                 /* medidor del Guardian: dano absorbido */
 
 #define LIMITE_CAZA (50 * 60 * 30)          /* 50 minutos en cuadros */
 
@@ -296,7 +303,7 @@ static const char *const EMBLEMA[9][18] = {
  { ".............##.","............###.","...........####.","..........#####.",".........#####..","........#####...",".......#####....","......#####.....",".....#####......",".##.#####.......",".######.........","..####..........","..#####.........",".###.###........","###...##........","###.............","##..............","................" },
  { "................",".##############.","################","################","################","################","################","################",".##############.",".##############.","..############..","..############..","...##########...","....########....",".....######.....","......####......",".......##.......","................" },
  { "................",".....######.....",".....######.....",".....######.....",".....######.....","################","################","################","################","################","################",".....######.....",".....######.....",".....######.....",".....######.....",".....######.....","................","................" },
- { "##............##","###..........###","####........####",".####......####.","..####....####..","...####..####...","....########....",".....######.....",".....######.....","....########....","..#####..#####..",".###.##..##.###.",".######..######.","..###......###..",".####......####.","###..........###","##............##","................" },
+ { "..............##",".............###","............###.","...........###..","..........###...",".........###....","........###.....",".......###......","......###.......","...######.......","....####........","...####.........","..####..........",".####...........","####............","###.............","##..............","................" },
  { "................","..............##","...........#####",".......#########","....############","..##############",".#########......","################",".###########....","..###...........","..##########....","...########.....","....##..........","....######......",".....###........",".....##.........","................","................" },
  { ".............#.#","..............#.",".............#.#","...........##...","..........##....",".......####.....",".....########...","....##########..","...############.","..##############","..##############","..##############","..##############","...############.","....##########..",".....########...",".......####.....","................" },
  { ".......##.......",".......##.......","......####......","......####......",".....######.....",".....######.....","....########....","...##########...","...##########...","..############..",".##############.",".##############.",".##############.",".##############.","..############..","...##########...",".....######.....","................" },
@@ -336,7 +343,7 @@ static void emblema_gremio(Lienzo *l, int x, int y, int g, int pct, int reloj,
 /* solo la barra del gremio, junto a la HUD original y con su mismo estilo */
 static void hud_jugador(Lienzo *l, Estado *e)
 {
-    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN;
+    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI;
     int n = 0, i, listo, activo;
     unsigned int oro = RGB(198,166,88), sombra = RGB(24,18,10), c, luz;
     char t[24], *p;
@@ -354,6 +361,16 @@ static void hud_jugador(Lienzo *l, Estado *e)
         if (e->nv_racha == 3) { c = RGB(120,230,60); luz = RGB(240,255,190); }
         txt = e->danza ? "DANZA" : e->nv_racha == 3 ? "SELECT TRI: DANZA" :
               e->nv_racha == 2 ? "FRENESI DE PRESA" : e->nv_racha ? "ACECHO" : 0;
+    } else if (sam) {
+        int nv = nivel_samurai(e);
+        c = RGB(240,120,160); luz = RGB(255,225,235);
+        if (e->s_modo == 1) { n = e->s_t * 100 / 900; c = RGB(255,95,150); txt = "SAKURA"; }
+        else if (e->s_modo == 2) { n = 100; c = RGB(255,255,255); txt = "ENVAINA!"; }
+        else if (e->s_modo >= 3) { n = e->s_cortes * 100 / 30; c = RGB(235,235,240); txt = "CORTES"; }
+        else {
+            n = e->s_ki;
+            txt = n >= 100 && nv >= 5 ? "SEL TRI" : e->s_conc ? "CONCENTRADO" : e->s_ctr ? "POSTURA" : "KI";
+        }
     } else if (gua) {
         int nv = nivel_guardian(e);
         if (e->g_modo == 2 && e->g_bar_max > 0) {
@@ -373,7 +390,7 @@ static void hud_jugador(Lienzo *l, Estado *e)
     }
     if (n > 100) n = 100;
     if (n < 0) n = 0;
-    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo);
+    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr));
     listo = !activo && n >= 100;
 
     /* marco: contorno oscuro, filete dorado y puntas como las barras del juego */
@@ -420,9 +437,15 @@ static void hud_jugador(Lienzo *l, Estado *e)
         texto(l, 221, 39, txt, 1, sombra);
         texto(l, 220, 38, txt, 1, (e->reloj & 8) ? RGB(255,255,255) : luz);
     }
+    if (sam && e->s_modo == 1) par(l, 224, 49, "CORTES ", e->s_cortes, "");
+    if (sam && e->s_ctr > 0) {                            /* ventana del contraataque */
+        rect(l, 218, 47, 108, 7, sombra);
+        rect(l, 220, 49, e->s_ctr * 104 / 135, 3, RGB(255,255,255));
+        rect(l, 220, 49, e->s_ctr * 104 / 135, 1, RGB(255,130,150));
+    }
     if (gua && e->g_choque > 0) par(l, 300, 49, "+", e->g_ult, "");
     if (gua && e->g_modo == 2 && e->g_barrera > 0) par(l, 330, 47, "", e->g_barrera, "");
-    par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : e->prog[e->gremio].nivel, "");
+    par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : sam ? nivel_samurai(e) : e->prog[e->gremio].nivel, "");
 }
 
 /* cruces verdes que suben al usar las provisiones */
@@ -530,6 +553,85 @@ static void efectos_guardian(Lienzo *l, Estado *e)
         }
         numero(s, e->g_libre);
         centrado(l, 100, s, 4, (e->reloj & 2) ? RGB(255,70,50) : RGB(255,230,210));
+    }
+}
+
+/* Samurai: petalos y tinta; la envainada, el tajo y el contraataque */
+static void efectos_samurai(Lienzo *l, Estado *e)
+{
+    int i;
+    if (e->s_modo == 1) {                         /* sakura: petalos que caen y filete blanco */
+        for (i = 0; i < 14; i++) {
+            int t = (e->reloj * (2 + i % 3) + i * 37) % 300;
+            int x = (i * 71 + t / 3 + (i % 2 ? t / 5 : -t / 7) + 480) % 480;
+            rect(l, x, t - 20, 4, 3, i & 1 ? RGB(255,170,200) : RGB(255,215,230));
+            rect(l, x + 1, t - 22, 2, 2, RGB(255,255,255));
+        }
+        rect(l, 0, 0, 480, 2, RGB(255,255,255));
+        rect(l, 0, 270, 480, 2, RGB(255,255,255));
+    }
+    if (e->s_modo == 2 || e->s_modo == 3) {       /* envaina: barras negras y aviso */
+        int abre = e->s_modo == 3 ? 3 : (e->reloj & 15) < 8 ? 1 : 0;
+        rect(l, 0, 0, 480, 26, RGB(6,4,8));
+        rect(l, 0, 246, 480, 26, RGB(6,4,8));
+        rect(l, 0, 26, 480, 1, RGB(255,255,255));
+        rect(l, 0, 245, 480, 1, RGB(255,255,255));
+        if (e->s_modo == 2) {
+            centrado(l, 112, "ENVAINA EL ARMA", 3, abre ? RGB(255,255,255) : RGB(255,150,180));
+            par(l, 190, 150, "CORTES GUARDADOS: ", e->s_cortes, "");
+        } else {
+            centrado(l, 118, "...", 4, RGB(255,255,255));
+            rect(l, 140, 160, 200 * (90 - e->s_t) / 90, 2, RGB(255,120,150));
+        }
+    }
+    if (e->s_modo == 4) {                         /* lluvia de cortes */
+        rect(l, 0, 0, 480, 22, RGB(6,4,8));
+        rect(l, 0, 250, 480, 22, RGB(6,4,8));
+    }
+    if (e->s_tajo > 0) {                          /* cada corte: una linea blanca de lado a lado */
+        int k = e->s_tx % 4, y0 = 40 + (e->s_tx * 37) % 120, g = e->s_tajo;
+        char s[16];
+        for (i = 0; i < 480; i += 4) {
+            int d = k == 0 ? i / 3 : k == 1 ? 160 - i / 3 : k == 2 ? i / 5 : 90 - i / 5;
+            rect(l, i, y0 + d, 5, g > 3 ? 3 : 1, RGB(255,255,255));
+            if (g > 3) rect(l, i, y0 + d + 3, 5, 1, RGB(255,130,160));
+        }
+        numero(s, e->s_ult);
+        texto(l, 200 + (e->s_tx * 29) % 100, 96 + (e->s_tx * 13) % 40, s, 2, RGB(255,235,240));
+    }
+    if (e->s_desenf > 0) {                        /* desenfunde: un tajo y el aviso */
+        int k = 24 - e->s_desenf;
+        for (i = 0; i < 480; i += 4)
+            rect(l, i, 40 + i / 3 + (e->s_desenf < 12 ? 0 : 0), 5, e->s_desenf > 8 ? 4 : 1, RGB(255,255,255));
+        centrado(l, 190, "DESENFUNDE!", 2, k & 2 ? RGB(255,255,255) : RGB(255,140,170));
+    }
+    if (e->s_conc > 0 && (e->reloj & 8)) {        /* concentrado listo: borde rojo fino */
+        rect(l, 0, 0, 480, 2, RGB(255,60,70));
+        rect(l, 0, 270, 480, 2, RGB(255,60,70));
+        rect(l, 0, 0, 2, 272, RGB(255,60,70));
+        rect(l, 478, 0, 2, 272, RGB(255,60,70));
+    }
+    if (e->s_ctr > 0) {                           /* postura: marco blanco que se cierra */
+        int g = 2 + e->s_ctr / 30;
+        rect(l, 0, 0, 480, 1, RGB(255,255,255));
+        rect(l, 0, 271, 480, 1, RGB(255,255,255));
+        rect(l, 110 - g * 6, 128, g * 6, 1, RGB(255,255,255));
+        rect(l, 370, 128, g * 6, 1, RGB(255,255,255));
+    }
+    if (e->s_contra > 0) {                        /* contraataque logrado */
+        int k = 40 - e->s_contra;
+        for (i = -k * 8; i <= k * 8; i += 3) {
+            rect(l, 240 + i, 136 + i / 2, 6, 4, RGB(255,255,255));
+            rect(l, 240 - i, 136 + i / 2, 6, 3, RGB(255,110,140));
+        }
+        centrado(l, 90, "CONTRAATAQUE!", 3, (e->reloj & 2) ? RGB(255,255,255) : RGB(255,130,160));
+    }
+    if (e->s_sang > 0) {                          /* gotas de sangrado cerca de la barra del jefe */
+        for (i = 0; i < 3; i++) {
+            int t = (e->reloj * 2 + i * 17) % 40;
+            rect(l, 232 + i * 8, 62 + t / 2, 2, 3, RGB(210,20,35));
+        }
+        texto(l, 246, 64, "SANGRADO", 1, RGB(255,90,100));
     }
 }
 
@@ -760,6 +862,10 @@ static const char *const AY_GUA[3][2] = {
     { "EL MEDIDOR SE LLENA MAS RAPIDO", "+3% POR PUNTO" },
     { "LA BARRERA CELESTIAL ABSORBE MAS", "+3% POR PUNTO" },
     { "EL CONTRAGOLPE HACE MAS DANO", "+5% POR PUNTO" } };
+static const char *const AY_SAM[3][2] = {
+    { "EL SANGRADO QUITA MAS VIDA POR SEGUNDO", "" },
+    { "LA POSTURA DURA +0.1 S POR PUNTO", "SIN PUNTOS DURA 3 SEGUNDOS" },
+    { "CADA TAJO DEL SAKURA HACE MAS DANO", "" } };
 static const char *const AY_DEP[5][2] = {
     { "MUESTRA DATOS DE MEMORIA MIENTRAS JUEGAS", "" },
     { "GUARDA UN ARCHIVO PARA INVESTIGAR", "PULSA CIRCULO" },
@@ -903,8 +1009,16 @@ static void menu(Lienzo *l, Estado *e)
     else if (p == 6) envios_tab(l, e, onda);
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
-                 e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
+                 e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
+                 e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
+        if (e->gremio == G_SAMURAI) {
+            centrado(l, 146, "SEL TRI SAKURA  SEL CIR CONC.  SEL CUAD CONTRA", 1, RGB(255,200,90));
+            for (i = 0; i < 4; i++)
+                centrado(l, 164 + i * 13, HAB_SAM[i], 1,
+                         nivel_samurai(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
+            centrado(l, 218, "DESENFUNDE TRAS 3 S SIN ATACAR. MENOS FILO", 1, RGB(160,150,135));
+        }
         if (e->gremio == G_GUARDIAN) {
             centrado(l, 146, "SEL TRI FURIA   SEL CIR ESCUDO", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
@@ -925,7 +1039,7 @@ static void menu(Lienzo *l, Estado *e)
         int y = 81 + i * 17, sel = i == e->cursor, apagada = 0;
         unsigned int c;
 
-        if (p == 2 && i >= 3 && i <= 5 && !vam && e->gremio != G_CAZADOR && e->gremio != G_GUARDIAN) apagada = 1;
+        if (p == 2 && i >= 3 && i <= 5 && !vam && e->gremio != G_CAZADOR && e->gremio != G_GUARDIAN && e->gremio != G_SAMURAI) apagada = 1;
         if (p == 2 && i >= 1 && !e->gremio) apagada = 1;
         if (p == 4 && i >= 2 && nivel_vampiro(e) < 5 * (i - 1)) apagada = 1;
         c = sel ? RGB(255,255,225) : apagada ? RGB(85,80,78) : RGB(180,170,155);
@@ -933,7 +1047,9 @@ static void menu(Lienzo *l, Estado *e)
         {
             static const char *const CAZ[3] = { "CURACION", "MENOS ESPERA", "RECUPERA AGUANTE" };
             static const char *const GUA3[3] = { "LLENADO", "BARRERA", "CONTRAGOLPE" };
-            const char *n = p == 2 && e->gremio == G_CAZADOR && i >= 3 && i <= 5 ? CAZ[i - 3] :
+            static const char *const SAM3[3] = { "SANGRADO", "CONTRAATAQUE", "TAJOS" };
+            const char *n = p == 2 && e->gremio == G_SAMURAI && i >= 3 && i <= 5 ? SAM3[i - 3] :
+                            p == 2 && e->gremio == G_CAZADOR && i >= 3 && i <= 5 ? CAZ[i - 3] :
                             p == 2 && e->gremio == G_GUARDIAN && i >= 3 && i <= 5 ? GUA3[i - 3] : OP[p][i];
             if (sel) trazo(l, 95, y + 1, n, 1, RGB(30,8,6));      /* sombra */
             texto(l, 94, y, n, 1, c);
@@ -1023,7 +1139,7 @@ static void menu(Lienzo *l, Estado *e)
         else if (!e->gremio) d = NO;
         else if (c == 6) d = RE;
         else if (c <= 2) d = AY_GRE[c];
-        else d = vam ? AY_VAM[c - 3] : h ? AY_CAZ[c - 3] : e->gremio == G_GUARDIAN ? AY_GUA[c - 3] : NO;
+        else d = vam ? AY_VAM[c - 3] : h ? AY_CAZ[c - 3] : e->gremio == G_GUARDIAN ? AY_GUA[c - 3] : e->gremio == G_SAMURAI ? AY_SAM[c - 3] : NO;
         cartel(l, ysel, quieto - 45, d);
     }
     dy_menu = 0;
@@ -1247,7 +1363,15 @@ static void menu_caza(Lienzo *l, Estado *e)
             centrado(l, 203, e->tienda_msg ? e->tienda_msg : "CIRCULO: COMPRAR 1", 1,
                      RGB(255,200,90));
     } else if (p == 1 && !vam) {
-        centrado(l, 100, caz ? "INSTINTO DEL DEPREDADOR" : e->gremio == G_GUARDIAN ? "MURO DE ACERO" : "SIN PODERES", 1, RGB(255,215,80));
+        centrado(l, 100, caz ? "INSTINTO DEL DEPREDADOR" : e->gremio == G_GUARDIAN ? "MURO DE ACERO" :
+                 e->gremio == G_SAMURAI ? "CAMINO DEL BUSHIDO" : "SIN PODERES", 1, RGB(255,215,80));
+        if (e->gremio == G_SAMURAI) {
+            centrado(l, 118, "SEL TRI SAKURA SEL CIR CONC SEL CUAD CONTRA", 1, RGB(215,208,195));
+            for (i = 0; i < 4; i++)
+                centrado(l, 136 + i * 14, HAB_SAM[i], 1,
+                         nivel_samurai(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
+            par(l, 150, 196, "KI ", e->s_ki, "%");
+        }
         if (e->gremio == G_GUARDIAN) {
             centrado(l, 118, "SEL TRI FURIA   SEL CIR ESCUDO", 1, RGB(215,208,195));
             for (i = 0; i < 4; i++)
@@ -1357,6 +1481,7 @@ static void globales(Lienzo *l, Estado *e)
     int i;
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
+    if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
     if (e->gremio == G_CAZADOR) {
         if (e->nv_racha == 3 || e->danza)                 /* estelas verdes */
             for (i = 0; i < 10; i++) {
