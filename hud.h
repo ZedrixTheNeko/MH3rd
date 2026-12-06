@@ -98,6 +98,9 @@ static int puntos_libres(const Prog *g)
     return 3 * (g->nivel - 1) - g->p[0] - g->p[1] - g->p[2] - g->p[3] - g->p[4];
 }
 
+enum { S_CAZAS = 0, S_ABATIDAS, S_CAPTURAS, S_RANGOS, S_COMBO, S_GOLPE, S_GOLPES, S_DANO, S_COMPRAS, S_FURIA, S_IMPACTO, S_DANZA, S_RESERVA, S_MIN, S_INTOC, S_PEQ, S_NIV, S_NVAMP, S_NCAZ, S_ZEN };
+typedef struct { int s[16]; unsigned char hecho[48], cobrado[48]; } Logros;
+
 typedef struct {
     const char *nombre;
     int hp, max, st, st_max, rastro, aviso_t;
@@ -106,6 +109,8 @@ typedef struct {
     int intro, temblor;
     int combo, dps, record, golpes_n, segundos, resumen;
     int capturado, max_combo;
+    Logros lg;
+    int nuevos, herido;
     /* ajustes */
     int ver_barra, ver_dano, ver_combo, abajo, recoger, menu, cursor;
     int gremio, zona;           /* zona: 0 no filtrar, 1 candidato A, 2 candidato B */
@@ -460,7 +465,9 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[5] = { 4, 3, 7, 5, 6 };
+static const int FILAS[6] = { 4, 3, 7, 5, 6, 37 };
+
+static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
 
 
 enum { I_OJO, I_ESPADA, I_ESCUDO, I_RUEDA, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO };
@@ -500,6 +507,67 @@ static void tienda_datos(Lienzo *l, Estado *e, int x, int y)
 }
 
 /* recuadro de dinero: sale solo fuera de las misiones */
+#define N_LOG 37
+typedef struct { const char *nombre, *desc; unsigned char stat; int meta, zenny, xp; } Logro;
+static const Logro LOGROS[N_LOG] = {
+    { "PRIMERA SANGRE", "ABATE UNA PRESA", S_ABATIDAS, 1, 300, 0 },
+    { "CAZADOR NOVATO", "COMPLETA 5 CAZAS", S_CAZAS, 5, 500, 0 },
+    { "CAZADOR VETERANO", "COMPLETA 25 CAZAS", S_CAZAS, 25, 2000, 0 },
+    { "LEYENDA VIVA", "COMPLETA 100 CAZAS", S_CAZAS, 100, 10000, 2000 },
+    { "ATRAPABESTIAS", "CAPTURA UNA PRESA", S_CAPTURAS, 1, 500, 0 },
+    { "DOMADOR", "CAPTURA 10 PRESAS", S_CAPTURAS, 10, 3000, 0 },
+    { "MAESTRO CAPTOR", "CAPTURA 30 PRESAS", S_CAPTURAS, 30, 8000, 500 },
+    { "CAZA RAPIDA", "CONSIGUE RANGO S", S_RANGOS, 1, 500, 0 },
+    { "RANGO DE ELITE", "CONSIGUE RANGO S 10 VECES", S_RANGOS, 10, 3000, 0 },
+    { "PERFECCIONISTA", "CONSIGUE RANGO S 50 VECES", S_RANGOS, 50, 12000, 1000 },
+    { "COMBO 20", "ENCADENA 20 GOLPES", S_COMBO, 20, 400, 0 },
+    { "COMBO 40", "ENCADENA 40 GOLPES", S_COMBO, 40, 1500, 0 },
+    { "COMBO 80", "ENCADENA 80 GOLPES", S_COMBO, 80, 5000, 500 },
+    { "GOLPE FUERTE", "UN GOLPE DE 150 DE DANO", S_GOLPE, 150, 500, 0 },
+    { "GOLPE DEVASTADOR", "UN GOLPE DE 400 DE DANO", S_GOLPE, 400, 2500, 0 },
+    { "GOLPE LEGENDARIO", "UN GOLPE DE 1000 DE DANO", S_GOLPE, 1000, 8000, 500 },
+    { "MIL GOLPES", "ACIERTA 1000 GOLPES", S_GOLPES, 1000, 800, 0 },
+    { "DIEZ MIL GOLPES", "ACIERTA 10000 GOLPES", S_GOLPES, 10000, 4000, 0 },
+    { "DEMOLEDOR", "20000 DE DANO EN TOTAL", S_DANO, 20000, 1500, 0 },
+    { "DESTRUCTOR", "200000 DE DANO EN TOTAL", S_DANO, 200000, 10000, 500 },
+    { "MERCADER", "COMPRA 20 OBJETOS EN CAZA", S_COMPRAS, 20, 600, 0 },
+    { "HORAS DE CAZA", "60 MINUTOS EN CAZAS", S_MIN, 60, 1500, 0 },
+    { "INCANSABLE", "600 MINUTOS EN CAZAS", S_MIN, 600, 8000, 500 },
+    { "INTOCABLE", "ABATE UN JEFE SIN RECIBIR DANO", S_INTOC, 1, 1000, 0 },
+    { "SOMBRA ESQUIVA", "10 CAZAS SIN RECIBIR DANO", S_INTOC, 10, 6000, 500 },
+    { "SED DE SANGRE", "USA FURIA 10 VECES", S_FURIA, 10, 800, 0 },
+    { "GOLPE DE SANGRE", "USA IMPACTO 10 VECES", S_IMPACTO, 10, 800, 0 },
+    { "DANZA MORTAL", "USA LA DANZA 10 VECES", S_DANZA, 10, 800, 0 },
+    { "ULTIMA ESPERANZA", "USA ULTIMA RESERVA 3 VECES", S_RESERVA, 3, 800, 0 },
+    { "EXTERMINADOR", "200 GOLPES A MONSTRUOS PEQUENOS", S_PEQ, 200, 800, 0 },
+    { "INICIADO", "LLEGA A NIVEL 5 EN UN GREMIO", S_NIV, 5, 500, 0 },
+    { "EXPERTO", "LLEGA A NIVEL 10 EN UN GREMIO", S_NIV, 10, 1500, 0 },
+    { "MAESTRO", "LLEGA A NIVEL 15 EN UN GREMIO", S_NIV, 15, 4000, 0 },
+    { "GRAN MAESTRO", "LLEGA A NIVEL 20 EN UN GREMIO", S_NIV, 20, 10000, 0 },
+    { "LEYENDA DE SANGRE", "VAMPIRO A NIVEL 20", S_NVAMP, 20, 6000, 0 },
+    { "INSTINTO PURO", "CAZADOR A NIVEL 20", S_NCAZ, 20, 6000, 0 },
+    { "ACAUDALADO", "TEN 100000 ZENNY A LA VEZ", S_ZEN, 100000, 0, 500 },
+};
+
+static int valor_logro(const Estado *e, int i)
+{
+    int s = LOGROS[i].stat, k, v = 0;
+    if (s == S_NIV) { for (k = 1; k < 9; k++) if (e->prog[k].nivel > v) v = e->prog[k].nivel; return v; }
+    if (s == S_NVAMP) return e->prog[G_VAMPIRO].nivel;
+    if (s == S_NCAZ) return e->prog[G_CAZADOR].nivel;
+    if (s == S_ZEN) return e->zenny;
+    return e->lg.s[s];
+}
+
+/* aviso en el pueblo: logros por cobrar */
+static void aviso_logros(Lienzo *l, Estado *e)
+{
+    if (e->en_caza || e->nuevos <= 0 || e->zenny <= 0 || e->zenny > 9999999) return;
+    rect(l, 3, 24, 120, 13, RGB(200,170,90));
+    rect(l, 4, 25, 118, 11, RGB(18,12,10));
+    par(l, 8, 28, "LOGROS: ", e->nuevos, (e->reloj & 16) ? " NUEVOS" : " ");
+}
+
 static void cartel_dinero(Lienzo *l, Estado *e)
 {
     if (e->en_caza || e->zenny <= 0 || e->zenny > 9999999 ||
@@ -640,26 +708,63 @@ static void marco_menu(Lienzo *l)
     }
 }
 
+/* pestana LOGROS (solo en el pueblo) */
+static void logros_tab(Lienzo *l, Estado *e, int onda)
+{
+    int top = tope_log(e->cursor), k, hechos = 0, i = e->cursor, v, m;
+    const Logro *g = &LOGROS[i];
+    for (k = 0; k < N_LOG; k++) if (e->lg.hecho[k]) hechos++;
+    for (k = 0; k < 6; k++) {
+        int n = top + k, y = 81 + k * 17, sel = n == e->cursor;
+        int cob = e->lg.cobrado[n], listo = e->lg.hecho[n] && !cob;
+        unsigned int c = sel ? RGB(255,255,225) : cob ? RGB(120,200,120) : RGB(180,170,155);
+        unsigned int d = cob ? RGB(110,230,110) : listo ? ((e->reloj & 8) ? RGB(255,235,120) : RGB(220,150,40)) : RGB(80,70,62);
+        rombo(l, 80, y + 4, 4, d);
+        if (cob || listo) rombo(l, 80, y + 4, 2, RGB(255,255,255));
+        if (sel) trazo(l, 95, y + 1, LOGROS[n].nombre, 1, RGB(30,8,6));
+        texto(l, 94, y, LOGROS[n].nombre, 1, c);
+        if (cob) texto(l, 350, y, "HECHO", 1, RGB(110,230,110));
+        else if (listo) texto(l, 350, y, "COBRAR", 1, d);
+        else {
+            int vv = valor_logro(e, n);
+            char t[24], *q = numero(t, vv > LOGROS[n].meta ? LOGROS[n].meta : vv);
+            *q++ = '/'; q = numero(q, LOGROS[n].meta); *q = 0;
+            texto(l, 398 - largo(t) * 6, y, t, 1, sel ? c : RGB(150,140,128));
+        }
+    }
+    rect(l, 408, 78, 3, 102, RGB(50,40,34));                 /* barra de desplazamiento */
+    rect(l, 408, 78 + top * 70 / 31, 3, 32, RGB(220,170,70));
+    v = valor_logro(e, i);
+    m = g->meta;
+    if (v > m) v = m;
+    centrado(l, 184, g->desc, 1, RGB(235,225,205));
+    barra(l, 120, 198, 240, 5, m ? v * 240 / m : 0, 0, 240, RGB(255,200,80), RGB(190,130,30));
+    { char t[24], *q = numero(t, v); *q++ = '/'; q = numero(q, m); *q = 0; texto(l, 120, 207, t, 1, RGB(255,225,150)); }
+    if (g->zenny) par(l, 120, 219, "PREMIO: ", g->zenny, " Z");
+    if (g->xp) par(l, 280, 219, "+", g->xp, " XP");
+    par(l, 340, 207, "", hechos, "/37");
+}
+
 static void menu(Lienzo *l, Estado *e)
 {
-    static const char *const PEST[5] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES" };
-    static const char *const OP[5][7] = {
+    static const char *const PEST[6] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS" };
+    static const char *const OP[6][7] = {
         { "BARRA", "DANO", "COMBO Y DPS", "POSICION" },
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
         { "GREMIO", "VIDA", "AGUANTE", "DRENAR", "DURACION FURIA", "DANO FURIA",
           "REINICIAR PUNTOS" },
         { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR CAPTURA", "NIVEL PRUEBA" },
-        { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO", "FRENESI", "LUNA CARMESI" } };
-    static const unsigned char ICO[5][7] = {
+        { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO", "FRENESI", "LUNA CARMESI" }, { "" } };
+    static const unsigned char ICO[6][7] = {
         { I_VIDA, I_LLAMA, I_ESPADA, I_OJO },
         { I_GOTA, I_RAYO, I_OJO },
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
         { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA, I_ESCUDO },
-        { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO } };
+        { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO }, { 0 } };
     static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT TRI CIR" };
     static int ult = 0, abre = 0, quieto = 0, antes = -1, sy = 0;
     const Prog *g = &e->prog[e->gremio];
-    int i, p = e->pestana, onda, ysel = 81 + e->cursor * 17;
+    int i, p = e->pestana, onda, ysel = 81 + (p == 5 ? e->cursor - tope_log(e->cursor) : e->cursor) * 17;
     int vam = e->gremio == G_VAMPIRO;
 
     if ((unsigned int)(e->reloj - ult) > 3) { abre = 8; antes = -1; sy = ysel; }
@@ -682,13 +787,12 @@ static void menu(Lienzo *l, Estado *e)
         rect(l, i < 3 ? 132 + i * 11 : 318 + i * 9 - 9,
              48 - (e->reloj / 2 + i * 13) % 30, 2, 2, RGB(255,120 + i * 15,40));
 
-    for (i = 0; i < 5; i++) {
-        int x = 68 + i * 69;
+    for (i = 0; i < 6; i++) {
+        int x = 68 + i * 57;
         unsigned int c = i == p ? RGB(255,235,170) : RGB(125,115,105);
-        rect(l, x, 54, 68, 19, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
-        rect(l, x + 1, 55, 66, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
-        icono(l, x + 4, 59, i < 4 ? i : I_GOTA, 1, c);
-        texto(l, x + 40 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
+        rect(l, x, 54, 56, 19, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
+        rect(l, x + 1, 55, 54, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
+        texto(l, x + 28 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
     }
 
     if (p != 4 || vam) {                             /* seleccion que se desliza */
@@ -698,7 +802,8 @@ static void menu(Lienzo *l, Estado *e)
         rombo(l, 64 + onda / 5, sy + 3, 3, RGB(255,220,100));
     }
 
-    if (p == 4 && !vam) {
+    if (p == 5) logros_tab(l, e, onda);
+    else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" : "ELIGE VAMPIRO O CAZADOR",
                  1, RGB(215,208,195));
         if (e->gremio == G_CAZADOR) {
@@ -791,10 +896,11 @@ static void menu(Lienzo *l, Estado *e)
 
     rect(l, 68, 232, 344, 1, RGB(110,76,40));
     if (p == 2 && e->combate) centrado(l, 238, "EN COMBATE: GREMIO BLOQUEADO", 1, RGB(255,110,90));
+    else if (p == 5) centrado(l, 238, "CIRCULO: COBRAR   IZQ DER: SALTAR", 1, RGB(160,150,135));
     else centrado(l, 238, "L R: PESTANA    CIRCULO: ELEGIR", 1, RGB(160,150,135));
     centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(120,112,102));
 
-    if (quieto > 45 && (p != 4 || vam)) {      /* 1,5 segundos */
+    if (quieto > 45 && p != 5 && (p != 4 || vam)) {      /* 1,5 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };
@@ -1045,7 +1151,7 @@ static void globales(Lienzo *l, Estado *e)
             centrado(l, 108, s, 4, RGB(230,255,180));
         }
         if (e->presa_debil) {                             /* marca sobre la barra del jefe */
-            int y = e->abajo ? 224 : 198;
+            int y = e->abajo ? 214 : 182;
             rect(l, 232, y, 17, 1, RGB(255,90,60));
             rect(l, 240, y - 8, 1, 17, RGB(255,90,60));
             texto(l, 254, y - 3, "PRESA DEBIL", 1, (e->reloj & 8) ? RGB(255,255,255) : RGB(255,140,90));
