@@ -697,13 +697,7 @@ static void guardian_vida(void)
         if (JUG_ROJA < nuevo) JUG_ROJA = nuevo;
         v = nuevo;
     }
-    if (quiere && v > 0) {
-        gc_real = v;
-        gc_infv = v + GC_B;
-        JUG_VIDA = gc_infv;
-        gc_on = 1;
-        gc_t = ahora;
-    }
+    (void)quiere;                                      /* sin colchon: la vida visible no se toca */
     vida_antes = v;
     ag_g = JUG_AGUANTE;
 }
@@ -925,12 +919,6 @@ static void contraataque(void)
     if (est.s_ctr_cd > 0) { msg = "RECARGANDO"; msg_t = 30; return; }
     est.s_ctr = 90 + g->p[3] * 3;                        /* 3 s + 0.1 s por punto */
     est.s_ctr_cd = 750;
-    if (JUG_VIDA > 0 && JUG_VIDA <= JUG_VIDA_MAX && !s_inf) {   /* durante la postura ningun golpe te mata */
-        s_real = JUG_VIDA;
-        s_infv = s_real + 500;
-        JUG_VIDA = s_infv;
-        s_inf = 1;
-    }
     msg = "POSTURA!"; msg_t = 40;
 }
 
@@ -986,6 +974,14 @@ static void samurai_vida(void)
         return;
     }
     d = vida_antes - v;
+    if (est.s_ctr > 0 && vida_antes > 0 && v > 0 && d >= 2) {   /* postura: se devuelve el golpe y contraatacas */
+        s_real = vida_antes;
+        JUG_VIDA = s_real;
+        if (JUG_ROJA < s_real) JUG_ROJA = s_real;
+        vida_antes = s_real;
+        samurai_contra(d);
+        return;
+    }
     if (vida_antes > 0 && v > 0 && d >= 2) est.s_ki /= 2;    /* te hirieron: el ki baja a la mitad */
     vida_antes = v;
 }
