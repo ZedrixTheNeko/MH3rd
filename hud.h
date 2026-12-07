@@ -142,6 +142,7 @@ typedef struct {
     int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
     const char *obj_nombre;
     int d_golpes, d_bloq, d_filo, diff_n;  /* depuracion */
+    int grabar, grab_kb;                   /* grabadora de caza: activa y KB escritos */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
