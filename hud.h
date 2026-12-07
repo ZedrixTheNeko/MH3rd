@@ -137,6 +137,7 @@ typedef struct {
     char tl_txt[64], tl_rem[20], tl_cod[48], tl_yo[20], tl_de[16];
     const char *tl_msg;
     int s_ki, s_modo, s_t, s_cortes, s_ctr, s_ctr_cd, s_conc, s_desenf, s_tajo, s_ult, s_tx, s_sang, s_contra;   /* samurai */
+    int g_def;                             /* defensa visible del Guardian en decimas */
     int hab_e[3], hab_p[3], hab_n[3];      /* circulos de habilidad: estado, porcentaje, numero */
     int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
     const char *obj_nombre;
@@ -203,11 +204,11 @@ static void par(Lienzo *l, int x, int y, const char *nombre, int v, const char *
     texto(l, x, y, t, 1, RGB(235,230,215));
 }
 
-/* rango: por tiempo peleando; un combo de 30 sube uno y de 50 sube dos */
+/* rango: por tiempo de mision; un combo de 30 sube uno y de 50 sube dos */
 static const char *rango_caza(int s, int combo)
 {
     static const char *const R[4] = { "S", "A", "B", "C" };
-    int r = s < 180 ? 0 : s < 360 ? 1 : s < 600 ? 2 : 3;
+    int r = s < 600 ? 0 : s < 1080 ? 1 : s < 1680 ? 2 : 3;   /* s = segundos desde que empieza la mision */
     r -= combo >= 50 ? 2 : combo >= 30 ? 1 : 0;
     return R[r < 0 ? 0 : r];
 }
@@ -449,6 +450,13 @@ static void hud_jugador(Lienzo *l, Estado *e)
         rect(l, 220, 49, e->s_ctr * 104 / 135, 1, RGB(255,130,150));
     }
     if (gua && e->g_choque > 0) par(l, 300, 49, "+", e->g_ult, "");
+    if (gua) {                                            /* defensa visible */
+        char t[12], *q = t;
+        *q++ = 'D'; *q++ = 'E'; *q++ = 'F'; *q++ = ' '; *q++ = 'X';
+        *q++ = '0' + e->g_def / 10; *q++ = '.'; *q++ = '0' + e->g_def % 10; *q = 0;
+        texto(l, 225, 50, t, 1, RGB(10,8,12));
+        texto(l, 224, 49, t, 1, e->g_def > 25 || e->g_modo == 1 ? RGB(255,120,90) : RGB(255,215,120));
+    }
     if (gua && e->g_modo == 2 && e->g_barrera > 0) par(l, 330, 47, "", e->g_barrera, "");
     par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : sam ? nivel_samurai(e) : e->prog[e->gremio].nivel, "");
     habilidades(l, e);
@@ -476,6 +484,7 @@ static void habilidades(Lienzo *l, Estado *e)
     static int prev[3], flash[3];
     unsigned int col, luz, gris = RGB(110,106,116);
     int k, i, r = 12;
+    if (e->mis[3]) return;                               /* mision terminada: los iconos se esconden */
     switch (e->gremio) {
     case G_VAMPIRO:  col = RGB(205,30,45);  luz = RGB(255,130,125); break;
     case G_CAZADOR:  col = RGB(80,190,70);  luz = RGB(200,255,170); break;
@@ -757,7 +766,7 @@ static void resumen(Lienzo *l, Estado *e)
     par(l, 262, 176, "COMBO MAX ", e->max_combo, "");
     par(l, 145, 156, "DPS: ", e->dps, "");
     texto(l, 280, 120, "RANGO", 1, RGB(235,230,215));
-    texto(l, 285, 134, rango_caza(e->segundos, e->max_combo), 4, RGB(255,205,60));
+    texto(l, 285, 134, rango_caza(e->tiempo / 30, e->max_combo), 4, RGB(255,205,60));
     if (e->bono) par(l, 262, 164, "XP MAS ", e->bono, "");
     if (e->nuevo_record) {
         if (e->reloj & 8) centrado(l, 174, "NUEVO RECORD!", 1, RGB(255,120,60));
@@ -801,8 +810,8 @@ static void tienda_datos(Lienzo *l, Estado *e, int x, int y)
                                       "R5 ID ", "R6 ID ", "R7 ID ", "R8 ID " };
     int i;
     for (i = 0; i < 8; i++) {
-        par(l, x, y + i * 8, R[i], e->ran_id[i], "");
-        par(l, x + 72, y + i * 8, "CANT ", e->ran_n[i], "");
+        par(l, x + (i / 4) * 130, y + (i % 4) * 8, R[i], e->ran_id[i], "");
+        par(l, x + (i / 4) * 130 + 64, y + (i % 4) * 8, "CANT ", e->ran_n[i], "");
     }
 }
 
@@ -1221,11 +1230,11 @@ static void menu(Lienzo *l, Estado *e)
     }
     if (p == 3) {
         if (e->en_caza)
-            for (i = 0; i < 6; i++) par(l, 94, 166 + i * 11, NOMBRE_VAL[i], e->val[i], "");
-        else tienda_datos(l, e, 94, 166);          /* en el pueblo: la bolsa */
-        par(l, 280, 170, "ZONA: ", e->zona_a, "");
-        par(l, 280, 181, "MONSTRUO: ", e->zona_m, "");
-        par(l, 280, 192, "ZENNY: ", e->zenny, "");
+            for (i = 0; i < 6; i++) par(l, 94 + (i / 3) * 110, 190 + (i % 3) * 11, NOMBRE_VAL[i], e->val[i], "");
+        else tienda_datos(l, e, 94, 190);          /* en el pueblo: la bolsa */
+        par(l, 345, 190, "ZONA: ", e->zona_a, "");
+        par(l, 345, 201, "MONSTRUO: ", e->zona_m, "");
+        par(l, 345, 212, "ZENNY: ", e->zenny, "");
     }
 
     rect(l, 68, 232, 344, 1, RGB(110,76,40));
