@@ -161,14 +161,16 @@ static void volcar(const char *ruta)
 }
 
 /* 64 KB alrededor de los datos del jugador: jug1.bin ... jug9.bin */
-/* memoria completa (56 MB) en ram1.bin, ram2.bin...: no sobrescribe los anteriores */
+/* memoria completa (56 MB) comprimida en ram1.mhz, ram2.mhz...: paginas de 4 KB; las que son todo
+   ceros ocupan 1 byte. Formato: "MHRZ", u32 base, u32 paginas, y por pagina: 0 = ceros, 1 + 4096 bytes.
+   Se descomprime con descomprimir_ram.py (base 0x08800000) */
+static unsigned char rz_buf[0x10000 + 4100];
 static void volcar_ram(void)
 {
-    char ruta[] = RUTA "ram1.bin";
+    char ruta[] = RUTA "ram1.mhz";
     char *num = ruta + sizeof(ruta) - 6;
-    unsigned int dir;
-    int f, i;
-    if (est.en_caza) { msg = "SOLO EN EL PUEBLO"; msg_t = 90; return; }
+    unsigned int dir, n = 0, fin = 0x0C000000, base = 0x08800000, hdr[3];
+    int f, i, ok = 1;
     for (i = 1; i <= 9; i++) {
         *num = '0' + i;
         f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
@@ -178,10 +180,28 @@ static void volcar_ram(void)
     if (i > 9) { msg = "BORRA LOS RAM"; msg_t = 90; return; }
     f = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f < 0) { msg = "NO SE PUDO"; msg_t = 90; return; }
-    for (dir = 0x08800000; dir < 0x0C000000; dir += 0x100000)
-        if (sceIoWrite(f, (void *)dir, 0x100000) != 0x100000) break;
+    hdr[0] = 0x5A52484D;                               /* "MHRZ" */
+    hdr[1] = base;
+    hdr[2] = (fin - base) / 4096;
+    sceIoWrite(f, hdr, 12);
+    for (dir = base; dir < fin; dir += 4096) {
+        const unsigned int *p = (const unsigned int *)dir;
+        int k, cero = 1;
+        for (k = 0; k < 1024; k++) if (p[k]) { cero = 0; break; }
+        if (cero) rz_buf[n++] = 0;
+        else {
+            rz_buf[n++] = 1;
+            for (k = 0; k < 4096; k++) rz_buf[n + k] = ((const unsigned char *)dir)[k];
+            n += 4096;
+        }
+        if (n >= 0x10000) {
+            if (sceIoWrite(f, rz_buf, n) != (int)n) { ok = 0; break; }
+            n = 0;
+        }
+    }
+    if (ok && n && sceIoWrite(f, rz_buf, n) != (int)n) ok = 0;
     sceIoClose(f);
-    msg = dir >= 0x0C000000 ? "RAM GUARDADA" : "RAM INCOMPLETA"; msg_t = 120;
+    msg = ok ? "RAM GUARDADA (COMPRIMIDA)" : "RAM INCOMPLETA"; msg_t = 120;
 }
 
 /* comparador de memoria: A (estado 1), A2 (mismo estado, filtra el ruido), B (estado 2) -> diff.txt */
@@ -368,6 +388,48 @@ static void velocidad(void)
     }
     if (quiero != puesto && (v == 1.0f || v == puesto)) { JUG_VELOCIDAD = quiero; puesto = quiero; }
     else if (quiero == puesto && quiero != 1.0f && v == 1.0f) JUG_VELOCIDAD = quiero;
+}
+
+/* parche vivo de una instruccion (como los trucos CWCheat): escribe y limpia la cache */
+static void parchear(unsigned int dir, unsigned int val)
+{
+    volatile unsigned int *p = (volatile unsigned int *)dir;
+    if (*p == val) return;
+    *p = val;
+    sceKernelDcacheWritebackInvalidateRange((void *)dir, 4);
+    sceKernelIcacheInvalidateRange((void *)dir, 4);
+}
+
+/* defensa real: el juego guarda tu defensa en +0x2D4; el truco "Defense x2" cambia la
+   instruccion en 0x088A81B8 por un desplazamiento (x2, x4, x8). El valor n es el desplazamiento */
+#define DEF_A 0x088A81B8
+#define DEF_B 0x088A81C0
+static void defensa_n(int n)
+{
+    static int puesto = 0;
+    if (n == puesto) return;
+    if (n > 0) {                                   /* primero el guardado en el hueco, luego el desplazamiento */
+        parchear(DEF_B, 0xA62202D4);
+        parchear(DEF_A, 0x00021000 | (n << 6));
+    } else {                                       /* restaurar: primero el guardado original, luego el hueco */
+        parchear(DEF_A, 0xA62202D4);
+        parchear(DEF_B, 0x00000000);
+    }
+    puesto = n;
+}
+
+static void defensa_viva(void)
+{
+    int n = 0;
+    unsigned int ya = sceKernelGetSystemTimeLow();
+    if (est.en_caza && est.gremio == G_GUARDIAN) {
+        int lleno = est.g_med >= G_TOPE || est.g_modo == 1;
+        if (est.g_barrera > 0 || est.g_modo == 1) n = 2;                    /* barrera o Furia: x4 */
+        else if (ya - r_t < 300000) n = lleno && nivel_guardian(&est) >= 15 ? 2 : 1;   /* Defensor nato: x2 */
+    } else if (est.en_caza && est.gremio == G_SAMURAI) {
+        if (est.s_ctr > 0 || est.s_contra > 0) n = 2;                       /* postura: x4 */
+    }
+    defensa_n(n);
 }
 
 static void guardar_progreso(void)
@@ -809,11 +871,22 @@ static void samurai_sangrado(void)
 }
 
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
+/* un corte de Sakura: lo cuenta el filo O el dano al monstruo (el que llegue primero; nunca los dos) */
+static unsigned int t_corte = 0;
+static void contar_corte(unsigned int ahora)
+{
+    if (ahora - t_corte < 120000) return;
+    t_corte = ahora;
+    if (est.s_cortes < 30) est.s_cortes++;
+    samurai_sangrado();
+}
+
 static int samurai_golpe(int dmg, int max, unsigned int m)
 {
     const Prog *g = &est.prog[G_SAMURAI];
     int extra = 0;
     s_obj = m;
+    if (est.s_modo == 1) contar_corte(sceKernelGetSystemTimeLow());
     if (est.s_conc > 0) {                                /* tajo concentrado */
         extra += dmg * (300 + g->p[4] * 10) / 100 + max * 3 / 100;
         est.s_conc = 0;
@@ -845,7 +918,7 @@ static void evento_golpe(unsigned int ahora)
     est.d_golpes++;
     if (est.gremio == G_SAMURAI) {
         if (est.s_modo == 0) { est.s_ki += 4; if (est.s_ki > 100) est.s_ki = 100; }
-        if (est.s_modo == 1) { if (est.s_cortes < 30) est.s_cortes++; samurai_sangrado(); }
+        if (est.s_modo == 1) contar_corte(ahora);
         if (nivel_samurai(&est) >= 20) samurai_sangrado();       /* Muramasa */
     } else if (est.gremio == G_GUARDIAN && est.g_modo == 1) {
         g_pend = 12;                                             /* la Furia sale con este golpe */
@@ -1035,7 +1108,7 @@ static void samurai(void)
         break;
     case 4:                                              /* lluvia de cortes */
         if (++est.s_t >= 3) {
-            int d = est.max * (8 + est.prog[G_SAMURAI].p[4] / 2) / 1000, ap;
+            int d = est.max * (12 + est.prog[G_SAMURAI].p[4] / 2) / 1000, ap;
             est.s_t = 0;
             if (d < 1) d = 1;
             ap = sam_dano(d);
@@ -1484,6 +1557,7 @@ static void actualizar(void)
     evento_golpe(ahora);
     vigilar_vida();
     velocidad();
+    defensa_viva();
     /* Vampiro con la barra llena: +1 de vida por segundo */
     if (est.gremio == G_VAMPIRO && est.sangre >= 100 && en_caceria() && !(est.reloj % 30)) {
         int v = JUG_VIDA;
@@ -1743,12 +1817,121 @@ static void enviar(unsigned int destino, int ancho, int formato)
     sceGeRestoreContext(&contexto);
 }
 
+/* ===== GRABADORA DE CAZA =====
+   Anota en cajaN.rec cada cambio de memoria (jugador 128 KB, monstruo fijado, tabla), los botones y el
+   tiempo, cuadro a cuadro. L+R+SELECT la enciende/apaga; si existe grabar.txt arranca sola en cada
+   caza. Se lee con leer_caza.py. Registro: 3 palabras u32 = (region<<28 | cuadro), direccion, valor */
+#define REC_A    0x09640000
+#define REC_AL   0x20000
+#define REC_MON  0xD00
+#define REC_MAX  (24 * 1024 * 1024)
+static unsigned int rec_sa[REC_AL / 4], rec_sm[REC_MON / 4], rec_st[8], rec_mp = 0;
+static unsigned int rec_buf[3 * 1024];
+static int rec_fd = -1, rec_n = 0, rec_cuadro = 0, rec_auto = -1, rec_bytes = 0;
+static unsigned int rec_pad = 0, rec_pad_ant = 0xFFFFFFFF, rec_ana = 0, rec_ana_ant = 0xFFFFFFFF;
+
+static void rec_poner(unsigned int reg, unsigned int dir, unsigned int val)
+{
+    if (rec_n >= 3 * 1000) {
+        sceIoWrite(rec_fd, rec_buf, rec_n * 4);
+        rec_bytes += rec_n * 4;
+        rec_n = 0;
+    }
+    rec_buf[rec_n++] = (reg << 28) | (unsigned int)rec_cuadro;
+    rec_buf[rec_n++] = dir;
+    rec_buf[rec_n++] = val;
+}
+
+static void rec_parar(void)
+{
+    if (rec_fd < 0) return;
+    if (rec_n) sceIoWrite(rec_fd, rec_buf, rec_n * 4);
+    rec_bytes += rec_n * 4;
+    sceIoClose(rec_fd);
+    rec_fd = -1; rec_n = 0;
+    est.grabar = 0;
+    msg = "GRABACION GUARDADA"; msg_t = 90;
+}
+
+static void rec_iniciar(void)
+{
+    char ruta[] = RUTA "caza1.rec";
+    char *num = ruta + sizeof(ruta) - 6;
+    unsigned int cab[4];
+    int i;
+    for (i = 1; i <= 9; i++) {
+        int f;
+        *num = '0' + i;
+        f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+        if (f < 0) break;
+        sceIoClose(f);
+    }
+    if (i > 9) { msg = "BORRA LAS GRABACIONES"; msg_t = 90; est.grabar = 0; return; }
+    rec_fd = sceIoOpen(ruta, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (rec_fd < 0) { msg = "NO SE PUDO GRABAR"; msg_t = 90; est.grabar = 0; return; }
+    cab[0] = 0x4352484D; cab[1] = REC_A; cab[2] = REC_AL; cab[3] = REC_MON;     /* "MHRC" */
+    sceIoWrite(rec_fd, cab, 16);
+    rec_n = 0; rec_bytes = 16; rec_cuadro = 0; rec_mp = 0;
+    rec_pad_ant = rec_ana_ant = 0xFFFFFFFF;
+    for (i = 0; i < REC_AL / 4; i++) {                 /* foto inicial: solo palabras distintas de cero */
+        unsigned int w = *(volatile unsigned int *)(REC_A + i * 4);
+        rec_sa[i] = w;
+        if (w) rec_poner(0, REC_A + i * 4, w);
+    }
+    est.grabar = 1;
+    msg = "GRABANDO..."; msg_t = 60;
+}
+
+/* una vez por cuadro, tras actualizar() */
+static void grabadora(void)
+{
+    int i;
+    if (rec_auto < 0) {                                /* grabar.txt: arranca sola en cada caza */
+        int f = sceIoOpen(RUTA "grabar.txt", PSP_O_RDONLY, 0777);
+        rec_auto = f >= 0;
+        if (f >= 0) sceIoClose(f);
+    }
+    if (rec_auto && !est.grabar && rec_fd < 0 && est.en_caza) rec_iniciar();
+    if (rec_auto && rec_fd >= 0 && !est.en_caza && est.grabar) rec_parar();
+    if (!est.grabar) { if (rec_fd >= 0) rec_parar(); return; }
+    if (rec_fd < 0) { rec_iniciar(); if (rec_fd < 0) return; }
+    rec_cuadro++;
+    if (rec_pad != rec_pad_ant) { rec_pad_ant = rec_pad; rec_poner(15, 0, rec_pad); }
+    if (((rec_ana ^ rec_ana_ant) & 0xF8F8) != 0) { rec_ana_ant = rec_ana; rec_poner(14, 0, rec_ana); }
+    if (!(rec_cuadro % 30)) rec_poner(13, 0, sceKernelGetSystemTimeLow());
+    for (i = 0; i < REC_AL / 4; i++) {
+        unsigned int w = *(volatile unsigned int *)(REC_A + i * 4);
+        if (w != rec_sa[i]) { rec_sa[i] = w; rec_poner(0, REC_A + i * 4, w); }
+    }
+    {   unsigned int mp = monstruo;                    /* monstruo fijado: si cambia, foto nueva */
+        if (mp != rec_mp) {
+            rec_mp = mp;
+            rec_poner(12, 0, mp);
+            if (mp) for (i = 0; i < REC_MON / 4; i++) {
+                unsigned int w = *(volatile unsigned int *)(mp + i * 4);
+                rec_sm[i] = w;
+                if (w) rec_poner(1, i * 4, w);
+            }
+        } else if (mp) for (i = 0; i < REC_MON / 4; i++) {
+            unsigned int w = *(volatile unsigned int *)(mp + i * 4);
+            if (w != rec_sm[i]) { rec_sm[i] = w; rec_poner(1, i * 4, w); }
+        }
+    }
+    for (i = 0; i < 8; i++) {                          /* tabla de monstruos (6 punteros) */
+        unsigned int w = *(volatile unsigned int *)(TABLA_MONSTRUOS + i * 4);
+        if (w != rec_st[i]) { rec_st[i] = w; rec_poner(2, i * 4, w); }
+    }
+    est.grab_kb = (rec_bytes + rec_n * 4) / 1024;
+    if (rec_bytes + rec_n * 4 > REC_MAX) { rec_parar(); msg = "GRABACION LLENA"; msg_t = 120; }
+}
+
 static int hook_frame(void *top, int ancho, int formato, int sync)
 {
     if (top) {
         Lienzo l;
         n_vert = 0;
         actualizar();
+        grabadora();
         if (monstruo && en_mi_zona() && !est.menu) dibujar(&l, &est);   /* el menu tapa todo */
         if (est.en_caza && !est.menu && !est.resumen) globales(&l, &est);
         if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
@@ -1758,6 +1941,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
+        if (est.grabar && (est.reloj & 16)) { texto(&l, 6, 6, "REC", 1, RGB(255,60,60)); par(&l, 30, 6, "", est.grab_kb, " KB"); }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -1999,6 +2183,13 @@ static void botones(SceCtrlData *pad, int num)
         unsigned int b = pad[i].Buttons;
         unsigned int nuevo = b & ~antes;
         antes = b;
+        rec_pad = b;
+        rec_ana = ((unsigned int)pad[i].Lx << 8) | pad[i].Ly;
+        if ((b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT)) ==
+            (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT) && (nuevo & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT))) {
+            est.grabar = !est.grabar;                   /* L+R+SELECT: grabadora */
+            if (!est.grabar) msg_t = 0;
+        }
         {   /* circulo mantenido 0.4 s, sin mover la palanca ni otros botones */
             static unsigned int desde = 0;
             int quieto = pad[i].Lx > 90 && pad[i].Lx < 166 && pad[i].Ly > 90 && pad[i].Ly < 166;
