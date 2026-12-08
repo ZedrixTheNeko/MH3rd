@@ -775,7 +775,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[8] = { 4, 3, 7, 6, 6, 37, 2, 5 };
+static const int FILAS[8] = { 3, 3, 7, 2, 6, 37, 2, 5 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -987,11 +987,8 @@ static const char *const AY_SAM[3][2] = {
     { "EL SANGRADO QUITA MAS VIDA POR SEGUNDO", "" },
     { "LA POSTURA DURA +0.1 S POR PUNTO", "SIN PUNTOS DURA 3 SEGUNDOS" },
     { "CADA TAJO DEL SAKURA HACE MAS DANO", "" } };
-static const char *const AY_DEP[5][2] = {
+static const char *const AY_DEP[2][2] = {
     { "MUESTRA DATOS DE MEMORIA MIENTRAS JUEGAS", "" },
-    { "GUARDA UN ARCHIVO PARA INVESTIGAR", "PULSA CIRCULO" },
-    { "GUARDA UN ARCHIVO PARA INVESTIGAR", "PULSA CIRCULO" },
-    { "GUARDA TODA LA MEMORIA (56 MB), TARDA", "SOLO EN EL PUEBLO. PULSA CIRCULO" },
     { "PRUEBA HABILIDADES DE TU CLASE", "NO TOCA TU PROGRESO" } };
 static const char *const AY_POD[6][2] = {
     { "BARRA LLENA. 15 S DE +50% DANO", "Y TE CURAS AL GOLPEAR" },
@@ -1099,17 +1096,17 @@ static void menu(Lienzo *l, Estado *e)
 {
     static const char *const PEST[8] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS" };
     static const char *const OP[6][7] = {
-        { "BARRA", "DANO", "COMBO Y DPS", "POSICION" },
+        { "BARRA", "DANO", "COMBO Y DPS" },
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
         { "GREMIO", "VIDA", "AGUANTE", "DRENAR", "DURACION FURIA", "DANO FURIA",
           "REINICIAR PUNTOS" },
-        { "VER VALORES", "GUARDAR JUGADOR", "GUARDAR NORMAL", "GUARDAR RAM", "NIVEL PRUEBA", "COMPARAR A B C" },
+        { "VER VALORES", "NIVEL PRUEBA" },
         { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO", "FRENESI", "LUNA CARMESI" }, { "" } };
     static const unsigned char ICO[6][7] = {
-        { I_VIDA, I_LLAMA, I_ESPADA, I_OJO },
+        { I_VIDA, I_LLAMA, I_ESPADA },
         { I_GOTA, I_RAYO, I_OJO },
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
-        { I_OJO, I_RUEDA, I_RUEDA, I_RUEDA, I_ESCUDO, I_OJO },
+        { I_OJO, I_ESCUDO },
         { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO }, { 0 } };
     static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT TRI CIR" };
     static int ult = 0, abre = 0, quieto = 0, antes = -1, sy = 0;
@@ -1203,12 +1200,11 @@ static void menu(Lienzo *l, Estado *e)
             texto(l, 94, y, n, 1, c);
         }
 
-        if (p == 0) v = i == 3 ? (e->abajo ? "BAJA" : "ALTA") :
-                        (i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : e->ver_combo) ? "SI" : "NO";
+        if (p == 0) v = (i == 0 ? e->ver_barra : i == 1 ? e->ver_dano : e->ver_combo) ? "SI" : "NO";
         else if (p == 1) v = i == 0 ? (e->recoger ? "SI" : "NO") :
                         i == 1 ? (e->rapida ? "SI" : "NO") :
                         e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
-        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : (i < 4 || i == 5) ? "CIRCULO" :
+        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") :
                  e->prueba == 5 ? "5" : e->prueba == 10 ? "10" : e->prueba == 15 ? "15" :
                  e->prueba == 20 ? "20" : "NO";
         else if (p == 2 && i == 0) v = GREMIOS[e->gremio];

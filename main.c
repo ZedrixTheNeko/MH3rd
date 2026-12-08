@@ -31,14 +31,14 @@ static void guardar_ajustes(void)
 {
     unsigned char a[16] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
                             est.gremio, est.zona, est.rapida, est.mod[0], est.mod[1], est.mod[2], est.mod[3], est.mod[4] };
-    int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    int f = sceIoOpen(RUTA "datos/" "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, a, 16); sceIoClose(f); }
 }
 
 static void cargar_ajustes(void)
 {
     unsigned char a[16] = { 1, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0 };
-    int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_RDONLY, 0777);
+    int f = sceIoOpen(RUTA "datos/" "ajustes.bin", PSP_O_RDONLY, 0777);
     if (f >= 0) { sceIoRead(f, a, 16); sceIoClose(f); }
     est.ver_barra = a[0]; est.ver_dano = a[1]; est.ver_combo = a[2];
     est.abajo = a[3]; est.recoger = a[4];
@@ -172,7 +172,7 @@ static void volcar(const char *ruta)
 static unsigned char rz_buf[0x10000 + 4100];
 static void volcar_ram(void)
 {
-    char ruta[] = RUTA "ram1.mhz";
+    char ruta[] = RUTA "grabaciones/" "ram1.mhz";
     char *num = ruta + sizeof(ruta) - 6;
     unsigned int dir, n = 0, fin = 0x0C000000, base = 0x08800000, hdr[3];
     int f, i, ok = 1;
@@ -231,7 +231,7 @@ static void comparar_ram(void)
         }
         cmp_fase = 2; msg = "RUIDO FILTRADO: CAMBIA Y REPITE"; msg_t = 120; return;
     }
-    f = sceIoOpen(RUTA "diff.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    f = sceIoOpen(RUTA "grabaciones/" "diff.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     cmp_fase = 0;
     if (f < 0) { msg = "NO SE PUDO"; msg_t = 90; return; }
     for (i = 0; i < CMP_LEN && n < 3000; i++) {
@@ -254,7 +254,7 @@ static void comparar_ram(void)
 
 static void volcar_jugador(void)
 {
-    char ruta[] = RUTA "jug1.bin";
+    char ruta[] = RUTA "grabaciones/" "jug1.bin";
     char *num = ruta + sizeof(ruta) - 6;
     int f, i, ok;
 
@@ -287,7 +287,7 @@ static unsigned short records[256];
 
 static void cargar_records(void)
 {
-    int f = sceIoOpen(RUTA "records.bin", PSP_O_RDONLY, 0777);
+    int f = sceIoOpen(RUTA "datos/" "records.bin", PSP_O_RDONLY, 0777);
     if (f >= 0) { sceIoRead(f, records, sizeof(records)); sceIoClose(f); }
 }
 
@@ -296,13 +296,13 @@ static int lg_sucio = 0;
 
 static void guardar_logros(void)
 {
-    int f = sceIoOpen(RUTA "logros.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    int f = sceIoOpen(RUTA "datos/" "logros.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, &est.lg, sizeof(est.lg)); sceIoClose(f); lg_sucio = 0; }
 }
 
 static void cargar_logros(void)
 {
-    int i, f = sceIoOpen(RUTA "logros.bin", PSP_O_RDONLY, 0777);
+    int i, f = sceIoOpen(RUTA "datos/" "logros.bin", PSP_O_RDONLY, 0777);
     if (f >= 0) { sceIoRead(f, &est.lg, sizeof(est.lg)); sceIoClose(f); }
     for (i = 0; i < 16; i++) if (est.lg.s[i] < 0) est.lg.s[i] = 0;
     for (i = 0; i < 48; i++) {
@@ -334,7 +334,7 @@ static void anotar_record(unsigned int m)
     if (!est.completa || est.segundos <= 0 || (est.mejor && est.segundos >= est.mejor)) return;
     records[id] = est.segundos;
     est.nuevo_record = 1;
-    f = sceIoOpen(RUTA "records.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    f = sceIoOpen(RUTA "datos/" "records.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, records, sizeof(records)); sceIoClose(f); }
 }
 
@@ -485,14 +485,14 @@ static void aplicar_mods(void)
 
 static void guardar_progreso(void)
 {
-    int f = sceIoOpen(RUTA "gremios.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    int f = sceIoOpen(RUTA "datos/" "gremios.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, est.prog, sizeof(est.prog)); sceIoClose(f); prog_cambiado = 0; }
 }
 
 static void cargar_progreso(void)
 {
     int i, k;
-    int f = sceIoOpen(RUTA "gremios.bin", PSP_O_RDONLY, 0777);
+    int f = sceIoOpen(RUTA "datos/" "gremios.bin", PSP_O_RDONLY, 0777);
     if (f >= 0) { sceIoRead(f, est.prog, sizeof(est.prog)); sceIoClose(f); }
     for (i = 0; i < 9; i++) {
         Prog *g = &est.prog[i];
@@ -1539,7 +1539,7 @@ static void anotar_mision(unsigned int m)
     v[7] = m ? leer16(m + 0x288) : 0;
     for (i = 0; i < 8; i++) { p = numero(p, v[i]); *p++ = ' '; }
     p[-1] = '\n';
-    f = sceIoOpen(RUTA "mision.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    f = sceIoOpen(RUTA "grabaciones/" "mision.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (f >= 0) { sceIoWrite(f, t, p - t); sceIoClose(f); }
 }
 
@@ -1918,7 +1918,7 @@ static void rec_parar(void)
 
 static void rec_iniciar(void)
 {
-    char ruta[] = RUTA "caza1.rec";
+    char ruta[] = RUTA "grabaciones/" "caza1.rec";
     char *num = ruta + sizeof(ruta) - 6;
     unsigned int cab[4];
     int i;
@@ -2019,13 +2019,13 @@ static int usados_n = 0;
 
 static void guardar_usados(void)
 {
-    int f = sceIoOpen(RUTA "usados.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    int f = sceIoOpen(RUTA "datos/" "usados.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, usados, usados_n * sizeof(Uso)); sceIoClose(f); }
 }
 
 static void cargar_usados(void)
 {
-    int f = sceIoOpen(RUTA "usados.bin", PSP_O_RDONLY, 0777), r;
+    int f = sceIoOpen(RUTA "datos/" "usados.bin", PSP_O_RDONLY, 0777), r;
     if (f < 0) return;
     r = sceIoRead(f, usados, sizeof usados);
     sceIoClose(f);
@@ -2087,7 +2087,7 @@ static void tl_guardar_txt(const char *c)
     char t[64]; int n = 0, f;
     while (c[n] && n < 60) { t[n] = c[n]; n++; }
     t[n++] = '\n';
-    f = sceIoOpen(RUTA "codigos.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
+    f = sceIoOpen(RUTA "datos/" "codigos.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND, 0777);
     if (f >= 0) { sceIoWrite(f, t, n); sceIoClose(f); }
 }
 
@@ -2284,7 +2284,7 @@ static void botones(SceCtrlData *pad, int num)
                 int *v[7] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo,
                               &est.recoger, &est.rapida, &est.ver_valores };
                 if (c < 7) *v[c] = !*v[c];
-                else if (nuevo & PSP_CTRL_CIRCLE) volcar(c == 7 ? RUTA "captura.bin" : RUTA "normal.bin");
+                else if (nuevo & PSP_CTRL_CIRCLE) volcar(c == 7 ? RUTA "grabaciones/" "captura.bin" : RUTA "grabaciones/" "normal.bin");
             }
         } else if (est.menu) {
             int p = est.pestana, c;
@@ -2300,7 +2300,7 @@ static void botones(SceCtrlData *pad, int num)
             if (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE)) {
                 int paso = (nuevo & PSP_CTRL_LEFT) ? -1 : 1;
                 if (p == 0) {
-                    int *v[4] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo };
+                    int *v[3] = { &est.ver_barra, &est.ver_dano, &est.ver_combo };
                     *v[c] = !*v[c];
                 } else if (p == 1) {
                     if (c == 0) est.recoger = !est.recoger;
@@ -2336,14 +2336,8 @@ static void botones(SceCtrlData *pad, int num)
                     guardar_ajustes();
                 } else if (p != 3) { }
                 else if (c == 0) est.ver_valores = !est.ver_valores;
-                else if (c == 4) {                      /* nivel de prueba: 0 5 10 15 20 */
+                else if (c == 1) {                      /* nivel de prueba: 0 5 10 15 20 */
                     if (!est.combate) est.prueba = (est.prueba + 25 + paso * 5) % 25;
-                }
-                else if (nuevo & PSP_CTRL_CIRCLE) {
-                    if (c == 1) volcar_jugador();
-                    else if (c == 3) volcar_ram();
-                    else if (c == 5) comparar_ram();
-                    else volcar(RUTA "normal.bin");
                 }
             }
         } else if (b & PSP_CTRL_SELECT) {
@@ -2378,29 +2372,26 @@ static void botones(SceCtrlData *pad, int num)
             continue;
         }
         if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_SELECT) &&
-            (b & PSP_CTRL_SQUARE)) {                       /* Ultima reserva */
-            if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) ultima_reserva();
-            pad[i].Buttons &= ~PSP_CTRL_SQUARE;
-            pulsado = 0;
-            continue;
-        }
-        if (!est.menu && est.gremio == G_CAZADOR && (b & PSP_CTRL_SELECT) &&
-            (b & PSP_CTRL_TRIANGLE)) {
-            if (b & PSP_CTRL_CIRCLE) {                     /* Provisiones */
-                if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) {
-                    espera_danza = 0;
-                    provisiones();
-                }
-            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT))
-                espera_danza = 8;
-            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE))) {   /* danza / provisiones / ultima reserva */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) danza();
+                else if (b & PSP_CTRL_CIRCLE) provisiones();
+                else ultima_reserva();
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
             pulsado = 0;
             continue;
         }
         if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
-            (b & PSP_CTRL_SQUARE)) {
-            if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) pacto_de_sangre();
-            pad[i].Buttons &= ~PSP_CTRL_SQUARE;
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE))) {   /* furia / impacto / pacto */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) activar_furia();
+                else if (b & PSP_CTRL_CIRCLE) activar_impacto();
+                else pacto_de_sangre();
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
             pulsado = 0;
             continue;
         }
@@ -2413,20 +2404,6 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_RTRIGGER)))   /* tambien al mantener (cargas) */
             t_ataque = sceKernelGetSystemTimeLow();
-        if (!est.menu && est.gremio == G_VAMPIRO && (b & PSP_CTRL_SELECT) &&
-            (b & PSP_CTRL_TRIANGLE)) {
-            if (b & PSP_CTRL_CIRCLE) {
-                if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) {
-                    pendiente = 0;
-                    activar_impacto();
-                }
-            } else if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT))
-                pendiente = 10;               /* un tercio de segundo para el circulo */
-            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
-            t_ataque = 0;
-            pulsado = 0;
-            continue;
-        }
         if (est.menu) {              /* el juego no recibe botones */
             pad[i].Buttons = 0;
             pulsado = 0;
@@ -2507,9 +2484,36 @@ static void instalar(void)
     }
 }
 
+/* crea datos/ y grabaciones/ y mueve ahi los archivos viejos de la carpeta principal */
+static void mover(const char *sub, const char *n)
+{
+    char o[96], d[96];
+    int i = 0, j = 0, k;
+    const char *r = RUTA;
+    while (r[i]) { o[i] = r[i]; d[i] = r[i]; i++; }
+    o[i] = 0; j = i;
+    for (k = 0; sub[k]; k++) d[j++] = sub[k];
+    for (k = 0; n[k]; k++) { o[i++] = n[k]; d[j++] = n[k]; }
+    o[i] = 0; d[j] = 0;
+    sceIoRename(o, d);
+}
+
+static void carpetas(void)
+{
+    static const char *const D[] = { "ajustes.bin", "gremios.bin", "logros.bin", "records.bin", "usados.bin", "codigos.txt" };
+    static const char *const G[] = { "normal.bin", "captura.bin", "mision.txt", "diff.txt" };
+    int i;
+    sceIoMkdir(RUTA "datos", 0777);
+    sceIoMkdir(RUTA "grabaciones", 0777);
+    for (i = 0; i < 6; i++) mover("datos/", D[i]);
+    for (i = 0; i < 4; i++) mover("grabaciones/", G[i]);
+}
+
 int module_start(SceSize args, void *argp)
 {
+    carpetas();
     cargar_ajustes();
+    est.abajo = 1;
     cargar_records();
     cargar_logros();
     cargar_usados();
