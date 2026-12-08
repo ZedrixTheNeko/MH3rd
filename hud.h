@@ -84,6 +84,38 @@ static char *numero(char *p, int v)
     return p;
 }
 
+#include "icons.h"
+static unsigned int tono(unsigned int c, int k)       /* k en 256avos */
+{
+    int r = ((c & 255) * k) >> 8, g = (((c >> 8) & 255) * k) >> 8, b = (((c >> 16) & 255) * k) >> 8;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return RGB(r, g, b);
+}
+
+/* dibuja un icono del juego (24 o 16 px) tenido del color c, por tramos para gastar pocos vertices */
+static void ico(Lienzo *l, int x, int y, int n, int t, unsigned int c)
+{
+    unsigned int col[5];
+    const unsigned char *d = t == 24 ? IC24[n] : IC16[n];
+    int i, j, s, v, w;
+    col[1] = RGB(14,8,6); col[2] = tono(c, 140); col[3] = tono(c, 200); col[4] = tono(c, 262);
+    for (j = 0; j < t; j++) {
+        i = 0;
+        while (i < t) {
+            v = (d[(j * t + i) >> 1] >> (((j * t + i) & 1) * 4)) & 15;
+            if (!v) { i++; continue; }
+            s = i;
+            for (; i < t; i++) {
+                w = (d[(j * t + i) >> 1] >> (((j * t + i) & 1) * 4)) & 15;
+                if (w != v) break;
+            }
+            rect(l, x + s, y + j, i - s, 1, col[v]);
+        }
+    }
+}
+
 typedef struct { int dmg, vida, tam; } Golpe;
 
 #define NIVEL_MAX 21
@@ -127,7 +159,7 @@ typedef struct {
     int prueba, luna, luna_usada, frenesi, pacto;
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
-    int comprado[11], tienda_espera, tienes;     /* tienda de caza */
+    int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
     int mis[5];                 /* estado de la mision, SIN CONFIRMAR */
     int tiempo, filo_max;       /* cuadros de caza y mayor filo visto */
@@ -1108,7 +1140,7 @@ static void menu(Lienzo *l, Estado *e)
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
         { I_OJO, I_ESCUDO },
         { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO }, { 0 } };
-    static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT TRI CIR" };
+    static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT CIRCULO" };
     static int ult = 0, abre = 0, quieto = 0, antes = -1, sy = 0;
     const Prog *g = &e->prog[e->gremio];
     int i, p = e->pestana, onda, ysel = 81 + (p == 5 ? e->cursor - tope_log(e->cursor) : p == 6 && e->tl_modo == 1 ? e->tl_fila : e->cursor) * 17;
@@ -1172,7 +1204,7 @@ static void menu(Lienzo *l, Estado *e)
             centrado(l, 218, "VIDA AL 50%. DANO RECIBIDO A LA MITAD", 1, RGB(160,150,135));
         }
         if (e->gremio == G_CAZADOR) {
-            centrado(l, 146, "SEL TRI DANZA   SEL TRI CIR PROVIS.", 1, RGB(255,200,90));
+            centrado(l, 146, "SEL TRI DANZA   SEL CIR PROVIS.", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
                 centrado(l, 164 + i * 13, HAB_CAZ[i], 1,
                          nivel_cazador(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
@@ -1188,7 +1220,23 @@ static void menu(Lienzo *l, Estado *e)
         if (p == 2 && i >= 1 && !e->gremio) apagada = 1;
         if (p == 4 && i >= 2 && nivel_vampiro(e) < 5 * (i - 1)) apagada = 1;
         c = sel ? RGB(255,255,225) : apagada ? RGB(85,80,78) : RGB(180,170,155);
-        icono(l, 78, y - 1, ICO[p][i], 1, sel ? RGB(255,220,100) : apagada ? c : RGB(180,150,80));
+        {
+            static const signed char ICA[6][7] = {
+                { IC_FRASCO, IC_ESPADA2, IC_BOMBA, -1, -1, -1, -1 },
+                { IC_PICO, IC_RED, -1, -1, -1, -1, -1 },
+                { IC_ESPADAESC, IC_FRASCO, IC_PLATO, IC_GEMA, -1, IC_ESPADA2, -1 },
+                { -1, -1, -1, -1, -1, -1, -1 },
+                { IC_ESPADA2, IC_MARTILLO, IC_GEMA, IC_FRASCO, IC_BOMBA, -1, -1 }, { -1 } };
+            static const unsigned int ICC[6][7] = {
+                { RGB(95,200,95), RGB(225,70,60), RGB(245,215,70) },
+                { RGB(150,175,200), RGB(95,200,95) },
+                { RGB(235,200,110), RGB(95,200,95), RGB(240,145,50), RGB(225,70,60), 0, RGB(225,70,60) },
+                { 0 },
+                { RGB(225,70,60), RGB(235,200,110), RGB(225,70,60), RGB(95,200,95), RGB(245,215,70) }, { 0 } };
+            int k = ICA[p][i];
+            if (k >= 0) ico(l, 76, y - 3, k, 16, apagada ? RGB(85,80,78) : sel ? ICC[p][i] : tono(ICC[p][i], 180));
+            else icono(l, 78, y - 1, ICO[p][i], 1, sel ? RGB(255,220,100) : apagada ? c : RGB(180,150,80));
+        }
         {
             static const char *const CAZ[3] = { "CURACION", "MENOS ESPERA", "RECUPERA AGUANTE" };
             static const char *const GUA3[3] = { "LLENADO", "BARRERA", "CONTRAGOLPE" };
@@ -1406,20 +1454,33 @@ static void envios_tab(Lienzo *l, Estado *e, int onda)
 
 /* menu reducido: solo dentro de una caceria */
 /* tienda: id en la bolsa, compras por caza, tope en la mochila y precio (+50%) */
-typedef struct { const char *nombre; short id, limite, pila, precio; } Articulo;
-#define N_ART 11
+typedef struct { const char *nombre; short id, limite, pila, precio, lote, ic; unsigned int color; unsigned char cat; } Articulo;
+#define N_ART 18
+#define C_VERDE RGB(95,200,95)
+#define C_NARANJA RGB(240,145,50)
+#define C_ROJO RGB(225,70,60)
+#define C_AMARILLO RGB(245,215,70)
+#define C_BLANCO RGB(235,235,235)
+static const char *const CAT_NOM[3] = { "CURAS Y COMIDA", "HERRAMIENTAS", "MUNICION" };
 static const Articulo ARTICULOS[N_ART] = {
-    { "POCION",            8, 5, 10,  99 },
-    { "FILETE AL PUNTO",  44, 5, 10, 150 },
-    { "PIEDRA DE AFILAR", 91, 5, 20, 120 },
-    { "BOLA DE PINTURA",  59, 3, 99,  60 },
-    { "BOMBA TRANQUIL.",  68, 4,  8, 300 },
-    { "TRAMPA DE CAIDA",  72, 1,  1, 600 },
-    { "TRAMPA ELECTRICA", 73, 1,  1, 600 },
-    { "PICO DE HIERRO",   85, 4,  5, 240 },
-    { "RED DE BICHOS",    88, 4,  5, 120 },
-    { "PSICOSUERO",       28, 2,  5, 450 },
-    { "CARNE CRUDA",      39, 3, 10,  30 } };
+    { "POCION",            8, 5, 10,  99, 3, IC_FRASCO,  C_VERDE,    0 },
+    { "PSICOSUERO",       28, 2,  5, 450, 3, IC_FRASCO,  C_NARANJA,  0 },
+    { "CARNE CRUDA",      39, 3, 10,  30, 3, IC_BOLA,    C_ROJO,     0 },
+    { "FILETE AL PUNTO",  44, 5, 10, 150, 3, IC_BOLA,    C_NARANJA,  0 },
+    { "PIEDRA DE AFILAR", 91, 5, 20, 120, 3, IC_PIEDRA,  C_AMARILLO, 1 },
+    { "BOLA DE PINTURA",  59, 3, 99,  60, 3, IC_GEMA,    RGB(240,130,170), 1 },
+    { "BOMBA TRANQUIL.",  68, 4,  8, 300, 3, IC_BOMBA,   C_ROJO,     1 },
+    { "TRAMPA DE CAIDA",  72, 1,  1, 600, 1, IC_TRAMPA,  RGB(200,150,90), 1 },
+    { "TRAMPA ELECTRICA", 73, 1,  1, 600, 1, IC_TRAMPA,  C_AMARILLO, 1 },
+    { "PICO DE HIERRO",   85, 4,  5, 240, 3, IC_PICO,    RGB(150,175,200), 1 },
+    { "RED DE BICHOS",    88, 4,  5, 120, 3, IC_RED,     C_VERDE,    1 },
+    { "NORMAL NV2",       95, 3, 60,   6, 10, IC_BALA,   C_BLANCO,   2 },
+    { "PERFORANTE NV1",   97, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
+    { "PERDIGON NV1",    100, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
+    { "EXPLOSIVA NV1",   103, 3, 60,  20, 10, IC_BALA,   C_BLANCO,   2 },
+    { "GRUPO NV1",       106, 3, 60,  20, 10, IC_BALA,   C_BLANCO,   2 },
+    { "LLAMA",           109, 3, 60,  24, 10, IC_BALA,   C_ROJO,     2 },
+    { "AGUA",            110, 3, 60,  24, 10, IC_BALA,   RGB(110,190,255), 2 } };
 
 static const int FILAS_CAZA[4] = { 1, 6, 9, N_ART };
 
@@ -1430,7 +1491,7 @@ static void menu_caza(Lienzo *l, Estado *e)
         "RECOGIDA RAPIDA", "VER VALORES", "GUARDAR CAPTURA", "GUARDAR NORMAL" };
     static const char *const HAB[6] = { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO",
         "FRENESI", "LUNA CARMESI" };
-    static const char *const BOT[2] = { "SELECT TRI", "SELECT TRI CIR" };
+    static const char *const BOT[2] = { "SELECT TRI", "SELECT CIR" };
     static int antes = -1, quieto = 0, ult = 0, abre = 0;
     const Prog *g = &e->prog[e->gremio];
     int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, p = e->pag, c = e->cursor;
@@ -1484,33 +1545,44 @@ static void menu_caza(Lienzo *l, Estado *e)
             }
         }
     } else if (p == 3) {
-        for (i = 0; i < N_ART; i++) {
+        const Articulo *sa = &ARTICULOS[c];
+        int top = c < 2 ? 0 : c > N_ART - 3 ? N_ART - 5 : c - 2;
+        centrado(l, 61, CAT_NOM[sa->cat], 1, RGB(255,200,90));
+        par(l, 330, 61, "", c + 1, "");
+        par(l, 348, 61, "/", N_ART, "");
+        if (top > 0) { rect(l, 365, 64, 5, 1, RGB(255,200,90)); rect(l, 366, 63, 3, 1, RGB(255,200,90)); }
+        if (top + 5 < N_ART) { rect(l, 365, 186, 5, 1, RGB(255,200,90)); rect(l, 366, 187, 3, 1, RGB(255,200,90)); }
+        for (i = top; i < top + 5; i++) {
             const Articulo *a = &ARTICULOS[i];
             int sel = i == c, agotado = e->comprado[i] >= a->limite;
-            unsigned int col = sel ? RGB(255,255,225) : agotado ? RGB(85,80,78) : RGB(180,170,155);
-            y = 72 + i * 11;
+            unsigned int col = sel ? RGB(255,255,225) : agotado ? RGB(95,90,88) : RGB(190,180,165);
+            y = 68 + (i - top) * 24;
             if (sel) {
-                rect(l, 106, y - 3, 268, 11, RGB(130 + onda * 5,70 + onda * 3,30));
-                rect(l, 107, y - 2, 266, 9, RGB(66 + onda,28,20));
-                rect(l, 106, y - 2, 4, 9, RGB(255,200,70));
-            }
-            texto(l, 116, y, a->nombre, 1, col);
-            par(l, 236, y, "", e->comprado[i], "/");
-            par(l, 236 + (e->comprado[i] > 9 ? 18 : 12), y, "", a->limite, "");
-            par(l, 316, y, "", a->precio * 3, " Z");
+                rect(l, 106, y - 2, 268, 24, RGB(130 + onda * 5,70 + onda * 3,30));
+                rect(l, 107, y - 1, 266, 22, RGB(80 + onda,26,20));
+                rect(l, 106, y - 1, 4, 22, RGB(255,200,70));
+            } else rect(l, 112, y + 21, 256, 1, RGB(40,30,24));
+            ico(l, 114, y - 1, a->ic, 24, agotado ? tono(a->color, 90) : a->color);
+            texto(l, 144, y + 7, a->nombre, 1, col);
+            par(l, 262, y + 7, "", e->comprado[i], "/");
+            par(l, 262 + (e->comprado[i] > 9 ? 18 : 12), y + 7, "", a->limite, "");
+            par(l, 318, y + 7, "", a->precio * a->lote, " Z");
         }
-        texto(l, 116, 62, "OBJETO", 1, RGB(255,200,90));
-        texto(l, 236, 62, "COMPRAS", 1, RGB(255,200,90));
-        texto(l, 316, 62, "X3 PRECIO", 1, RGB(255,200,90));
         par(l, 112, 192, "ZENNY ", e->zenny, "");
         par(l, 260, 192, "TIENES ", e->tienes, "");
         if (e->en_pelea)
             centrado(l, 203, "EN COMBATE: TIENDA CERRADA", 1, RGB(255,110,90));
         else if (e->tienda_espera)
             par(l, 190, 203, "ESPERA ", (e->tienda_espera + 29) / 30, " S");
-        else
-            centrado(l, 203, e->tienda_msg ? e->tienda_msg : "CIRCULO: COMPRAR 3", 1,
-                     RGB(255,200,90));
+        else if (e->tienda_msg)
+            centrado(l, 203, e->tienda_msg, 1, RGB(255,200,90));
+        else {
+            char t[24], *q = t;
+            const char *s = "CIRCULO: COMPRAR ";
+            while (*s) *q++ = *s++;
+            q = numero(q, sa->lote); *q = 0;
+            centrado(l, 203, t, 1, RGB(255,200,90));
+        }
     } else if (p == 1 && !vam) {
         centrado(l, 100, caz ? "INSTINTO DEL DEPREDADOR" : e->gremio == G_GUARDIAN ? "MURO DE ACERO" :
                  e->gremio == G_SAMURAI ? "CAMINO DEL BUSHIDO" : "SIN PODERES", 1, RGB(255,215,80));
@@ -1529,7 +1601,7 @@ static void menu_caza(Lienzo *l, Estado *e)
             par(l, 150, 196, "MEDIDOR ", e->g_med * 100 / G_TOPE, "%");
         }
         if (caz) {
-            centrado(l, 118, "SEL TRI DANZA   SEL TRI CIR PROVIS.", 1, RGB(215,208,195));
+            centrado(l, 118, "SEL TRI DANZA   SEL CIR PROVIS.", 1, RGB(215,208,195));
             for (i = 0; i < 4; i++)
                 centrado(l, 136 + i * 14, HAB_CAZ[i], 1,
                          nivel_cazador(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));

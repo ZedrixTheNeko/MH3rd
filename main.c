@@ -138,7 +138,7 @@ static void comprar(int n)
     tiene = k >= 0 ? BOLSA_N(k) : 0;
     hueco = a->pila - tiene;
     if (hueco <= 0) { est.tienda_msg = "NO PUEDES LLEVAR MAS"; return; }
-    cant = hueco < 3 ? hueco : 3;                      /* se compran 3 de golpe (o los que quepan) */
+    cant = hueco < a->lote ? hueco : a->lote;          /* se compra un lote (o lo que quepa) */
     if (DINERO < a->precio * cant) { est.tienda_msg = "NO TE ALCANZA EL DINERO"; return; }
     if (k >= 0) BOLSA_N(k) = BOLSA_N(k) + cant;
     else {
