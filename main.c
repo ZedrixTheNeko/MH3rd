@@ -29,21 +29,23 @@ static const char *msg = 0;
 
 static void guardar_ajustes(void)
 {
-    unsigned char a[8] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
-                           est.gremio, est.zona, est.rapida };
+    unsigned char a[16] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
+                            est.gremio, est.zona, est.rapida, est.mod[0], est.mod[1], est.mod[2], est.mod[3], est.mod[4] };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
-    if (f >= 0) { sceIoWrite(f, a, 8); sceIoClose(f); }
+    if (f >= 0) { sceIoWrite(f, a, 16); sceIoClose(f); }
 }
 
 static void cargar_ajustes(void)
 {
-    unsigned char a[8] = { 1, 1, 1, 0, 1, 0, 1, 1 };
+    unsigned char a[16] = { 1, 1, 1, 0, 1, 0, 1, 1, 0, 0, 0, 0, 0 };
     int f = sceIoOpen(RUTA "ajustes.bin", PSP_O_RDONLY, 0777);
-    if (f >= 0) { sceIoRead(f, a, 8); sceIoClose(f); }
+    if (f >= 0) { sceIoRead(f, a, 16); sceIoClose(f); }
     est.ver_barra = a[0]; est.ver_dano = a[1]; est.ver_combo = a[2];
     est.abajo = a[3]; est.recoger = a[4];
     est.gremio = a[5] % 9; est.zona = a[6] % 3;
     est.rapida = a[7] != 0;
+    est.mod[0] = a[8] % 3; est.mod[1] = a[9] & 3;
+    est.mod[2] = a[10] != 0; est.mod[3] = a[11] != 0; est.mod[4] = a[12] != 0;
 }
 
 static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
@@ -127,25 +129,28 @@ static int ranura_de(int id)
 static void comprar(int n)
 {
     const Articulo *a = &ARTICULOS[n];
-    int k;
-    if (est.en_pelea || est.tienda_espera) return;
+    int k, tiene, hueco, cant, cura = a->id == 8 || a->id == 44 || a->id == 28;
+    if (est.en_pelea) return;
+    if (cura && est.tienda_espera) return;            /* solo lo que cura espera; lo demas se compra seguido */
     if (!est.en_caza || !bolsa_valida()) { est.tienda_msg = "NO DISPONIBLE"; return; }
     if (est.comprado[n] >= a->limite) { est.tienda_msg = "AGOTADO EN ESTA CAZA"; return; }
-    if (DINERO < a->precio) { est.tienda_msg = "NO TE ALCANZA EL DINERO"; return; }
     k = ranura_de(a->id);
-    if (k >= 0) {
-        if (BOLSA_N(k) >= a->pila) { est.tienda_msg = "NO PUEDES LLEVAR MAS"; return; }
-        BOLSA_N(k) = BOLSA_N(k) + 1;
-    } else {
+    tiene = k >= 0 ? BOLSA_N(k) : 0;
+    hueco = a->pila - tiene;
+    if (hueco <= 0) { est.tienda_msg = "NO PUEDES LLEVAR MAS"; return; }
+    cant = hueco < 3 ? hueco : 3;                      /* se compran 3 de golpe (o los que quepan) */
+    if (DINERO < a->precio * cant) { est.tienda_msg = "NO TE ALCANZA EL DINERO"; return; }
+    if (k >= 0) BOLSA_N(k) = BOLSA_N(k) + cant;
+    else {
         for (k = 0; k < 24 && (BOLSA_ID(k) || BOLSA_N(k)); k++) ;
         if (k == 24) { est.tienda_msg = "MOCHILA LLENA"; return; }
         BOLSA_ID(k) = a->id;
-        BOLSA_N(k) = 1;
+        BOLSA_N(k) = cant;
     }
-    DINERO = DINERO - a->precio;
+    DINERO = DINERO - a->precio * cant;
     suma_s(S_COMPRAS, 1);
     est.comprado[n]++;
-    est.tienda_espera = 30 * 30;                    /* 30 segundos */
+    if (cura) est.tienda_espera = 30 * 30;             /* curas: 30 segundos de espera */
     est.tienda_msg = "COMPRADO!";
 }
 
@@ -430,6 +435,52 @@ static void defensa_viva(void)
         if (est.s_ctr > 0 || est.s_contra > 0) n = 2;                       /* postura: x4 */
     }
     defensa_n(n);
+}
+
+/* ===== MODS: parches verificados con trucos CWCheat. Cada grupo solo se toca si la "firma" del codigo
+   del juego (media palabra en una direccion) coincide; se guarda el original para poder quitarlo ===== */
+typedef struct { unsigned int dir, val, orig; } ParM;
+typedef struct { unsigned int firma_dir; unsigned short firma; int n; ParM p[3]; int puesto; } GrupoM;
+#define OV 0x08800000
+static GrupoM g_viento = { OV + 0x1457C90, 0x5FA0, 3, { { OV + 0x14F60DC, 0x1000FBE9, 0 },
+                          { OV + 0x14F6194, 0x10000006, 0 }, { OV + 0x14F6258, 0x1000FB8A, 0 } }, 0 };
+static GrupoM g_hambre = { OV + 0x1457C90, 0x5FA0, 1, { { OV + 0x14EDF30, 0x00000000, 0 } }, 0 };
+static GrupoM g_frio = { OV + 0x1646F90, 0x3844, 1, { { OV + 0x164C174, 0xA220013D, 0 } }, 0 };
+
+static void grupo_mod(GrupoM *g, int activo)
+{
+    int i, ok = *(volatile unsigned short *)g->firma_dir == g->firma;
+    if (!ok) { g->puesto = 0; return; }                  /* el codigo no esta cargado: no tocar */
+    if (activo) {
+        if (!g->puesto) for (i = 0; i < g->n; i++) g->p[i].orig = *(volatile unsigned int *)g->p[i].dir;
+        g->puesto = 1;
+        for (i = 0; i < g->n; i++) parchear(g->p[i].dir, g->p[i].val);
+    } else if (g->puesto) {
+        for (i = 0; i < g->n; i++) parchear(g->p[i].dir, g->p[i].orig);
+        g->puesto = 0;
+    }
+}
+
+static void aplicar_mods(void)
+{
+    static int tam_puesto = 0, cuenta = 0;
+    static const unsigned int TAM[4] = { 0x3F800000, 0x3FC00000, 0x3FE00000, 0x40000000 };
+    if (++cuenta < 15) return;                           /* dos veces por segundo basta */
+    cuenta = 0;
+    if (est.en_caza) {
+        unsigned int t0 = *(volatile unsigned int *)TABLA_MONSTRUOS;
+        grupo_mod(&g_viento, est.mod[2]);
+        grupo_mod(&g_hambre, est.mod[3]);
+        grupo_mod(&g_frio, est.mod[4]);
+        if ((est.mod[1] || tam_puesto) && valido(t0) && leer16(t0 + 0x288) > 0) {
+            *(volatile unsigned int *)(t0 + 0xD0) = TAM[est.mod[1] & 3];
+            tam_puesto = est.mod[1] != 0;
+        }
+    } else {
+        g_viento.puesto = g_hambre.puesto = g_frio.puesto = 0;
+        tam_puesto = 0;
+    }
+    if (est.mod[0]) *(volatile unsigned char *)0x09F4FCC7 = est.mod[0] == 2;   /* 0 hombre, 1 mujer */
 }
 
 static void guardar_progreso(void)
@@ -1074,8 +1125,19 @@ static void samurai(void)
         s_sang_m = s_armado = s_corte = cd_conc = 0;
         if (s_inf) { JUG_VIDA = s_real > JUG_VIDA_MAX ? JUG_VIDA_MAX : s_real; s_inf = 0; }
         s_enf = 1;                                       /* al empezar, el arma esta guardada */
+        s_armado = 0;
         f_s = 0;
         return;
+    }
+    {   /* bandera del juego: 0x09649B4C bit 3 = arma desenvainada (confirmada con grabacion de katana) */
+        static int dr_prev = 0;
+        static unsigned int t_guard = 0;
+        unsigned int ya = sceKernelGetSystemTimeLow();
+        int dr = (*(volatile unsigned int *)0x09649B4C & 8) != 0;
+        if (!dr && dr_prev) t_guard = ya;                              /* acabas de guardar el arma */
+        if (dr && !dr_prev && ya - t_guard >= 3000000) { s_armado = 90; msg = "DESENFUNDE LISTO"; msg_t = 30; }
+        if (!dr && est.s_modo == 2) samurai_envaina();                 /* Sakura: guardar el arma basta */
+        dr_prev = dr;
     }
     if (est.s_ctr > 0) est.s_ctr--;
     if (est.s_ctr_cd > 0) est.s_ctr_cd--;
@@ -1558,6 +1620,7 @@ static void actualizar(void)
     vigilar_vida();
     velocidad();
     defensa_viva();
+    aplicar_mods();
     /* Vampiro con la barra llena: +1 de vida por segundo */
     if (est.gremio == G_VAMPIRO && est.sangre >= 100 && en_caceria() && !(est.reloj % 30)) {
         int v = JUG_VIDA;
@@ -1771,7 +1834,7 @@ static void actualizar(void)
 
     est.aviso = 0;
     if (aviso_brutal > 0) { est.aviso = "BRUTAL!"; aviso_brutal--; }
-    else if (hp > 0 && hp * 4 <= est.max) est.aviso = "CAPTURABLE!";
+    else if (hp > 0 && hp * 4 <= est.max && est.max > 400) est.aviso = "CAPTURABLE!";   /* los pequenos no se capturan */
     else if (est.st == 0) est.aviso = "CANSADO!";
     if (est.aviso != aviso_antes) { aviso_antes = est.aviso; ver_aviso = 60; }
     if (ver_aviso > 0) ver_aviso--; else est.aviso = 0;
@@ -2205,7 +2268,7 @@ static void botones(SceCtrlData *pad, int num)
             if (est.menu) {                     /* en caceria: menu reducido */
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
-                if (!est.menu_caza && est.pestana > 6) est.pestana = 0;
+                if (!est.menu_caza && est.pestana > 7) est.pestana = 0;
             }
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); }
         } else if (est.menu && est.menu_caza) {
@@ -2226,8 +2289,8 @@ static void botones(SceCtrlData *pad, int num)
         } else if (est.menu) {
             int p = est.pestana, c;
             int tl = p == 6 && est.tl_modo;
-            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 6) % 7; est.cursor = 0; }
-            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 7; est.cursor = 0; }
+            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 7) % 8; est.cursor = 0; }
+            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 8; est.cursor = 0; }
             p = est.pestana;
             if (p == 6) tl_entrada(tl ? nuevo : 0);
             if (!tl && (nuevo & PSP_CTRL_UP)) est.cursor = (est.cursor + FILAS[p] - 1) % FILAS[p];
@@ -2267,6 +2330,10 @@ static void botones(SceCtrlData *pad, int num)
                         int t = est.cursor + paso * 6;
                         est.cursor = t < 0 ? 0 : t >= N_LOG ? N_LOG - 1 : t;
                     }
+                } else if (p == 7) {
+                    static const int NM[5] = { 3, 4, 2, 2, 2 };
+                    est.mod[c] = (est.mod[c] + NM[c] + paso) % NM[c];
+                    guardar_ajustes();
                 } else if (p != 3) { }
                 else if (c == 0) est.ver_valores = !est.ver_valores;
                 else if (c == 4) {                      /* nivel de prueba: 0 5 10 15 20 */
@@ -2342,7 +2409,6 @@ static void botones(SceCtrlData *pad, int num)
         if (nuevo & PSP_CTRL_CROSS) x_t = sceKernelGetSystemTimeLow();
         if (!est.menu && est.gremio == G_SAMURAI && (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE))) {
             unsigned int ta = sceKernelGetSystemTimeLow();
-            if (s_enf && ta - t_sa > 3000000) { s_armado = 60; s_enf = 0; }   /* desenfunde: arma guardada y 3 s sin atacar */
             t_sa = ta;
         }
         if (!est.menu && (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_RTRIGGER)))   /* tambien al mantener (cargas) */

@@ -127,7 +127,7 @@ typedef struct {
     int prueba, luna, luna_usada, frenesi, pacto;
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
-    int comprado[9], tienda_espera, tienes;     /* tienda de caza */
+    int comprado[11], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
     int mis[5];                 /* estado de la mision, SIN CONFIRMAR */
     int tiempo, filo_max;       /* cuadros de caza y mayor filo visto */
@@ -142,6 +142,7 @@ typedef struct {
     int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
     const char *obj_nombre;
     int d_golpes, d_bloq, d_filo, diff_n;  /* depuracion */
+    int mod[5];                            /* MODS: sexo, tamano, sin viento, sin hambre, sin frio */
     int grabar, grab_kb;                   /* grabadora de caza: activa y KB escritos */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
@@ -774,7 +775,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[7] = { 4, 3, 7, 6, 6, 37, 2 };
+static const int FILAS[8] = { 4, 3, 7, 6, 6, 37, 2, 5 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -1068,9 +1069,35 @@ static void logros_tab(Lienzo *l, Estado *e, int onda)
     par(l, 340, 207, "", hechos, "/37");
 }
 
+/* pestana MODS: ajustes verificados con trucos CWCheat (solo en el pueblo; se aplican en la cacería) */
+static void mods_tab(Lienzo *l, Estado *e, int onda)
+{
+    static const char *const N[5] = { "SEXO DEL PERSONAJE", "TAMANO DEL MONSTRUO", "SIN VIENTO", "SIN HAMBRE", "SIN FRIO" };
+    static const char *const SX[3] = { "NO TOCAR", "HOMBRE", "MUJER" };
+    static const char *const TM[4] = { "NORMAL", "X1.5", "X1.75", "X2" };
+    static const char *const AY[5] = { "CAMBIA EL SEXO (RECARGA EL JUEGO SI NO SE VE)", "EL JEFE CRECE: MAS GRANDE, MAS ESPECTACULAR",
+        "EL AIRE DE LOS MONSTRUOS NO TE EMPUJA", "LA COMIDA NO BAJA CON EL TIEMPO", "SIN FRIO EN LA MONTANA NEVADA" };
+    static const unsigned char IC[5] = { I_OJO, I_ESPADA, I_RUEDA, I_GOTA, I_LLAMA };
+    int i;
+    for (i = 0; i < 5; i++) {
+        int y = 81 + i * 17, sel = i == e->cursor;
+        unsigned int c = sel ? RGB(255,255,225) : RGB(180,170,155);
+        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : e->mod[i] ? "SI" : "NO";
+        int d = sel ? onda / 6 : 0;
+        icono(l, 78, y - 1, IC[i], 1, sel ? RGB(255,220,100) : RGB(180,150,80));
+        if (sel) trazo(l, 95, y + 1, N[i], 1, RGB(30,8,6));
+        texto(l, 94, y, N[i], 1, c);
+        texto(l, 300 - d, y, "<", 1, sel ? c : RGB(110,95,70));
+        texto(l, 345 - largo(v) * 3, y, v, 1, c);
+        texto(l, 386 + d, y, ">", 1, sel ? c : RGB(110,95,70));
+    }
+    centrado(l, 196, AY[e->cursor % 5], 1, RGB(255,200,90));
+    centrado(l, 210, "SE GUARDAN SOLOS. NO USES LOS MISMOS TRUCOS EN EL .INI", 1, RGB(160,150,135));
+}
+
 static void menu(Lienzo *l, Estado *e)
 {
-    static const char *const PEST[7] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS" };
+    static const char *const PEST[8] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS" };
     static const char *const OP[6][7] = {
         { "BARRA", "DANO", "COMBO Y DPS", "POSICION" },
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
@@ -1110,12 +1137,12 @@ static void menu(Lienzo *l, Estado *e)
         rect(l, i < 3 ? 132 + i * 11 : 318 + i * 9 - 9,
              48 - (e->reloj / 2 + i * 13) % 30, 2, 2, RGB(255,120 + i * 15,40));
 
-    for (i = 0; i < 7; i++) {
-        int x = 68 + i * 49;
+    for (i = 0; i < 8; i++) {
+        int x = 68 + i * 43;
         unsigned int c = i == p ? RGB(255,235,170) : RGB(125,115,105);
-        rect(l, x, 54, 48, 19, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
-        rect(l, x + 1, 55, 46, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
-        texto(l, x + 24 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
+        rect(l, x, 54, 42, 19, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
+        rect(l, x + 1, 55, 40, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
+        texto(l, x + 21 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
     }
 
     if ((p != 4 || vam) && !(p == 6 && e->tl_modo >= 2)) {   /* seleccion que se desliza */
@@ -1127,6 +1154,7 @@ static void menu(Lienzo *l, Estado *e)
 
     if (p == 5) logros_tab(l, e, onda);
     else if (p == 6) envios_tab(l, e, onda);
+    else if (p == 7) mods_tab(l, e, onda);
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
@@ -1383,7 +1411,7 @@ static void envios_tab(Lienzo *l, Estado *e, int onda)
 /* menu reducido: solo dentro de una caceria */
 /* tienda: id en la bolsa, compras por caza, tope en la mochila y precio (+50%) */
 typedef struct { const char *nombre; short id, limite, pila, precio; } Articulo;
-#define N_ART 9
+#define N_ART 11
 static const Articulo ARTICULOS[N_ART] = {
     { "POCION",            8, 5, 10,  99 },
     { "FILETE AL PUNTO",  44, 5, 10, 150 },
@@ -1393,7 +1421,9 @@ static const Articulo ARTICULOS[N_ART] = {
     { "TRAMPA DE CAIDA",  72, 1,  1, 600 },
     { "TRAMPA ELECTRICA", 73, 1,  1, 600 },
     { "PICO DE HIERRO",   85, 4,  5, 240 },
-    { "RED DE BICHOS",    88, 4,  5, 120 } };
+    { "RED DE BICHOS",    88, 4,  5, 120 },
+    { "PSICOSUERO",       28, 2,  5, 450 },
+    { "CARNE CRUDA",      39, 3, 10,  30 } };
 
 static const int FILAS_CAZA[4] = { 1, 6, 9, N_ART };
 
@@ -1462,17 +1492,20 @@ static void menu_caza(Lienzo *l, Estado *e)
             const Articulo *a = &ARTICULOS[i];
             int sel = i == c, agotado = e->comprado[i] >= a->limite;
             unsigned int col = sel ? RGB(255,255,225) : agotado ? RGB(85,80,78) : RGB(180,170,155);
-            y = 65 + i * 14;
+            y = 72 + i * 11;
             if (sel) {
-                rect(l, 106, y - 4, 268, 14, RGB(130 + onda * 5,70 + onda * 3,30));
-                rect(l, 107, y - 3, 266, 12, RGB(66 + onda,28,20));
-                rect(l, 106, y - 3, 4, 12, RGB(255,200,70));
+                rect(l, 106, y - 3, 268, 11, RGB(130 + onda * 5,70 + onda * 3,30));
+                rect(l, 107, y - 2, 266, 9, RGB(66 + onda,28,20));
+                rect(l, 106, y - 2, 4, 9, RGB(255,200,70));
             }
             texto(l, 116, y, a->nombre, 1, col);
-            par(l, 240, y, "", e->comprado[i], "/");
-            par(l, 240 + (e->comprado[i] > 9 ? 18 : 12), y, "", a->limite, "");
-            par(l, 326, y, "", a->precio, " Z");
+            par(l, 236, y, "", e->comprado[i], "/");
+            par(l, 236 + (e->comprado[i] > 9 ? 18 : 12), y, "", a->limite, "");
+            par(l, 316, y, "", a->precio * 3, " Z");
         }
+        texto(l, 116, 62, "OBJETO", 1, RGB(255,200,90));
+        texto(l, 236, 62, "COMPRAS", 1, RGB(255,200,90));
+        texto(l, 316, 62, "X3 PRECIO", 1, RGB(255,200,90));
         par(l, 112, 192, "ZENNY ", e->zenny, "");
         par(l, 260, 192, "TIENES ", e->tienes, "");
         if (e->en_pelea)
@@ -1480,7 +1513,7 @@ static void menu_caza(Lienzo *l, Estado *e)
         else if (e->tienda_espera)
             par(l, 190, 203, "ESPERA ", (e->tienda_espera + 29) / 30, " S");
         else
-            centrado(l, 203, e->tienda_msg ? e->tienda_msg : "CIRCULO: COMPRAR 1", 1,
+            centrado(l, 203, e->tienda_msg ? e->tienda_msg : "CIRCULO: COMPRAR 3", 1,
                      RGB(255,200,90));
     } else if (p == 1 && !vam) {
         centrado(l, 100, caz ? "INSTINTO DEL DEPREDADOR" : e->gremio == G_GUARDIAN ? "MURO DE ACERO" :
