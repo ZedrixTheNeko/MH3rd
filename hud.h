@@ -194,7 +194,7 @@ static int nivel_samurai(const Estado *e) { return e->prueba ? e->prueba : e->pr
 static const char *const HAB_SAM[4] = { "TAJO SAKURA NV5", "TAJO CONCENTRADO NV10", "CONTRAATAQUE NV15",
     "MURAMASA NV20" };
 
-static const char *const HAB_GUA[4] = { "FURIA ACUMULADA NV5", "ESCUDO CELESTIAL NV10", "CORAZON DE ROCA NV15",
+static const char *const HAB_GUA[4] = { "FURIA ACUMULADA NV5", "BENDICION DIVINA NV10", "CORAZON DE ROCA NV15",
     "BALUARTE NV20" };
 
 static const char *const HAB_CAZ[4] = { "SEGUNDO AIRE NV5", "REMATADOR NV10", "RESERVA X2 NV15",
@@ -1195,9 +1195,10 @@ static void menu(Lienzo *l, Estado *e)
                 centrado(l, 164 + i * 13, HAB_SAM[i], 1,
                          nivel_samurai(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
             centrado(l, 218, "DESENFUNDE TRAS 3 S SIN ATACAR. MENOS FILO", 1, RGB(160,150,135));
+            if (nivel_samurai(e) >= 20) centrado(l, 230, "SEL CRUZ: DASH", 1, RGB(255,200,90));
         }
         if (e->gremio == G_GUARDIAN) {
-            centrado(l, 146, "SEL TRI FURIA   SEL CIR ESCUDO", 1, RGB(255,200,90));
+            centrado(l, 146, "SEL TRI FURIA   SEL CIR BENDIC.", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
                 centrado(l, 164 + i * 13, HAB_GUA[i], 1,
                          nivel_guardian(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
@@ -1463,17 +1464,17 @@ typedef struct { const char *nombre; short id, limite, pila, precio, lote, ic; u
 #define C_BLANCO RGB(235,235,235)
 static const char *const CAT_NOM[3] = { "CURAS Y COMIDA", "HERRAMIENTAS", "MUNICION" };
 static const Articulo ARTICULOS[N_ART] = {
-    { "POCION",            8, 5, 10,  99, 3, IC_FRASCO,  C_VERDE,    0 },
-    { "PSICOSUERO",       28, 2,  5, 450, 3, IC_FRASCO,  C_NARANJA,  0 },
-    { "CARNE CRUDA",      39, 3, 10,  30, 3, IC_BOLA,    C_ROJO,     0 },
-    { "FILETE AL PUNTO",  44, 5, 10, 150, 3, IC_BOLA,    C_NARANJA,  0 },
-    { "PIEDRA DE AFILAR", 91, 5, 20, 120, 3, IC_PIEDRA,  C_AMARILLO, 1 },
-    { "BOLA DE PINTURA",  59, 3, 99,  60, 3, IC_GEMA,    RGB(240,130,170), 1 },
-    { "BOMBA TRANQUIL.",  68, 4,  8, 300, 3, IC_BOMBA,   C_ROJO,     1 },
+    { "POCION",            8, 15, 10,  99, 1, IC_FRASCO,  C_VERDE,    0 },
+    { "PSICOSUERO",       28, 6,  5, 450, 1, IC_FRASCO,  C_NARANJA,  0 },
+    { "CARNE CRUDA",      39, 9, 10,  30, 1, IC_BOLA,    C_ROJO,     0 },
+    { "FILETE AL PUNTO",  44, 15, 10, 150, 1, IC_BOLA,    C_NARANJA,  0 },
+    { "PIEDRA DE AFILAR", 91, 15, 20, 120, 1, IC_PIEDRA,  C_AMARILLO, 1 },
+    { "BOLA DE PINTURA",  59, 9, 99,  60, 1, IC_GEMA,    RGB(240,130,170), 1 },
+    { "BOMBA TRANQUIL.",  68, 12,  8, 300, 1, IC_BOMBA,   C_ROJO,     1 },
     { "TRAMPA DE CAIDA",  72, 1,  1, 600, 1, IC_TRAMPA,  RGB(200,150,90), 1 },
     { "TRAMPA ELECTRICA", 73, 1,  1, 600, 1, IC_TRAMPA,  C_AMARILLO, 1 },
-    { "PICO DE HIERRO",   85, 4,  5, 240, 3, IC_PICO,    RGB(150,175,200), 1 },
-    { "RED DE BICHOS",    88, 4,  5, 120, 3, IC_RED,     C_VERDE,    1 },
+    { "PICO DE HIERRO",   85, 12,  5, 240, 1, IC_PICO,    RGB(150,175,200), 1 },
+    { "RED DE BICHOS",    88, 12,  5, 120, 1, IC_RED,     C_VERDE,    1 },
     { "NORMAL NV2",       95, 3, 60,   6, 10, IC_BALA,   C_BLANCO,   2 },
     { "PERFORANTE NV1",   97, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
     { "PERDIGON NV1",    100, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
@@ -1594,7 +1595,7 @@ static void menu_caza(Lienzo *l, Estado *e)
             par(l, 150, 196, "KI ", e->s_ki, "%");
         }
         if (e->gremio == G_GUARDIAN) {
-            centrado(l, 118, "SEL TRI FURIA   SEL CIR ESCUDO", 1, RGB(215,208,195));
+            centrado(l, 118, "SEL TRI FURIA   SEL CIR BENDIC.", 1, RGB(215,208,195));
             for (i = 0; i < 4; i++)
                 centrado(l, 136 + i * 14, HAB_GUA[i], 1,
                          nivel_guardian(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));

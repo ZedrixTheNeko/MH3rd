@@ -360,6 +360,11 @@ static int recolectando = 0;        /* manteniendo circulo, quieto */
 
 /* velocidad del jugador (del truco "Speed Hack"): solo al recolectar */
 #define JUG_VELOCIDAD   (*(volatile float *)0x0964A594)
+#define JUG_POSX        (*(volatile float *)0x09649C20)
+#define JUG_POSY         (*(volatile float *)0x09649C24)
+#define JUG_POSZ        (*(volatile float *)0x09649C28)
+#define JUG_MIRA_X      (*(volatile float *)0x096498E0)   /* vector de direccion a la que mira (sin trig) */
+#define JUG_MIRA_Z      (*(volatile float *)0x096498E8)
 #define VEL_RECOGER     2.0f
 
 static int en_caceria(void);
@@ -383,6 +388,7 @@ static void velocidad(void)
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
+    else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
         static unsigned int t_her = 0;
         unsigned int ahora = sceKernelGetSystemTimeLow();
@@ -828,20 +834,23 @@ static void furia_acumulada(void)
     msg = "FURIA ACUMULADA!"; msg_t = 60;
 }
 
+/* Bendicion Divina: ya no es un escudo que absorbe, es un estado de 20 s que sube
+   defensa (x4, via defensa_viva), velocidad, cura algo de vida por segundo y anade
+   dano extra a tus golpes contra el monstruo marcado */
 static void escudo_celestial(void)
 {
     const Prog *g = &est.prog[G_GUARDIAN];
     if (est.gremio != G_GUARDIAN || !est.en_caza) return;
-    if (nivel_guardian(&est) < 10) { msg = "ESCUDO: NIVEL 10"; msg_t = 45; return; }
+    if (nivel_guardian(&est) < 10) { msg = "BENDICION: NIVEL 10"; msg_t = 45; return; }
     if (est.g_med < G_TOPE / 2) { msg = "MEDIDOR AL 50%"; msg_t = 45; return; }
-    est.g_barrera = est.g_bar_max = est.g_med * (100 + g->p[P_DURACION] * 3) / 100;
-    est.g_bar_t = 30 * 30;                               /* dura 30 segundos */
+    est.g_barrera = est.g_bar_max = 0;
+    est.g_bar_t = 20 * 30;                               /* dura 20 segundos */
     est.g_med = 0;
     est.g_modo = 2;
     est.g_lleno_t = 0;
     est.g_cel = 45;
     est.temblor = 12;
-    msg = "ESCUDO CELESTIAL!"; msg_t = 60;
+    msg = "BENDICION DIVINA!"; msg_t = 60;
 }
 
 /* temporizadores del Guardian, una vez por cuadro */
@@ -879,7 +888,15 @@ static void guardian(void)
             }
         }
     }
-    if (est.g_modo == 2 && (est.g_barrera <= 0 || --est.g_bar_t <= 0)) { est.g_barrera = 0; est.g_modo = 0; }
+    if (est.g_modo == 2) {
+        if (!(est.g_bar_t % 30) && JUG_VIDA > 0) {                /* cura 1 de vida por segundo */
+            int v = JUG_VIDA + 1;
+            if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+            JUG_VIDA = v;
+            if (JUG_ROJA < v) JUG_ROJA = v;
+        }
+        if (--est.g_bar_t <= 0) est.g_modo = 0;
+    }
     if (est.g_modo == 1) {                               /* armada: 20 s para soltarla, no se pierde nada */
         if (++est.g_lleno_t > 600) { est.g_modo = 0; est.g_lleno_t = 0; msg = "FURIA APAGADA"; msg_t = 45; }
     } else if (est.g_modo == 0 && est.g_med >= G_TOPE && nivel_guardian(&est) < 20) {
@@ -919,6 +936,26 @@ static int sam_dano(int d)
 static void samurai_sangrado(void)
 {
     s_sang_m = 300;
+}
+
+/* Dash: esquive largo que usa hacia donde mira el jugador para avanzar de golpe */
+static int s_dash_cd = 0;
+static void samurai_dash(void)
+{
+    const Prog *g = &est.prog[G_SAMURAI];
+    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, n;
+    if (est.gremio != G_SAMURAI || !est.en_caza) return;
+    if (nivel_samurai(&est) < 20) { msg = "DASH: NIVEL 20"; msg_t = 45; return; }
+    if (s_dash_cd > 0) { msg = "DASH EN RECARGA"; msg_t = 30; return; }
+    if (JUG_AGUANTE < 15) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
+    n = mx * mx + mz * mz;
+    if (n < 0.01f) return;                               /* sin direccion valida, no mover */
+    JUG_POSX += mx * (3.4f + g->p[1] * 0.06f);
+    JUG_POSZ += mz * (3.4f + g->p[1] * 0.06f);
+    JUG_AGUANTE -= 15;
+    s_dash_cd = 75;
+    est.temblor = 10;
+    msg = "DASH!"; msg_t = 35;
 }
 
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
@@ -998,6 +1035,18 @@ static int guardian_libera(unsigned int m, int max, int hp)
     est.g_modo = 0;
     est.g_lleno_t = 0;
     g_pend = 0;
+    return extra;
+}
+
+/* Bendicion Divina: dano extra constante mientras dura, igual que Furia pero sin gastar el estado */
+static int guardian_bendicion(unsigned int m, int max, int hp)
+{
+    const Prog *g = &est.prog[G_GUARDIAN];
+    int extra = max * (5 + g->p[P_DANO] * 2 / 10) / 100;
+    if (extra < 1) extra = 1;
+    if (extra >= hp) extra = hp - 1;
+    if (extra <= 0) return 0;
+    *(volatile short *)(m + 0x246) = hp - extra;
     return extra;
 }
 
@@ -1119,6 +1168,7 @@ static void samurai(void)
     if (est.s_tajo > 0) est.s_tajo--;
     if (est.s_desenf > 0) est.s_desenf--;
     if (est.s_contra > 0) est.s_contra--;
+    if (s_dash_cd > 0) s_dash_cd--;
     if (est.gremio != G_SAMURAI || !est.en_caza) {
         est.s_ki = est.s_modo = est.s_t = est.s_cortes = est.s_ctr = est.s_ctr_cd = est.s_conc = 0;
         est.s_sang = 0;
@@ -1780,6 +1830,13 @@ static void actualizar(void)
             dmg += extra;
         }
     }
+    if (dmg > 0 && hp > 0 && est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2 && golpe_propio(ahora)) {
+        int extra = guardian_bendicion(m, est.max, hp);
+        if (extra > 0) {
+            hp -= extra;
+            dmg += extra;
+        }
+    }
     if (dmg > 0 && hp > 0 && est.gremio == G_SAMURAI && est.en_caza && golpe_propio(ahora)) {
         int extra = samurai_golpe(dmg, est.max, m);
         if (extra >= hp) extra = hp - 1;
@@ -2360,14 +2417,15 @@ static void botones(SceCtrlData *pad, int num)
         if (!est.menu && est.gremio == G_SAMURAI && !(b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_SQUARE))
             { samurai_envaina(); if (est.s_modo == 0) s_enf = 1; }   /* enfundar */
         if (!est.menu && est.gremio == G_SAMURAI && (b & PSP_CTRL_SELECT) &&
-            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE))) {   /* sakura / concentrado / contraataque */
-            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) {
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {   /* sakura / concentrado / contraataque / dash */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS | PSP_CTRL_SELECT)) {
                 if (b & PSP_CTRL_TRIANGLE) tajo_sakura();
                 else if (b & PSP_CTRL_CIRCLE) tajo_concentrado();
-                else contraataque();
+                else if (b & PSP_CTRL_SQUARE) contraataque();
+                else samurai_dash();
             }
             t_select = sceKernelGetSystemTimeLow();
-            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
             pulsado = 0;
             continue;
         }
