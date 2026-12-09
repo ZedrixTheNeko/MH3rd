@@ -20,6 +20,9 @@ static unsigned int fb_total = 0, fb_hecho = 0, fb_limite = 0;
 static char fb_dnom[FB_NOM];
 static unsigned char fb_buf[32768] __attribute__((aligned(64)));
 static int fb_num_on = 0, fb_num = 0, fb_desc = 0;
+static int fb_virt = 0, fb_vcur = 0, fb_vtop = 0, fb_pop = 0, fb_popsel = 0, fb_vfd = -1;
+static unsigned char fb_tipo[MH_IDX_MAX];          /* 0 = sin mirar, si no indice en FB_TIPOS */
+static const char *FB_TIPOS[11] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAK" };
 static unsigned int fb_lo = 0, fb_up = 0;
 
 static void fb_cadena(char *d, const char *s, int max)
@@ -144,7 +147,7 @@ static void fb_copiar_tick(void)
 }
 
 /* extrae el archivo N de DATA.BIN, descifrado, a mods/NNNN.bin (igual al original: sirve de prueba y de base para editar) */
-static void fb_extraer(int n)
+static void fb_extraer(int n, int dest)
 {
     char d[100];
     unsigned int ini, fin;
@@ -156,7 +159,8 @@ static void fb_extraer(int n)
     fin = mh_idx[n];
     if (fin <= ini) { fb_msg = "ARCHIVO VACIO"; fb_msg_t = 90; return; }
     sceIoMkdir(RUTA "mods", 0777);
-    d[0] = 0; fb_anade(d, RUTA "mods/", sizeof(d));
+    sceIoMkdir(RUTA "exportados", 0777);
+    d[0] = 0; fb_anade(d, dest ? RUTA "exportados/" : RUTA "mods/", sizeof(d));
     k = 0; while (d[k]) k++;
     d[k++] = '0' + n / 1000 % 10; d[k++] = '0' + n / 100 % 10; d[k++] = '0' + n / 10 % 10; d[k++] = '0' + n % 10;
     d[k] = 0; fb_anade(d, ".bin", sizeof(d));
@@ -170,7 +174,7 @@ static void fb_extraer(int n)
     fb_desc = 1;
     fb_lo = ini & 0xFFFF; if (!fb_lo) fb_lo = MH_SA;
     fb_up = (ini >> 16) & 0xFFFF; if (!fb_up) fb_up = MH_SB;
-    fb_cadena(fb_dnom, d + sizeof(RUTA) - 1, FB_NOM);
+    fb_cadena(fb_dnom, d + k - 4, FB_NOM);
 }
 
 static void fb_sube(void)
@@ -185,8 +189,82 @@ static void fb_sube(void)
     fb_listar();
 }
 
+/* tipo de un archivo de DATA.BIN: descifra sus primeros 16 bytes */
+static void fb_mirar_tipo(int n)
+{
+    unsigned char b[16];
+    unsigned int sec = (unsigned int)mh_inicio(n), lo, up, w[4];
+    int i, t = 1;
+    if (fb_vfd < 0) return;
+    sceIoLseek(fb_vfd, (SceOff)sec * 2048, 0);
+    if (sceIoRead(fb_vfd, b, 16) != 16) { fb_tipo[n] = 1; return; }
+    lo = sec & 0xFFFF; if (!lo) lo = MH_SA;
+    up = (sec >> 16) & 0xFFFF; if (!up) up = MH_SB;
+    for (i = 0; i < 4; i++) {
+        lo = lo * MH_SA % MH_MA; up = up * MH_SB % MH_MB;
+        w[i] = (MH_TAB[b[i*4]] | (MH_TAB[b[i*4+1]] << 8) | (MH_TAB[b[i*4+2]] << 16) | ((unsigned int)MH_TAB[b[i*4+3]] << 24)) ^ (lo + (up << 16));
+    }
+    if (w[0] == 0x474E5089u) t = 2;                       /* PNG */
+    else if (w[0] == 0x38464947u) t = 3;                  /* GIF */
+    else if (w[0] == 0x484D542Eu) t = 4;                  /* .TMH */
+    else if (w[0] == 0x2E47494Du) t = 5;                  /* MIG. */
+    else if (w[0] == 0x33774F4Du) t = 6;                  /* MWo3 */
+    else if (w[0] == 0x64616548u) t = 7;                  /* Head */
+    else if (w[0] == 0x54736264u) t = 8;                  /* dbsT */
+    else if (w[0] == 0x46464952u) t = 9;                  /* RIFF */
+    else {
+        unsigned int a0 = w[0] & 255, a4 = w[1] & 255;
+        if ((a0 == 3 && (a4 == 0 || a4 == 0x20)) || (a0 == 4 && a4 == 0x30) || (a0 == 6 && a4 == 0x40) || (a0 == 7 && a4 == 0x40) ||
+            (a0 == 8 && a4 == 0x50) || (a0 == 12 && a4 == 0x70) || (a0 == 13 && a4 == 0x70) || (a0 == 14 && a4 == 0x80) ||
+            (a0 == 15 && a4 == 0x80) || (a0 == 16 && a4 == 0x90)) t = 10;                 /* PAK */
+    }
+    fb_tipo[n] = t;
+}
+
+static void fb_virt_abrir(void)
+{
+    if (!mh_cnt) mods_cargar();
+    if (!mh_cnt) { fb_msg = "SIN INDICE"; fb_msg_t = 90; return; }
+    fb_vfd = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", PSP_O_RDONLY, 0777);
+    if (fb_vfd < 0) { fb_msg = "NO SE PUEDE LEER"; fb_msg_t = 90; return; }
+    fb_virt = 1; fb_pop = 0;
+}
+
+static void fb_virt_cerrar(void)
+{
+    if (fb_vfd >= 0) sceIoClose(fb_vfd);
+    fb_vfd = -1; fb_virt = 0; fb_pop = 0;
+}
+
+static void fb_virt_entrada(unsigned int nuevo)
+{
+    if (fb_pop) {                                            /* menu de opciones del archivo */
+        if (nuevo & PSP_CTRL_UP) { if (fb_popsel > 0) fb_popsel--; }
+        if (nuevo & PSP_CTRL_DOWN) { if (fb_popsel < 2) fb_popsel++; }
+        if (nuevo & PSP_CTRL_CROSS) fb_pop = 0;
+        if (nuevo & PSP_CTRL_CIRCLE) {
+            if (fb_popsel == 0) fb_extraer(fb_vcur, 0);
+            else if (fb_popsel == 1) fb_extraer(fb_vcur, 1);
+            fb_pop = 0;
+        }
+        return;
+    }
+    if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
+    if (nuevo & PSP_CTRL_UP) { if (fb_vcur > 0) fb_vcur--; }
+    if (nuevo & PSP_CTRL_DOWN) { if (fb_vcur + 1 < mh_cnt) fb_vcur++; }
+    if (nuevo & PSP_CTRL_LEFT) { fb_vcur -= 10; if (fb_vcur < 0) fb_vcur = 0; }
+    if (nuevo & PSP_CTRL_RIGHT) { fb_vcur += 10; if (fb_vcur >= mh_cnt) fb_vcur = mh_cnt - 1; }
+    if (nuevo & PSP_CTRL_LTRIGGER) { fb_vcur -= 100; if (fb_vcur < 0) fb_vcur = 0; }
+    if (nuevo & PSP_CTRL_RTRIGGER) { fb_vcur += 100; if (fb_vcur >= mh_cnt) fb_vcur = mh_cnt - 1; }
+    if (fb_vcur < fb_vtop) fb_vtop = fb_vcur;
+    if (fb_vcur >= fb_vtop + FB_VIS) fb_vtop = fb_vcur - FB_VIS + 1;
+    if (nuevo & PSP_CTRL_CIRCLE) { fb_pop = 1; fb_popsel = 0; }
+    if (nuevo & PSP_CTRL_CROSS) fb_virt_cerrar();
+}
+
 static void fb_entrada(unsigned int nuevo)
 {
+    if (fb_virt) { fb_virt_entrada(nuevo); return; }
     if (fb_num_on) {                                     /* elegir numero de archivo de DATA.BIN */
         if (!mh_cnt) mods_cargar();
         if (nuevo & PSP_CTRL_RIGHT) fb_num++;
@@ -197,14 +275,13 @@ static void fb_entrada(unsigned int nuevo)
         if (nuevo & PSP_CTRL_LTRIGGER) fb_num -= 100;
         if (fb_num < 0) fb_num = 0;
         if (mh_cnt && fb_num >= mh_cnt) fb_num = mh_cnt - 1;
-        if (nuevo & PSP_CTRL_CIRCLE) fb_extraer(fb_num);
+        if (nuevo & PSP_CTRL_CIRCLE) fb_extraer(fb_num, 0);
         if (nuevo & PSP_CTRL_CROSS) {
             if (fb_src >= 0) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; }
             else fb_num_on = 0;
         }
         return;
     }
-    if ((nuevo & PSP_CTRL_START) && fb_src < 0) fb_num_on = 1;
     if (nuevo & PSP_CTRL_UP) { if (fb_cur > 0) fb_cur--; }
     if (nuevo & PSP_CTRL_DOWN) { if (fb_cur + 1 < fb_n) fb_cur++; }
     if (nuevo & PSP_CTRL_LTRIGGER) { fb_cur -= FB_VIS; if (fb_cur < 0) fb_cur = 0; }
@@ -226,6 +303,9 @@ static void fb_entrada(unsigned int nuevo)
             fb_anade(fb_ruta, fb_nom[fb_cur], sizeof(fb_ruta));
             fb_anade(fb_ruta, "/", sizeof(fb_ruta));
             fb_listar();
+        } else if (fb_nom[fb_cur][0]=='D' && fb_nom[fb_cur][1]=='A' && fb_nom[fb_cur][2]=='T' && fb_nom[fb_cur][3]=='A' &&
+                   fb_nom[fb_cur][4]=='.' && fb_nom[fb_cur][5]=='B' && fb_nom[fb_cur][6]=='I' && fb_nom[fb_cur][7]=='N' && !fb_nom[fb_cur][8]) {
+            fb_virt_abrir();                       /* DATA.BIN se abre como carpeta de archivos numerados */
         } else fb_exportar(fb_cur, 0);
     }
     if ((nuevo & PSP_CTRL_SQUARE) && fb_n > 0 && fb_src < 0 && !fb_dir[fb_cur]) fb_exportar(fb_cur, 65536);   /* solo la cabecera */
@@ -256,6 +336,49 @@ static void archivos_ui(Lienzo *l)
     rect(l, 42, 20, 396, 232, RGB(18,14,18));
     rect(l, 40, 18, 400, 3, RGB(255,200,70));
     centrado(l, 26, "ARCHIVOS", 2, RGB(255,200,70));
+    if (fb_virt) {
+        int vi, nt = 0;
+        texto(l, 52, 50, "DATA.BIN  (ARCHIVOS NUMERADOS, DESCIFRADOS AL EXTRAER)", 1, RGB(255,170,100));
+        par(l, 52, 30, "MODS ", mod_n, "");
+        for (vi = 0; vi < FB_VIS && fb_vtop + vi < mh_cnt; vi++) {
+            int k = fb_vtop + vi, y = 66 + vi * 15, sel = k == fb_vcur;
+            char nm[8], tam[16];
+            if (!fb_tipo[k] && nt < 3) { fb_mirar_tipo(k); nt++; }
+            if (sel) {
+                rect(l, 50, y - 3, 380, 14, RGB(130,70,30));
+                rect(l, 51, y - 2, 378, 12, RGB(66,28,20));
+                rect(l, 50, y - 2, 4, 12, RGB(255,200,70));
+            }
+            nm[0] = '0' + k / 1000 % 10; nm[1] = '0' + k / 100 % 10; nm[2] = '0' + k / 10 % 10; nm[3] = '0' + k % 10; nm[4] = 0;
+            texto(l, 60, y, nm, 1, sel ? RGB(255,255,225) : RGB(190,180,165));
+            texto(l, 120, y, FB_TIPOS[fb_tipo[k]], 1, RGB(255,215,120));
+            fb_tam_txt(tam, (mh_idx[k] - (unsigned int)mh_inicio(k)) * 2048u);
+            texto(l, 420 - largo(tam) * 6, y, tam, 1, RGB(150,200,150));
+        }
+        if (fb_pop) {
+            static const char *OP[3] = { "EXTRAER A MODS (EDITABLE)", "EXTRAER A EXPORTADOS", "CANCELAR" };
+            int oi;
+            rect(l, 110, 96, 260, 70, RGB(255,200,70));
+            rect(l, 112, 98, 256, 66, RGB(24,16,18));
+            for (oi = 0; oi < 3; oi++) {
+                if (oi == fb_popsel) rect(l, 116, 102 + oi * 18, 248, 14, RGB(130,70,30));
+                texto(l, 124, 105 + oi * 18, OP[oi], 1, oi == fb_popsel ? RGB(255,255,225) : RGB(200,190,175));
+            }
+        }
+        if (fb_src >= 0) {
+            int w = (int)((fb_hecho >> 12) * 360 / ((fb_total >> 12) + 1));
+            if (w > 360) w = 360;
+            texto(l, 60, 206, fb_dnom, 1, RGB(255,255,255));
+            rect(l, 60, 220, 360, 8, RGB(50,42,46));
+            rect(l, 60, 220, w, 8, RGB(110,230,110));
+            centrado(l, 232, "CRUZ: CANCELAR", 1, RGB(200,190,175));
+        } else {
+            if (fb_msg_t > 0) { centrado(l, 210, fb_msg, 1, RGB(255,255,255)); fb_msg_t--; }
+            centrado(l, 228, "CIRCULO OPCIONES  CRUZ SALIR", 1, RGB(200,190,175));
+            centrado(l, 240, "ARR ABA 1  IZQ DER 10  L R 100", 1, RGB(200,190,175));
+        }
+        return;
+    }
     par(l, 52, 30, "MODS ", mod_n, "");
     {   /* ruta (cola si es larga, y sin guion bajo que la fuente no tiene) */
         const char *r = fb_ruta;
@@ -305,7 +428,7 @@ static void archivos_ui(Lienzo *l)
     } else {
         if (fb_msg_t > 0) { centrado(l, 210, fb_msg, 1, RGB(255,255,255)); fb_msg_t--; }
         centrado(l, 228, "CIRCULO ENTRAR O EXPORTAR  CRUZ SUBIR", 1, RGB(200,190,175));
-        centrado(l, 240, "START DATA.BIN NUMERO  CUADRADO CABECERA", 1, RGB(200,190,175));
+        centrado(l, 240, "ABRE DATA.BIN PARA VER SUS ARCHIVOS  CUADRADO CABECERA", 1, RGB(200,190,175));
     }
 }
 
