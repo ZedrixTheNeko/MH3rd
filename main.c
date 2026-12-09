@@ -1083,10 +1083,10 @@ static int guardian_libera(unsigned int m, int max, int hp)
 }
 
 /* Bendicion Divina: dano extra constante mientras dura, igual que Furia pero sin gastar el estado */
-static int guardian_bendicion(unsigned int m, int max, int hp)
+static int guardian_bendicion(unsigned int m, int dmg, int hp)
 {
     const Prog *g = &est.prog[G_GUARDIAN];
-    int extra = max * (5 + g->p[P_DANO] * 2 / 10) / 100;
+    int extra = dmg * (15 + g->p[P_DANO]) / 100;       /* proporcional a tu golpe, no a la vida del monstruo */
     if (extra < 1) extra = 1;
     if (extra >= hp) extra = hp - 1;
     if (extra <= 0) return 0;
@@ -1883,7 +1883,7 @@ static void actualizar(void)
         }
     }
     if (dmg > 0 && hp > 0 && est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2 && golpe_propio(ahora)) {
-        int extra = guardian_bendicion(m, est.max, hp);
+        int extra = guardian_bendicion(m, dmg, hp);
         if (extra > 0) {
             hp -= extra;
             dmg += extra;
