@@ -26,6 +26,7 @@ static unsigned int t_golpe = 0;
 static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
+#include "mods.h"
 #include "archivos.h"
 #include "io.h"
 
@@ -2704,6 +2705,7 @@ static void carpetas(void)
     int i;
     sceIoMkdir(RUTA "datos", 0777);
     sceIoMkdir(RUTA "grabaciones", 0777);
+    sceIoMkdir(RUTA "mods", 0777);
     for (i = 0; i < 6; i++) mover("datos/", D[i]);
     for (i = 0; i < 4; i++) mover("grabaciones/", G[i]);
 }

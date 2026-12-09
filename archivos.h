@@ -71,6 +71,7 @@ static void fb_abrir(void)
 {
     io_volcar();
     imports_volcar();
+    mods_cargar();
     if (!fb_ruta[0]) fb_cadena(fb_ruta, "ms0:/PSP/", sizeof(fb_ruta));
     fb_listar();
 }
@@ -191,6 +192,7 @@ static void archivos_ui(Lienzo *l)
     rect(l, 42, 20, 396, 232, RGB(18,14,18));
     rect(l, 40, 18, 400, 3, RGB(255,200,70));
     centrado(l, 26, "ARCHIVOS", 2, RGB(255,200,70));
+    par(l, 52, 30, "MODS ", mod_n, "");
     {   /* ruta (cola si es larga, y sin guion bajo que la fuente no tiene) */
         const char *r = fb_ruta;
         int n = largo(r);

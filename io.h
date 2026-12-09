@@ -20,6 +20,7 @@ static int io_fd[IO_FD];
 static char io_nom[IO_FD][56];
 static unsigned int io_pos[IO_FD];
 static int io_sig = 0;
+static unsigned char io_dat[IO_FD];      /* 1 si es DATA.BIN */
 
 static int io_slot(int fd)
 {
@@ -45,6 +46,12 @@ static int hook_iopen(const char *p, int fl, int mode)
         for (i = 0; p[i] && i < 55; i++) io_nom[s][i] = p[i];
         io_nom[s][i] = 0;
         io_pos[s] = 0;
+        {   /* termina en DATA.BIN: carga el indice y los mods */
+            int n = i;
+            io_dat[s] = n >= 8 && p[n-8]=='D' && p[n-7]=='A' && p[n-6]=='T' && p[n-5]=='A' && p[n-4]=='.' &&
+                        p[n-3]=='B' && p[n-2]=='I' && p[n-1]=='N';
+            if (io_dat[s]) mods_cargar();
+        }
         io_log('O', s, fl, 0, fd);
     }
     return fd;
@@ -63,6 +70,7 @@ static int hook_iread(int fd, void *d, unsigned int sz)
 {
     int r = sceIoRead(fd, d, sz), s = io_slot(fd);
     io_log('R', s, io_pos[s], sz, r);
+    if (r > 0 && io_dat[s] && mod_n > 0) mods_aplicar(s, io_pos[s], (unsigned char *)d, r);
     if (r > 0) io_pos[s] += r;
     return r;
 }
