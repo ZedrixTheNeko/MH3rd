@@ -21,6 +21,7 @@ static unsigned int fb_total = 0, fb_hecho = 0, fb_limite = 0;
 static char fb_dnom[FB_NOM];
 static unsigned char fb_buf[32768] __attribute__((aligned(64)));
 static int fb_num_on = 0, fb_num = 0, fb_desc = 0;
+static int fb_lst = -1;                            /* listado completo de DATA.BIN en curso (indice) */
 static int fb_virt = 0, fb_vcur = 0, fb_vtop = 0, fb_pop = 0, fb_popsel = 0, fb_vfd = -1;
 static unsigned char fb_tipo[MH_IDX_MAX];          /* 0 = sin mirar, si no indice en FB_TIPOS */
 static const char *FB_TIPOS[11] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAK" };
@@ -112,8 +113,10 @@ static void fb_exportar(int i, unsigned int limite)
 }
 
 /* copia por trozos, unos cuantos por cuadro, para no congelar el juego */
+static void fb_listado_tick(void);
 static void fb_copiar_tick(void)
 {
+    fb_listado_tick();
     int k;
     if (fb_src < 0) return;
     for (k = 0; k < 8; k++) {
@@ -239,8 +242,40 @@ static void fb_virt_abrir(void)
     fb_virt = 1; fb_pop = 0;
 }
 
+/* listado de los 6044 archivos (numero, tipo, tamano) a exportados/lista.txt, por tandas */
+static void fb_listado_tick(void)
+{
+    int k;
+    if (fb_lst < 0 || fb_vfd < 0) return;
+    if (fb_lst == 0) {
+        sceIoMkdir(RUTA "exportados", 0777);
+        io_f = sceIoOpen(RUTA "exportados/" "lista.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+        if (io_f < 0) { fb_lst = -1; fb_msg = "NO SE PUEDE ESCRIBIR"; fb_msg_t = 90; return; }
+        io_tn = 0;
+        io_s("num tipo bytes sector\n");
+    }
+    for (k = 0; k < 80 && fb_lst < mh_cnt; k++, fb_lst++) {
+        unsigned int tam = (mh_idx[fb_lst] - (unsigned int)mh_inicio(fb_lst)) * 2048u, v;
+        int d;
+        if (!fb_tipo[fb_lst]) fb_mirar_tipo(fb_lst);
+        for (d = 1000; d > 0; d /= 10) io_c('0' + fb_lst / d % 10);
+        io_c(' '); io_s(FB_TIPOS[fb_tipo[fb_lst]]); io_c(' ');
+        v = tam;
+        { char t[12]; int n = 0; if (!v) t[n++] = '0'; while (v) { t[n++] = '0' + v % 10; v /= 10; } while (n) io_c(t[--n]); }
+        io_c(' '); io_h((unsigned int)mh_inicio(fb_lst)); io_c('\n');
+    }
+    if (fb_lst >= mh_cnt) {
+        if (io_tn) sceIoWrite(io_f, io_txt, io_tn);
+        io_tn = 0;
+        sceIoClose(io_f);
+        fb_lst = -1;
+        fb_msg = "LISTA EN EXPORTADOS"; fb_msg_t = 150;
+    }
+}
+
 static void fb_virt_cerrar(void)
 {
+    if (fb_lst >= 0) { sceIoClose(io_f); fb_lst = -1; }
     if (fb_vfd >= 0) sceIoClose(fb_vfd);
     fb_vfd = -1; fb_virt = 0; fb_pop = 0;
 }
@@ -258,6 +293,7 @@ static void fb_virt_entrada(unsigned int nuevo)
         }
         return;
     }
+    if (fb_lst >= 0) return;
     if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
     if (nuevo & PSP_CTRL_UP) { if (fb_vcur > 0) fb_vcur--; }
     if (nuevo & PSP_CTRL_DOWN) { if (fb_vcur + 1 < mh_cnt) fb_vcur++; }
@@ -268,6 +304,7 @@ static void fb_virt_entrada(unsigned int nuevo)
     if (fb_vcur < fb_vtop) fb_vtop = fb_vcur;
     if (fb_vcur >= fb_vtop + FB_VIS) fb_vtop = fb_vcur - FB_VIS + 1;
     if (nuevo & PSP_CTRL_CIRCLE) { fb_pop = 1; fb_popsel = 0; }
+    if ((nuevo & PSP_CTRL_START) && fb_lst < 0) fb_lst = 0;
     if (nuevo & PSP_CTRL_CROSS) fb_virt_cerrar();
 }
 
@@ -482,7 +519,11 @@ static void archivos_ui(Lienzo *l)
                 texto(l, 124, 105 + oi * 18, OP[oi], 1, oi == fb_popsel ? RGB(255,255,225) : RGB(200,190,175));
             }
         }
-        if (fb_src >= 0) {
+        if (fb_lst >= 0) {
+            texto(l, 60, 206, "CREANDO LISTA...", 1, RGB(255,255,255));
+            rect(l, 60, 220, 360, 8, RGB(50,42,46));
+            rect(l, 60, 220, fb_lst * 360 / (mh_cnt ? mh_cnt : 1), 8, RGB(110,230,110));
+        } else if (fb_src >= 0) {
             int w = (int)((fb_hecho >> 12) * 360 / ((fb_total >> 12) + 1));
             if (w > 360) w = 360;
             texto(l, 60, 206, fb_dnom, 1, RGB(255,255,255));
@@ -492,7 +533,7 @@ static void archivos_ui(Lienzo *l)
         } else {
             if (fb_msg_t > 0) { centrado(l, 210, fb_msg, 1, RGB(255,255,255)); fb_msg_t--; }
             centrado(l, 228, "CIRCULO OPCIONES  CRUZ SALIR", 1, RGB(200,190,175));
-            centrado(l, 240, "ARR ABA 1  IZQ DER 10  L R 100", 1, RGB(200,190,175));
+            centrado(l, 240, "START LISTA COMPLETA  ARR ABA 1  IZQ DER 10", 1, RGB(200,190,175));
         }
         return;
     }

@@ -27,8 +27,8 @@ static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
 #include "mods.h"
-#include "archivos.h"
 #include "io.h"
+#include "archivos.h"
 
 static void guardar_ajustes(void)
 {
