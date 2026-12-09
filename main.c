@@ -388,7 +388,7 @@ static void velocidad(void)
     else if (caz && est.aire) quiero = 1.35f;
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
-    else if (sam && s_dash_f > 0) quiero = 2.4f;            /* Dash */
+    else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
@@ -970,12 +970,12 @@ static void samurai_dash(void)
         if (m < 0.25f || m > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
         dx = mx; dz = mz; s_dash_ok = 0;
     }
-    k = (s_dash_ok ? 3.0f : 11.0f) + g->p[1] * 0.1f;    /* empuje por cuadro (corriendo ya ayuda la velocidad) */
+    k = (s_dash_ok ? 4.0f : 14.0f) + g->p[1] * 0.1f;    /* empuje por cuadro (corriendo ya ayuda la velocidad) */
     s_dash_dx = dx * k;
     s_dash_dz = dz * k;
-    s_dash_f = 12;
+    s_dash_f = 16;
     JUG_AGUANTE -= 90;                                   /* 15 puntos */
-    s_dash_cd = 75;
+    s_dash_cd = 90;
     est.temblor = 10;
     msg = "DASH!"; msg_t = 35;
 }
