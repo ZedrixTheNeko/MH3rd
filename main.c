@@ -366,6 +366,7 @@ static int recolectando = 0;        /* manteniendo circulo, quieto */
 #define JUG_MIRA_X      (*(volatile float *)0x096498E0)   /* vector de direccion a la que mira (sin trig) */
 #define JUG_MIRA_Z      (*(volatile float *)0x096498E8)
 #define VEL_RECOGER     2.0f
+static int s_dash_cd = 0, s_dash_f = 0;      /* dash del Samurai: recarga y cuadros restantes */
 
 static int en_caceria(void);
 
@@ -387,6 +388,7 @@ static void velocidad(void)
     else if (caz && est.aire) quiero = 1.35f;
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
+    else if (sam && s_dash_f > 0) quiero = 2.4f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
@@ -943,23 +945,36 @@ static void samurai_sangrado(void)
    motor no vea un salto brusco */
 #define JUG_PREVX (*(volatile float *)0x09649C40)
 #define JUG_PREVZ (*(volatile float *)0x09649C48)
-static int s_dash_cd = 0, s_dash_f = 0;
-static float s_dash_dx = 0, s_dash_dz = 0;
+static float s_dash_dx = 0, s_dash_dz = 0, s_ult_x = 0, s_ult_z = 0;
+static int s_dash_ok = 0;
+static float raiz(float n)                              /* sin libm: Newton */
+{
+    float x = n > 1.0f ? n : 1.0f;
+    int i;
+    for (i = 0; i < 8; i++) x = 0.5f * (x + n / x);
+    return x;
+}
+
 static void samurai_dash(void)
 {
     const Prog *g = &est.prog[G_SAMURAI];
-    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, n, k;
+    float dx = JUG_POSX - s_ult_x, dz = JUG_POSZ - s_ult_z, n = dx * dx + dz * dz, k;
     if (est.gremio != G_SAMURAI || !est.en_caza) return;
     if (nivel_samurai(&est) < 20) { msg = "DASH: NIVEL 20"; msg_t = 45; return; }
     if (s_dash_cd > 0) { msg = "DASH EN RECARGA"; msg_t = 30; return; }
-    if (JUG_AGUANTE < 15) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
-    n = mx * mx + mz * mz;
-    if (n < 0.25f || n > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
-    k = (4.0f + g->p[1] * 0.08f) * (n > 1.0f ? 0.7f : 1.0f);      /* unidades por cuadro durante 8 cuadros */
-    s_dash_dx = mx * k;
-    s_dash_dz = mz * k;
-    s_dash_f = 8;
-    JUG_AGUANTE -= 15;
+    if (JUG_AGUANTE < 90) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
+    if (n > 4.0f && n < 90000.0f) {                      /* hacia donde te estabas moviendo */
+        k = raiz(n); dx /= k; dz /= k; s_dash_ok = 1;
+    } else {                                             /* quieto: hacia donde miras */
+        float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, m = mx * mx + mz * mz;
+        if (m < 0.25f || m > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
+        dx = mx; dz = mz; s_dash_ok = 0;
+    }
+    k = (s_dash_ok ? 3.0f : 11.0f) + g->p[1] * 0.1f;    /* empuje por cuadro (corriendo ya ayuda la velocidad) */
+    s_dash_dx = dx * k;
+    s_dash_dz = dz * k;
+    s_dash_f = 12;
+    JUG_AGUANTE -= 90;                                   /* 15 puntos */
     s_dash_cd = 75;
     est.temblor = 10;
     msg = "DASH!"; msg_t = 35;
@@ -967,10 +982,12 @@ static void samurai_dash(void)
 
 static void samurai_dash_tick(void)
 {
-    if (s_dash_f <= 0) return;
-    JUG_POSX += s_dash_dx;  JUG_POSZ += s_dash_dz;
-    JUG_PREVX += s_dash_dx; JUG_PREVZ += s_dash_dz;
-    s_dash_f--;
+    if (s_dash_f > 0) {
+        JUG_POSX += s_dash_dx;  JUG_POSZ += s_dash_dz;
+        JUG_PREVX += s_dash_dx; JUG_PREVZ += s_dash_dz;
+        s_dash_f--;
+    }
+    s_ult_x = JUG_POSX; s_ult_z = JUG_POSZ;              /* para saber hacia donde te mueves */
 }
 
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
