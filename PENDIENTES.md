@@ -26,3 +26,10 @@
 - TRI: Flecha Perforante (dano x en linea, ignora parte de defensa). CIR: Lluvia de flechas (dano repartido en 3 s). CUAD: Marca de presa (+dano a ese monstruo por tiempo). X: Voltereta (reusa el Dash de Samurai hacia atras).
 - Recurso: barra de Enfoque, sube con flechas que impactan en puntos debiles, baja al recibir dano.
 - Pendiente: grabacion con arco (R, cargar, disparar) para detectar tipo de arma y flechas.
+
+## Menu ARCHIVOS / exportador / mod loader (aldea y caza)
+- Explorador en el juego: sceIoDopen/sceIoDread sobre ms0:/ y disc0:/ ; ver tamano; copiar a ms0:/PSP/PLUGINS/<plugin>/exportados/. Debe abrirse en aldea y en caza.
+- Volcado de memoria por rango (base del Cheat Engine propio).
+- Texturas: PPSSPP ya lo hace sin tocar el ISO. Ajustes > Herramientas > Desarrollador > "Guardar texturas" vuelca a PSP/TEXTURES/NPJB40001/new/ ; las editadas van en PSP/TEXTURES/NPJB40001/ con textures.ini (hash=xxh64, ignoreAddress=true) y "Reemplazar texturas" activado. El plugin no necesita hacer nada salvo, quiza, listar/abrir la carpeta.
+- Archivos del juego (modelos/armas): empaquetados en data.bin; herramientas existentes: mhtools/mhtrans (codestation), mhff (svanheulen), mod-builder/mhp patch tool. Sacar el data.bin crudo con el explorador y descomprimir en PC.
+- Cargador de mods sin tocar el ISO: hookear sceIoOpen/sceIoLseek/sceIoRead del plugin para redirigir lecturas de disc0:/ a ms0:/mods/. Ojo: MHP3rd lee data.bin por offsets, asi que hay que mapear (offset,tamano) de cada entrada a un archivo reemplazo. Por investigar (ver como lo hace mod loader existente).
