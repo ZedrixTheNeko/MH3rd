@@ -36,3 +36,4 @@
 
 ### Estado
 - v1 explorador: SELECT+ABAJO (aldea y caza). Hecho, sin probar en el juego. Falta: volcado de memoria por rango, cargador por redireccion.
+- v1.1: registro de IO del juego (io.h): al abrir el explorador vuelca grabaciones/io.txt con los ultimos 2048 eventos (O abrir, S lseek, R read, A readasync, T lseekasync, C close). Sirve para ver como lee data.bin y luego redirigir lecturas a un data.bin propio.

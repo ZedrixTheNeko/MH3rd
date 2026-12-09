@@ -65,8 +65,10 @@ static void fb_listar(void)
     }
 }
 
+static void io_volcar(void);
 static void fb_abrir(void)
 {
+    io_volcar();
     if (!fb_ruta[0]) fb_cadena(fb_ruta, "ms0:/PSP/", sizeof(fb_ruta));
     fb_listar();
 }

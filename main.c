@@ -27,6 +27,7 @@ static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
 #include "archivos.h"
+#include "io.h"
 
 static void guardar_ajustes(void)
 {
@@ -2623,12 +2624,13 @@ static void instalar(void)
 
     for (a = 0x08800000; a < 0x0A000000 - sizeof(Imports); a += 4) {
         Imports *im = (Imports *)a;
-        int ctrl, disp;
+        int ctrl, disp, io;
 
         if (!en_ram((unsigned int)im->nombre) || im->len < 5 || im->len > 7) continue;
         ctrl = igual(im->nombre, "sceCtrl");
         disp = igual(im->nombre, "sceDisplay");
-        if (!ctrl && !disp) continue;
+        io = igual(im->nombre, "IoFileMgrForUser");
+        if (!ctrl && !disp && !io) continue;
         if (!en_ram((unsigned int)im->nids) || !en_ram((unsigned int)im->stubs)) continue;
         if (im->funcs > 64) continue;
 
@@ -2640,6 +2642,18 @@ static void instalar(void)
             if (ctrl && im->nids[i] == NID_PEEK) redirigir(stub, hook_peek);
             if (ctrl && im->nids[i] == NID_READ) redirigir(stub, hook_read);
             if (disp && im->nids[i] == NID_FRAME) redirigir(stub, hook_frame);
+            if (io) {
+                unsigned int n = im->nids[i];
+                if (stub == (unsigned int *)sceIoOpen || stub == (unsigned int *)sceIoRead ||
+                    stub == (unsigned int *)sceIoLseek || stub == (unsigned int *)sceIoClose ||
+                    stub == (unsigned int *)sceIoReadAsync || stub == (unsigned int *)sceIoLseekAsync) continue;
+                if (n == NID_IOPEN) redirigir(stub, hook_iopen);
+                else if (n == NID_IOREAD) redirigir(stub, hook_iread);
+                else if (n == NID_ILSEEK) redirigir(stub, hook_ilseek);
+                else if (n == NID_ICLOSE) redirigir(stub, hook_iclose);
+                else if (n == NID_IREADA) redirigir(stub, hook_ireada);
+                else if (n == NID_ILSEEKA) redirigir(stub, hook_ilseeka);
+            }
         }
     }
 }
