@@ -33,3 +33,6 @@
 - Texturas: PPSSPP ya lo hace sin tocar el ISO. Ajustes > Herramientas > Desarrollador > "Guardar texturas" vuelca a PSP/TEXTURES/NPJB40001/new/ ; las editadas van en PSP/TEXTURES/NPJB40001/ con textures.ini (hash=xxh64, ignoreAddress=true) y "Reemplazar texturas" activado. El plugin no necesita hacer nada salvo, quiza, listar/abrir la carpeta.
 - Archivos del juego (modelos/armas): empaquetados en data.bin; herramientas existentes: mhtools/mhtrans (codestation), mhff (svanheulen), mod-builder/mhp patch tool. Sacar el data.bin crudo con el explorador y descomprimir en PC.
 - Cargador de mods sin tocar el ISO: hookear sceIoOpen/sceIoLseek/sceIoRead del plugin para redirigir lecturas de disc0:/ a ms0:/mods/. Ojo: MHP3rd lee data.bin por offsets, asi que hay que mapear (offset,tamano) de cada entrada a un archivo reemplazo. Por investigar (ver como lo hace mod loader existente).
+
+### Estado
+- v1 explorador: SELECT+ABAJO (aldea y caza). Hecho, sin probar en el juego. Falta: volcado de memoria por rango, cargador por redireccion.

@@ -1,0 +1,224 @@
+/* Explorador de archivos dentro del juego (SELECT + ABAJO, en aldea y en caza).
+   Navega ms0:/ y disc0:/ ; CIRCULO entra o exporta (copia a exportados/), CRUZ sube, TRIANGULO cambia de unidad. */
+#ifndef ARCHIVOS_H
+#define ARCHIVOS_H
+
+#define FB_MAX 160
+#define FB_NOM 48
+#define FB_VIS 9
+
+static int fb_on = 0, fb_n = 0, fb_cur = 0, fb_top = 0;
+static char fb_ruta[200];
+static char fb_nom[FB_MAX][FB_NOM];
+static unsigned char fb_dir[FB_MAX];
+static unsigned int fb_tam[FB_MAX];
+static const char *fb_msg = 0;
+static int fb_msg_t = 0;
+/* copia en curso */
+static int fb_src = -1, fb_dst = -1;
+static unsigned int fb_total = 0, fb_hecho = 0;
+static char fb_dnom[FB_NOM];
+static unsigned char fb_buf[32768] __attribute__((aligned(64)));
+
+static void fb_cadena(char *d, const char *s, int max)
+{
+    int i = 0;
+    while (s[i] && i < max - 1) { d[i] = s[i]; i++; }
+    d[i] = 0;
+}
+
+static void fb_anade(char *d, const char *s, int max)
+{
+    int i = 0;
+    while (d[i]) i++;
+    while (*s && i < max - 1) d[i++] = *s++;
+    d[i] = 0;
+}
+
+static void fb_listar(void)
+{
+    int pasada;
+    fb_n = fb_cur = fb_top = 0;
+    for (pasada = 0; pasada < 2; pasada++) {        /* primero carpetas, luego archivos */
+        int d = sceIoDopen(fb_ruta);
+        SceIoDirent e;
+        if (d < 0) { fb_msg = "NO SE PUEDE ABRIR"; fb_msg_t = 90; return; }
+        for (;;) {
+            int k = 0, esdir, r;
+            char *p;
+            { char *z = (char *)&e; int j; for (j = 0; j < (int)sizeof(e); j++) z[j] = 0; }
+            r = sceIoDread(d, &e);
+            if (r <= 0) break;
+            p = e.d_name;
+            if (p[0] == '.' && (p[1] == 0 || (p[1] == '.' && p[2] == 0))) continue;
+            while (p[k]) k++;
+            if (k >= FB_NOM) continue;
+            esdir = (e.d_stat.st_mode & 0x1000) != 0;
+            if (esdir != (pasada == 0)) continue;
+            if (fb_n >= FB_MAX) break;
+            fb_cadena(fb_nom[fb_n], p, FB_NOM);
+            fb_dir[fb_n] = esdir;
+            fb_tam[fb_n] = (unsigned int)e.d_stat.st_size;
+            fb_n++;
+        }
+        sceIoDclose(d);
+    }
+}
+
+static void fb_abrir(void)
+{
+    if (!fb_ruta[0]) fb_cadena(fb_ruta, "ms0:/PSP/", sizeof(fb_ruta));
+    fb_listar();
+}
+
+static void fb_cancelar(void)
+{
+    if (fb_src >= 0) sceIoClose(fb_src);
+    if (fb_dst >= 0) sceIoClose(fb_dst);
+    fb_src = fb_dst = -1;
+}
+
+static void fb_exportar(int i)
+{
+    char o[260], d[120];
+    unsigned int t;
+    if (fb_src >= 0) return;
+    o[0] = 0; fb_anade(o, fb_ruta, sizeof(o)); fb_anade(o, fb_nom[i], sizeof(o));
+    sceIoMkdir(RUTA "exportados", 0777);
+    d[0] = 0; fb_anade(d, RUTA "exportados/", sizeof(d)); fb_anade(d, fb_nom[i], sizeof(d));
+    fb_src = sceIoOpen(o, PSP_O_RDONLY, 0777);
+    if (fb_src < 0) { fb_msg = "NO SE PUEDE LEER"; fb_msg_t = 90; return; }
+    fb_dst = sceIoOpen(d, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (fb_dst < 0) { sceIoClose(fb_src); fb_src = -1; fb_msg = "NO SE PUEDE ESCRIBIR"; fb_msg_t = 90; return; }
+    t = fb_tam[i];
+    fb_total = t ? t : 1;
+    fb_hecho = 0;
+    fb_cadena(fb_dnom, fb_nom[i], FB_NOM);
+}
+
+/* copia por trozos, unos cuantos por cuadro, para no congelar el juego */
+static void fb_copiar_tick(void)
+{
+    int k;
+    if (fb_src < 0) return;
+    for (k = 0; k < 8; k++) {
+        int r = sceIoRead(fb_src, fb_buf, sizeof(fb_buf));
+        if (r <= 0) {
+            fb_cancelar();
+            fb_msg = "EXPORTADO EN EXPORTADOS"; fb_msg_t = 150;
+            return;
+        }
+        if (sceIoWrite(fb_dst, fb_buf, r) != r) { fb_cancelar(); fb_msg = "ERROR AL ESCRIBIR"; fb_msg_t = 150; return; }
+        fb_hecho += r;
+    }
+}
+
+static void fb_sube(void)
+{
+    int n = 0, i;
+    while (fb_ruta[n]) n++;
+    if (n <= 6) return;                                  /* ms0:/ o disc0:/ ya es la raiz */
+    i = n - 2;                                           /* salta la barra final */
+    while (i > 0 && fb_ruta[i] != '/') i--;
+    if (i < 5) return;
+    fb_ruta[i + 1] = 0;
+    fb_listar();
+}
+
+static void fb_entrada(unsigned int nuevo)
+{
+    if (nuevo & PSP_CTRL_UP) { if (fb_cur > 0) fb_cur--; }
+    if (nuevo & PSP_CTRL_DOWN) { if (fb_cur + 1 < fb_n) fb_cur++; }
+    if (nuevo & PSP_CTRL_LTRIGGER) { fb_cur -= FB_VIS; if (fb_cur < 0) fb_cur = 0; }
+    if (nuevo & PSP_CTRL_RTRIGGER) { fb_cur += FB_VIS; if (fb_cur >= fb_n) fb_cur = fb_n ? fb_n - 1 : 0; }
+    if (fb_cur < fb_top) fb_top = fb_cur;
+    if (fb_cur >= fb_top + FB_VIS) fb_top = fb_cur - FB_VIS + 1;
+    if (nuevo & PSP_CTRL_CROSS) {
+        if (fb_src >= 0) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; }
+        else fb_sube();
+    }
+    if (nuevo & PSP_CTRL_TRIANGLE) {
+        int ms = fb_ruta[0] == 'm';
+        fb_cancelar();
+        fb_cadena(fb_ruta, ms ? "disc0:/PSP_GAME/" : "ms0:/PSP/", sizeof(fb_ruta));
+        fb_listar();
+    }
+    if ((nuevo & PSP_CTRL_CIRCLE) && fb_n > 0 && fb_src < 0) {
+        if (fb_dir[fb_cur]) {
+            fb_anade(fb_ruta, fb_nom[fb_cur], sizeof(fb_ruta));
+            fb_anade(fb_ruta, "/", sizeof(fb_ruta));
+            fb_listar();
+        } else fb_exportar(fb_cur);
+    }
+}
+
+static void fb_tam_txt(char *t, unsigned int b)
+{
+    int n = 0, i;
+    char tmp[12];
+    unsigned int v = b;
+    const char *u = "B";
+    if (b >= 1048576) { v = b >> 20; u = "MB"; }
+    else if (b >= 1024) { v = b >> 10; u = "KB"; }
+    i = 0;
+    if (!v) tmp[i++] = '0';
+    while (v) { tmp[i++] = '0' + v % 10; v /= 10; }
+    while (i) t[n++] = tmp[--i];
+    while (*u) t[n++] = *u++;
+    t[n] = 0;
+}
+
+static void archivos_ui(Lienzo *l)
+{
+    int i;
+    char vis[FB_NOM + 2], tam[16];
+    rect(l, 0, 0, 480, 272, RGB(10,8,14));
+    rect(l, 40, 18, 400, 236, RGB(30,20,22));
+    rect(l, 42, 20, 396, 232, RGB(18,14,18));
+    rect(l, 40, 18, 400, 3, RGB(255,200,70));
+    centrado(l, 26, "ARCHIVOS", 2, RGB(255,200,70));
+    {   /* ruta (cola si es larga, y sin guion bajo que la fuente no tiene) */
+        const char *r = fb_ruta;
+        int n = largo(r);
+        if (n > 60) r += n - 60;
+        texto(l, 52, 50, r, 1, RGB(255,170,100));
+    }
+    for (i = 0; i < FB_VIS && fb_top + i < fb_n; i++) {
+        int k = fb_top + i, y = 66 + i * 15, j = 0;
+        int sel = k == fb_cur;
+        if (sel) {
+            rect(l, 50, y - 3, 380, 14, RGB(130,70,30));
+            rect(l, 51, y - 2, 378, 12, RGB(66,28,20));
+            rect(l, 50, y - 2, 4, 12, RGB(255,200,70));
+        }
+        if (fb_dir[k]) vis[j++] = '>';
+        {
+            int q;
+            for (q = 0; fb_nom[k][q] && j < FB_NOM; q++) vis[j++] = fb_nom[k][q] == '_' ? '-' : fb_nom[k][q];
+        }
+        vis[j] = 0;
+        texto(l, 60, y, vis, 1, sel ? RGB(255,255,225) : fb_dir[k] ? RGB(255,215,120) : RGB(190,180,165));
+        if (!fb_dir[k]) { fb_tam_txt(tam, fb_tam[k]); texto(l, 420 - largo(tam) * 6, y, tam, 1, RGB(150,200,150)); }
+    }
+    if (fb_n == 0) centrado(l, 120, "VACIO", 1, RGB(150,140,130));
+    else if (fb_n > FB_VIS) {                                   /* barra de desplazamiento */
+        int h = 9 * 15, bh = h * FB_VIS / fb_n, by = 63 + (h - bh) * fb_top / (fb_n - FB_VIS);
+        if (bh < 6) bh = 6;
+        rect(l, 432, 63, 3, h, RGB(50,42,46));
+        rect(l, 432, by, 3, bh, RGB(255,200,70));
+    }
+    if (fb_src >= 0) {                                          /* progreso de la copia */
+        int w = (int)((fb_hecho >> 12) * 360 / ((fb_total >> 12) + 1));
+        if (w > 360) w = 360;
+        texto(l, 60, 206, fb_dnom, 1, RGB(255,255,255));
+        rect(l, 60, 220, 360, 8, RGB(50,42,46));
+        rect(l, 60, 220, w, 8, RGB(110,230,110));
+        centrado(l, 232, "CRUZ: CANCELAR", 1, RGB(200,190,175));
+    } else {
+        if (fb_msg_t > 0) { centrado(l, 210, fb_msg, 1, RGB(255,255,255)); fb_msg_t--; }
+        centrado(l, 228, "CIRCULO ENTRAR O EXPORTAR  CRUZ SUBIR", 1, RGB(200,190,175));
+        centrado(l, 240, "TRIANGULO MS O DISCO  SEL ABAJO SALIR", 1, RGB(200,190,175));
+    }
+}
+
+#endif

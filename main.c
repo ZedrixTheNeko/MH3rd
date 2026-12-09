@@ -26,6 +26,7 @@ static unsigned int t_golpe = 0;
 static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
+#include "archivos.h"
 
 static void guardar_ajustes(void)
 {
@@ -2137,6 +2138,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (est.grabar && (est.reloj & 16)) { texto(&l, 6, 6, "REC", 1, RGB(255,60,60)); par(&l, 30, 6, "", est.grab_kb, " KB"); }
+        if (fb_on) { fb_copiar_tick(); archivos_ui(&l); }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -2411,6 +2413,13 @@ static void botones(SceCtrlData *pad, int num)
                 recolectando = pad[i].TimeStamp - desde > 400000;
             } else { desde = 0; recolectando = 0; }
         }
+        if (!est.menu && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_DOWN)) {     /* explorador de archivos */
+            fb_on = !fb_on;
+            if (fb_on) fb_abrir(); else fb_cancelar();
+            pad[i].Buttons = 0; pulsado = 0;
+            continue;
+        }
+        if (fb_on) { fb_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
         if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
             est.menu = !est.menu;
             if (est.menu) {                     /* en caceria: menu reducido */
