@@ -20,3 +20,9 @@
 - Barra de jefe con marco, capturable al 20%, solo en mi zona (A)
 - Dano, combo, DPS, resumen con rango, auto-recoger
 - Funciona en multijugador (cuenta el dano de todos)
+
+## Clase Arco (plan, a distancia)
+- Nombre provisional: Cazador de Sombras / Arquero. Habilidades SELECT+TRI/CIR/CUAD/X.
+- TRI: Flecha Perforante (dano x en linea, ignora parte de defensa). CIR: Lluvia de flechas (dano repartido en 3 s). CUAD: Marca de presa (+dano a ese monstruo por tiempo). X: Voltereta (reusa el Dash de Samurai hacia atras).
+- Recurso: barra de Enfoque, sube con flechas que impactan en puntos debiles, baja al recibir dano.
+- Pendiente: grabacion con arco (R, cargar, disparar) para detectar tipo de arma y flechas.

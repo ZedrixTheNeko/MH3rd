@@ -197,7 +197,7 @@ static const char *const HAB_SAM[4] = { "TAJO SAKURA NV5", "TAJO CONCENTRADO NV1
     "MURAMASA NV20" };
 
 static const char *const HAB_GUA[4] = { "FURIA ACUMULADA NV5", "BENDICION DIVINA NV10", "CORAZON DE ROCA NV15",
-    "BALUARTE NV20" };
+    "GRITO GUARDIA NV20" };
 
 static const char *const HAB_CAZ[4] = { "SEGUNDO AIRE NV5", "REMATADOR NV10", "RESERVA X2 NV15",
     "ULTIMA RESERVA NV20" };
@@ -1219,7 +1219,7 @@ static void menu(Lienzo *l, Estado *e)
             if (nivel_samurai(e) >= 20) centrado(l, 230, "SEL CRUZ: DASH", 1, RGB(255,200,90));
         }
         if (e->gremio == G_GUARDIAN) {
-            centrado(l, 146, "SEL TRI FURIA   SEL CIR BENDIC.", 1, RGB(255,200,90));
+            centrado(l, 146, "SEL TRI FURIA  CIR BENDIC  CUAD GRITO", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
                 centrado(l, 164 + i * 13, HAB_GUA[i], 1,
                          nivel_guardian(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));

@@ -855,6 +855,28 @@ static void escudo_celestial(void)
     msg = "BENDICION DIVINA!"; msg_t = 60;
 }
 
+/* Grito de Guardia (SELECT + cuadrado): gasta 30% del medidor y te cura 25% de la vida maxima */
+static void grito_guardia(void)
+{
+    int c;
+    if (est.gremio != G_GUARDIAN || !est.en_caza) return;
+    if (nivel_guardian(&est) < 20) { msg = "GRITO: NIVEL 20"; msg_t = 45; return; }
+    if (est.g_med < G_TOPE * 3 / 10) { msg = "MEDIDOR AL 30%"; msg_t = 45; return; }
+    est.g_med -= G_TOPE * 3 / 10;
+    c = JUG_VIDA_MAX / 4;
+    if (gc_on) {
+        gc_real += c; if (gc_real > JUG_VIDA_MAX) gc_real = JUG_VIDA_MAX;
+        gc_infv = gc_real + GC_B; JUG_VIDA = gc_infv;
+        if (JUG_ROJA < gc_real) JUG_ROJA = gc_real;
+    } else {
+        int v = JUG_VIDA + c; if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+        JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
+    }
+    est.g_cel = 45;
+    est.temblor = 14;
+    msg = "GRITO DE GUARDIA!"; msg_t = 50;
+}
+
 /* temporizadores del Guardian, una vez por cuadro */
 static void guardian(void)
 {
@@ -1016,6 +1038,7 @@ static int samurai_golpe(int dmg, int max, unsigned int m)
     const Prog *g = &est.prog[G_SAMURAI];
     int extra = 0;
     s_obj = m;
+    if (est.s_modo == 0 && max > 0) { est.s_ki += dmg * 400 / max; if (est.s_ki > 100) est.s_ki = 100; }   /* ki segun el dano */
     if (est.s_modo == 1) contar_corte(sceKernelGetSystemTimeLow());
     if (est.s_conc > 0) {                                /* tajo concentrado */
         extra += dmg * (300 + g->p[4] * 10) / 100 + max * 3 / 100;
@@ -2473,12 +2496,14 @@ static void botones(SceCtrlData *pad, int num)
             }
         }
         if (!est.menu && est.gremio == G_GUARDIAN && (b & PSP_CTRL_SELECT) &&
-            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE))) {     /* Furia acumulada / Escudo celestial */
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE))) {     /* Furia acumulada / Bendicion / Grito */
             if (b & PSP_CTRL_TRIANGLE) {
                 if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_SELECT)) furia_acumulada();
-            } else if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SELECT)) escudo_celestial();
+            } else if (b & PSP_CTRL_CIRCLE) {
+                if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SELECT)) escudo_celestial();
+            } else if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) grito_guardia();
             t_select = sceKernelGetSystemTimeLow();
-            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE);
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
             pulsado = 0;
             continue;
         }
