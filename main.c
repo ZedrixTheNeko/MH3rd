@@ -2339,6 +2339,22 @@ static void botones(SceCtrlData *pad, int num)
         antes = b;
         rec_pad = b;
         rec_ana = ((unsigned int)pad[i].Lx << 8) | pad[i].Ly;
+        {   /* SELECT retenido: el juego solo ve la patada al SOLTAR, y solo si no usaste una combinacion */
+            static int sel_ret = 0, sel_combo = 0;
+            static unsigned int sel_t0 = 0;
+            if (est.en_caza && !est.menu) {
+                if (b & PSP_CTRL_SELECT) {
+                    if (nuevo & PSP_CTRL_SELECT) { sel_ret = 1; sel_combo = 0; sel_t0 = pad[i].TimeStamp; }
+                    if (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS |
+                             PSP_CTRL_UP | PSP_CTRL_DOWN | PSP_CTRL_LEFT | PSP_CTRL_RIGHT |
+                             PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) sel_combo = 1;
+                    pad[i].Buttons &= ~PSP_CTRL_SELECT;
+                } else if (sel_ret) {
+                    if (!sel_combo && pad[i].TimeStamp - sel_t0 < 400000) pad[i].Buttons |= PSP_CTRL_SELECT;
+                    sel_ret = 0;
+                }
+            } else sel_ret = 0;
+        }
         if ((b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT)) ==
             (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT) && (nuevo & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_SELECT))) {
             est.grabar = !est.grabar;                   /* L+R+SELECT: grabadora */
