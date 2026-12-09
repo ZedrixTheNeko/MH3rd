@@ -159,6 +159,7 @@ typedef struct {
     int prueba, luna, luna_usada, frenesi, pacto;
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
+    int s_dash;                                  /* recarga del dash (cuadros) */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
     int mis[5];                 /* estado de la mision, SIN CONFIRMAR */
@@ -567,6 +568,17 @@ static void habilidades(Lienzo *l, Estado *e)
             int g = 14 - flash[k];
             anillo(l, cx, cy, r + 2 + g, 2, 100, flash[k] > 6 ? RGB(255,255,255) : luz, luz);
             flash[k]--;
+        }
+    }
+    if (e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) {              /* 4a habilidad: Dash (SELECT + X) */
+        int cx = 352, cy = 62, rr = 10, lista = e->s_dash <= 0;
+        disco(l, cx, cy, rr + 1, RGB(6,4,8));
+        disco(l, cx, cy, rr - 1, RGB(16,12,22));
+        anillo(l, cx, cy, rr, 3, lista ? 100 : 100 - e->s_dash * 100 / 75, lista ? ((e->reloj & 8) ? luz : col) : col, RGB(52,48,58));
+        {   /* X */
+            int d;
+            unsigned int xc = lista ? luz : gris;
+            for (d = -3; d <= 3; d++) { rect(l, cx + d, cy + d, 2, 1, xc); rect(l, cx + d, cy - d, 2, 1, xc); }
         }
     }
 }

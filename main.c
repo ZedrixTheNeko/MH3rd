@@ -938,24 +938,39 @@ static void samurai_sangrado(void)
     s_sang_m = 300;
 }
 
-/* Dash: esquive largo que usa hacia donde mira el jugador para avanzar de golpe */
-static int s_dash_cd = 0;
+/* Dash: esquive largo. Avanza 8 cuadros seguidos hacia donde mira el jugador (sin trig: el juego
+   guarda la direccion como vector). Se mueve tambien la posicion anterior (C40/C48) para que el
+   motor no vea un salto brusco */
+#define JUG_PREVX (*(volatile float *)0x09649C40)
+#define JUG_PREVZ (*(volatile float *)0x09649C48)
+static int s_dash_cd = 0, s_dash_f = 0;
+static float s_dash_dx = 0, s_dash_dz = 0;
 static void samurai_dash(void)
 {
     const Prog *g = &est.prog[G_SAMURAI];
-    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, n;
+    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, n, k;
     if (est.gremio != G_SAMURAI || !est.en_caza) return;
     if (nivel_samurai(&est) < 20) { msg = "DASH: NIVEL 20"; msg_t = 45; return; }
     if (s_dash_cd > 0) { msg = "DASH EN RECARGA"; msg_t = 30; return; }
     if (JUG_AGUANTE < 15) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
     n = mx * mx + mz * mz;
-    if (n < 0.01f) return;                               /* sin direccion valida, no mover */
-    JUG_POSX += mx * (3.4f + g->p[1] * 0.06f);
-    JUG_POSZ += mz * (3.4f + g->p[1] * 0.06f);
+    if (n < 0.25f || n > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
+    k = (4.0f + g->p[1] * 0.08f) * (n > 1.0f ? 0.7f : 1.0f);      /* unidades por cuadro durante 8 cuadros */
+    s_dash_dx = mx * k;
+    s_dash_dz = mz * k;
+    s_dash_f = 8;
     JUG_AGUANTE -= 15;
     s_dash_cd = 75;
     est.temblor = 10;
     msg = "DASH!"; msg_t = 35;
+}
+
+static void samurai_dash_tick(void)
+{
+    if (s_dash_f <= 0) return;
+    JUG_POSX += s_dash_dx;  JUG_POSZ += s_dash_dz;
+    JUG_PREVX += s_dash_dx; JUG_PREVZ += s_dash_dz;
+    s_dash_f--;
 }
 
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
@@ -1169,6 +1184,8 @@ static void samurai(void)
     if (est.s_desenf > 0) est.s_desenf--;
     if (est.s_contra > 0) est.s_contra--;
     if (s_dash_cd > 0) s_dash_cd--;
+    est.s_dash = s_dash_cd;
+    samurai_dash_tick();
     if (est.gremio != G_SAMURAI || !est.en_caza) {
         est.s_ki = est.s_modo = est.s_t = est.s_cortes = est.s_ctr = est.s_ctr_cd = est.s_conc = 0;
         est.s_sang = 0;
