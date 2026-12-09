@@ -2658,6 +2658,31 @@ static void instalar(void)
     }
 }
 
+/* lista de funciones del sistema que importa el juego (modulo y NID): para localizar el descifrado de DATA.BIN */
+static void imports_volcar(void)
+{
+    unsigned int a;
+    int i, k;
+    io_f = sceIoOpen(RUTA "grabaciones/" "imports.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (io_f < 0) return;
+    io_tn = 0;
+    for (a = 0x08800000; a < 0x0A000000 - sizeof(Imports); a += 4) {
+        Imports *im = (Imports *)a;
+        const char *n;
+        int ok = 1;
+        if (!en_ram((unsigned int)im->nombre) || im->len < 5 || im->len > 7) continue;
+        if (!en_ram((unsigned int)im->nids) || !en_ram((unsigned int)im->stubs)) continue;
+        if (im->funcs == 0 || im->funcs > 300) continue;
+        n = im->nombre;
+        for (k = 0; k < 40 && n[k]; k++) if (n[k] < 33 || n[k] > 126) ok = 0;
+        if (!ok || k < 4 || k >= 40) continue;
+        io_s(n); io_c('\n');
+        for (i = 0; i < im->funcs; i++) { io_c(' '); io_h(im->nids[i]); io_c(' '); io_h((unsigned int)(im->stubs + i * 2)); io_c('\n'); }
+    }
+    if (io_tn) sceIoWrite(io_f, io_txt, io_tn);
+    sceIoClose(io_f);
+}
+
 /* crea datos/ y grabaciones/ y mueve ahi los archivos viejos de la carpeta principal */
 static void mover(const char *sub, const char *n)
 {
