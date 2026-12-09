@@ -16,7 +16,7 @@ static const char *fb_msg = 0;
 static int fb_msg_t = 0;
 /* copia en curso */
 static int fb_src = -1, fb_dst = -1;
-static unsigned int fb_total = 0, fb_hecho = 0;
+static unsigned int fb_total = 0, fb_hecho = 0, fb_limite = 0;
 static char fb_dnom[FB_NOM];
 static unsigned char fb_buf[32768] __attribute__((aligned(64)));
 
@@ -80,7 +80,7 @@ static void fb_cancelar(void)
     fb_src = fb_dst = -1;
 }
 
-static void fb_exportar(int i)
+static void fb_exportar(int i, unsigned int limite)
 {
     char o[260], d[120];
     unsigned int t;
@@ -88,11 +88,14 @@ static void fb_exportar(int i)
     o[0] = 0; fb_anade(o, fb_ruta, sizeof(o)); fb_anade(o, fb_nom[i], sizeof(o));
     sceIoMkdir(RUTA "exportados", 0777);
     d[0] = 0; fb_anade(d, RUTA "exportados/", sizeof(d)); fb_anade(d, fb_nom[i], sizeof(d));
+    if (limite) fb_anade(d, ".head", sizeof(d));
+    fb_limite = limite;
     fb_src = sceIoOpen(o, PSP_O_RDONLY, 0777);
     if (fb_src < 0) { fb_msg = "NO SE PUEDE LEER"; fb_msg_t = 90; return; }
     fb_dst = sceIoOpen(d, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (fb_dst < 0) { sceIoClose(fb_src); fb_src = -1; fb_msg = "NO SE PUEDE ESCRIBIR"; fb_msg_t = 90; return; }
     t = fb_tam[i];
+    if (limite && t > limite) t = limite;
     fb_total = t ? t : 1;
     fb_hecho = 0;
     fb_cadena(fb_dnom, fb_nom[i], FB_NOM);
@@ -104,7 +107,13 @@ static void fb_copiar_tick(void)
     int k;
     if (fb_src < 0) return;
     for (k = 0; k < 8; k++) {
-        int r = sceIoRead(fb_src, fb_buf, sizeof(fb_buf));
+        unsigned int pide = sizeof(fb_buf);
+        int r;
+        if (fb_limite && fb_hecho >= fb_limite) r = 0;
+        else {
+            if (fb_limite && fb_limite - fb_hecho < pide) pide = fb_limite - fb_hecho;
+            r = sceIoRead(fb_src, fb_buf, pide);
+        }
         if (r <= 0) {
             fb_cancelar();
             fb_msg = "EXPORTADO EN EXPORTADOS"; fb_msg_t = 150;
@@ -150,8 +159,9 @@ static void fb_entrada(unsigned int nuevo)
             fb_anade(fb_ruta, fb_nom[fb_cur], sizeof(fb_ruta));
             fb_anade(fb_ruta, "/", sizeof(fb_ruta));
             fb_listar();
-        } else fb_exportar(fb_cur);
+        } else fb_exportar(fb_cur, 0);
     }
+    if ((nuevo & PSP_CTRL_SQUARE) && fb_n > 0 && fb_src < 0 && !fb_dir[fb_cur]) fb_exportar(fb_cur, 65536);   /* solo la cabecera */
 }
 
 static void fb_tam_txt(char *t, unsigned int b)
@@ -219,7 +229,7 @@ static void archivos_ui(Lienzo *l)
     } else {
         if (fb_msg_t > 0) { centrado(l, 210, fb_msg, 1, RGB(255,255,255)); fb_msg_t--; }
         centrado(l, 228, "CIRCULO ENTRAR O EXPORTAR  CRUZ SUBIR", 1, RGB(200,190,175));
-        centrado(l, 240, "TRIANGULO MS O DISCO  SEL ABAJO SALIR", 1, RGB(200,190,175));
+        centrado(l, 240, "CUADRADO CABECERA 64KB  TRIANGULO MS O DISCO", 1, RGB(200,190,175));
     }
 }
 
