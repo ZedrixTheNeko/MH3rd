@@ -1001,6 +1001,16 @@ static void contar_corte(unsigned int ahora)
     samurai_sangrado();
 }
 
+/* aura (guia MHP3rd): blanca x1.05 5 min, amarilla x1.10 3 min, roja x1.30 1 min; baja un nivel al agotarse */
+static const int AURA_PCT[4] = { 0, 5, 10, 30 };
+static const int AURA_DUR[4] = { 0, 9000, 5400, 1800 };
+static void aura_sube(void)
+{
+    if (est.s_aura < 3) est.s_aura++;
+    est.s_aura_dur = est.s_aura_t = AURA_DUR[est.s_aura];
+    msg = est.s_aura == 1 ? "AURA BLANCA" : est.s_aura == 2 ? "AURA AMARILLA" : "AURA ROJA!"; msg_t = 60;
+}
+
 static int samurai_golpe(int dmg, int max, unsigned int m)
 {
     const Prog *g = &est.prog[G_SAMURAI];
@@ -1016,7 +1026,9 @@ static int samurai_golpe(int dmg, int max, unsigned int m)
         est.s_tx++;
         est.temblor = 24;
         msg = "TAJO CONCENTRADO!"; msg_t = 45;
+        aura_sube();
     }
+    if (est.s_aura > 0) extra += dmg * AURA_PCT[est.s_aura] / 100;
     if (s_armado > 0) {                                  /* desenfunde */
         extra += dmg * 120 / 100 + max / 100;
         s_armado = 0;
@@ -1203,9 +1215,15 @@ static void samurai(void)
     if (s_dash_cd > 0) s_dash_cd--;
     est.s_dash = s_dash_cd;
     samurai_dash_tick();
+    if (est.s_aura > 0 && est.en_caza && --est.s_aura_t <= 0) {      /* se agota: baja un nivel */
+        est.s_aura--;
+        est.s_aura_dur = est.s_aura_t = AURA_DUR[est.s_aura];
+        msg = est.s_aura ? "AURA BAJA" : "AURA PERDIDA"; msg_t = 40;
+    }
     if (est.gremio != G_SAMURAI || !est.en_caza) {
         est.s_ki = est.s_modo = est.s_t = est.s_cortes = est.s_ctr = est.s_ctr_cd = est.s_conc = 0;
         est.s_sang = 0;
+        est.s_aura = est.s_aura_t = est.s_aura_dur = 0;
         s_sang_m = s_armado = s_corte = cd_conc = 0;
         if (s_inf) { JUG_VIDA = s_real > JUG_VIDA_MAX ? JUG_VIDA_MAX : s_real; s_inf = 0; }
         s_enf = 1;                                       /* al empezar, el arma esta guardada */

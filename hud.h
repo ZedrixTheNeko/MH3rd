@@ -160,6 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
+    int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
     int mis[5];                 /* estado de la mision, SIN CONFIRMAR */
@@ -569,6 +570,14 @@ static void habilidades(Lienzo *l, Estado *e)
             anillo(l, cx, cy, r + 2 + g, 2, 100, flash[k] > 6 ? RGB(255,255,255) : luz, luz);
             flash[k]--;
         }
+    }
+    if (e->gremio == G_SAMURAI && nivel_samurai(e) >= 10) {              /* aura: blanca / amarilla / roja */
+        static const unsigned int AC[4] = { RGB(70,66,78), RGB(240,240,245), RGB(255,215,60), RGB(235,40,40) };
+        int cx = 376, cy = 62, rr = 10, a = e->s_aura;
+        disco(l, cx, cy, rr + 1, RGB(6,4,8));
+        disco(l, cx, cy, rr - 1, a ? AC[a] : RGB(16,12,22));
+        if (a) anillo(l, cx, cy, rr, 3, e->s_aura_dur > 0 ? e->s_aura_t * 100 / e->s_aura_dur : 0, AC[a], RGB(52,48,58));
+        else anillo(l, cx, cy, rr, 3, 100, RGB(52,48,58), RGB(52,48,58));
     }
     if (e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) {              /* 4a habilidad: Dash (SELECT + X) */
         int cx = 352, cy = 62, rr = 10, lista = e->s_dash <= 0;
@@ -1605,6 +1614,7 @@ static void menu_caza(Lienzo *l, Estado *e)
                 centrado(l, 136 + i * 14, HAB_SAM[i], 1,
                          nivel_samurai(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
             par(l, 150, 196, "KI ", e->s_ki, "%");
+            centrado(l, 210, "AURA: TAJO CONCENTRADO LA SUBE (BLANCA, AMARILLA, ROJA)", 1, RGB(215,208,195));
         }
         if (e->gremio == G_GUARDIAN) {
             centrado(l, 118, "SEL TRI FURIA   SEL CIR BENDIC.", 1, RGB(215,208,195));
