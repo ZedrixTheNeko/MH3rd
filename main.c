@@ -2417,7 +2417,7 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_DOWN)) {     /* explorador de archivos */
             fb_on = !fb_on;
-            if (fb_on) fb_abrir(); else { fb_cancelar(); fb_virt_cerrar(); }
+            if (fb_on) fb_abrir(); else { fb_cancelar(); fb_virt_cerrar(); fb_arm = 0; }
             pad[i].Buttons = 0; pulsado = 0;
             continue;
         }
