@@ -25,6 +25,7 @@ static int fb_lst = -1;                            /* listado completo de DATA.B
 static int fb_virt = 0, fb_vcur = 0, fb_vtop = 0, fb_pop = 0, fb_popsel = 0, fb_vfd = -1;
 static unsigned char fb_tipo[MH_IDX_MAX];          /* 0 = sin mirar, si no indice en FB_TIPOS */
 static const char *FB_TIPOS[11] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAK" };
+static const char *FB_EXT[11] = { ".bin", ".bin", ".png", ".gif", ".tmh", ".gim", ".mwo", ".head", ".dbst", ".wav", ".pac" };
 static unsigned int fb_lo = 0, fb_up = 0;
 
 static void fb_cadena(char *d, const char *s, int max)
@@ -177,6 +178,7 @@ static void fb_extraer_ruta(int n, const char *d)
 }
 
 /* extrae el archivo N de DATA.BIN, descifrado, a mods/NNNN.bin o exportados/NNNN.bin */
+static void fb_mirar_tipo(int n);
 static void fb_extraer(int n, int dest)
 {
     char d[100];
@@ -186,7 +188,9 @@ static void fb_extraer(int n, int dest)
     d[0] = 0; fb_anade(d, dest ? RUTA "exportados/" : RUTA "mods/", sizeof(d));
     k = 0; while (d[k]) k++;
     d[k++] = '0' + n / 1000 % 10; d[k++] = '0' + n / 100 % 10; d[k++] = '0' + n / 10 % 10; d[k++] = '0' + n % 10;
-    d[k] = 0; fb_anade(d, ".bin", sizeof(d));
+    d[k] = 0;
+    if (n >= 0 && n < mh_cnt) { if (!fb_tipo[n]) fb_mirar_tipo(n); fb_anade(d, FB_EXT[fb_tipo[n]], sizeof(d)); }
+    else fb_anade(d, ".bin", sizeof(d));
     fb_extraer_ruta(n, d);
 }
 
@@ -207,10 +211,13 @@ static void fb_mirar_tipo(int n)
 {
     unsigned char b[16];
     unsigned int sec = (unsigned int)mh_inicio(n), lo, up, w[4];
-    int i, t = 1;
-    if (fb_vfd < 0) return;
-    sceIoLseek(fb_vfd, (SceOff)sec * 2048, 0);
-    if (sceIoRead(fb_vfd, b, 16) != 16) { fb_tipo[n] = 1; return; }
+    int i, t = 1, fd = fb_vfd, loc = 0;
+    if (fd < 0) { fd = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", PSP_O_RDONLY, 0777); loc = 1; }
+    if (fd < 0) return;
+    sceIoLseek(fd, (SceOff)sec * 2048, 0);
+    i = sceIoRead(fd, b, 16);
+    if (loc) sceIoClose(fd);
+    if (i != 16) { fb_tipo[n] = 1; return; }
     lo = sec & 0xFFFF; if (!lo) lo = MH_SA;
     up = (sec >> 16) & 0xFFFF; if (!up) up = MH_SB;
     for (i = 0; i < 4; i++) {
@@ -226,10 +233,8 @@ static void fb_mirar_tipo(int n)
     else if (w[0] == 0x54736264u) t = 8;                  /* dbsT */
     else if (w[0] == 0x46464952u) t = 9;                  /* RIFF */
     else {
-        unsigned int a0 = w[0] & 255, a4 = w[1] & 255;
-        if ((a0 == 3 && (a4 == 0 || a4 == 0x20)) || (a0 == 4 && a4 == 0x30) || (a0 == 6 && a4 == 0x40) || (a0 == 7 && a4 == 0x40) ||
-            (a0 == 8 && a4 == 0x50) || (a0 == 12 && a4 == 0x70) || (a0 == 13 && a4 == 0x70) || (a0 == 14 && a4 == 0x80) ||
-            (a0 == 15 && a4 == 0x80) || (a0 == 16 && a4 == 0x90)) t = 10;                 /* PAK */
+        unsigned int cnt = w[0];
+        if (cnt >= 1 && cnt <= 255 && w[1] == ((4 + 8 * cnt + 15) & ~15u)) t = 10;      /* PAK/PAC: cuenta y primer offset alineado a 16 */
     }
     fb_tipo[n] = t;
 }
