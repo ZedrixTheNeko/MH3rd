@@ -117,7 +117,9 @@ def cmd_build(a):
     donor = pac_split(open(a.donor, 'rb').read())
     P, T, N, G = read_obj(a.obj, a.scale, a.swap)
     pmo, strips = build_pmo(donor[0], P, T, N, G)
-    open(a.out, 'wb').write(pac_build([pmo] + donor[1:]))
+    res = pac_build([pmo] + donor[1:]); open(a.out, 'wb').write(res)
+    cap = (len(open(a.donor, 'rb').read()) + 2047) // 2048 * 2048
+    print('Tamano %d bytes; hueco del donante %d bytes -> %s' % (len(res), cap, 'CABE' if len(res) <= cap else 'NO CABE (menos vertices)'))
     # comprobacion: releer
     H, back = pmo_to_mesh(pac_split(open(a.out, 'rb').read())[0])
     print('OK %s: %d strips, %d vertices, %d triangulos (releido)' % (a.out, len(back), sum(len(x['V']) for x in back), sum(len(x['tris']) for x in back)))

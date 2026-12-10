@@ -48,3 +48,9 @@
 - Pendiente: armaduras (HEAD/BODY/ARMS/WAIST/LEGS, ids por sexo), tablas de precios/objetos, visor hex/editor de bytes, copiar/pegar/borrar.
 - v3.2: en la carpeta DATA.BIN del gestor, START crea exportados/lista.txt con los 6044 archivos (num, tipo, bytes, sector) por tandas. Objetivo: mapear el contenido (modelos .pak, texturas .tmh, tablas .bin) para ingenieria inversa.
 - Ingenieria inversa de modelos .pak -> OBJ -> .pak: no hay herramienta publica conocida para MHP3rd (mhff/mhtools cubren textos, graficos TMH, savedata, misiones). Camino: analizar el formato de pak/modelo a partir de archivos exportados (katana 1736 + otras armas), escribir conversor en Python (pak->obj, obj->pak). Necesita muestras.
+
+## Cargador propio (sin ModLoader) - 2026-12-10
+- mods/NNNN.ext (archivo N) o mods/eXXXX.ext (ID de equipo hex, archivo = ID+1). Tamano util (sin ceros finales) debe caber en el hueco del original (sectores x 2048); si no, "NO CABEN n" y no se aplica.
+- ARMAS > REEMPLAZAR POR EL ORIGEN ahora escribe mods/NNNN.bin (ya no usa P3rdML).
+- herramientas/pmotool.py: pac<->obj (formato PMO: 16-bit pos, 8-bit normal/peso/indice, lista GE; pac alineado a 16).
+- Pendiente: mods mayores que el hueco (parchear indice en RAM / reubicar), menu activar-desactivar mods, borrar/copiar/renombrar, texturas TMH a PNG.

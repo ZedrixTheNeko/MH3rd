@@ -2,7 +2,8 @@
    El indice de DATA.BIN y cada archivo usan un cifrado de flujo (tabla de sustitucion + generador congruencial,
    claves publicas de mhtools). El plugin lee el indice, y cuando el juego lee la zona de un archivo para el que
    existe mods/NNNN.ext (NNNN = numero de archivo, contenido SIN cifrar), cifra nuestro contenido al vuelo y lo
-   pone en el buffer. El tamano del mod no debe pasar el del original. */
+   pone en el buffer. Nombres: NNNN.ext (numero de archivo, 4 cifras) o eXXXX.ext (ID de equipo en hex; archivo = ID+1).
+   El tamano util del mod (sin ceros finales) no debe pasar la capacidad del original (sectores x 2048): si pasa, no se aplica. */
 #ifndef MODS_H
 #define MODS_H
 
@@ -34,7 +35,8 @@ static const unsigned char MH_TAB[256] = {
 static unsigned char MH_INV[256];
 static unsigned int mh_idx[MH_IDX_MAX];
 static int mh_cnt = 0;
-typedef struct { int n; unsigned int size; char nom[72]; } Mod;
+typedef struct { int n; unsigned int size; char nom[72]; unsigned char mal; } Mod;
+static int mod_mal = 0;
 static Mod mods[MOD_MAX];
 static int mod_n = 0;
 static void io_log(int op, int slot, unsigned int a, unsigned int b, unsigned int c);
@@ -74,11 +76,34 @@ static void mh_init(void)
 
 static int mh_inicio(int n) { return n == 0 ? 0 : (int)mh_idx[n - 1]; }
 
+/* tamano util: sin los ceros de relleno del final; marca 'mal' si no cabe en el hueco del original */
+static void mod_util(Mod *m)
+{
+    static unsigned char t[512];
+    unsigned int cap = (mh_idx[m->n] - (unsigned int)mh_inicio(m->n)) * 2048u;
+    unsigned int pos = m->size;
+    int f = sceIoOpen(m->nom, PSP_O_RDONLY, 0777);
+    if (f >= 0) {
+        while (pos > 0) {
+            unsigned int ini = pos > 512 ? pos - 512 : 0, n = pos - ini;
+            int i;
+            sceIoLseek(f, (SceOff)ini, 0);
+            if (sceIoRead(f, t, n) != (int)n) break;
+            for (i = (int)n - 1; i >= 0; i--) if (t[i]) break;
+            if (i >= 0) { pos = ini + i + 1; break; }
+            pos = ini;
+        }
+        sceIoClose(f);
+        m->size = (pos + 15) & ~15u;
+    }
+    if (m->size > cap) m->mal = 1;
+}
+
 static void mods_scan(void)
 {
     int d, k;
     SceIoDirent e;
-    mod_n = 0;
+    mod_n = 0; mod_mal = 0;
     if (!mh_cnt) return;
     d = sceIoDopen(RUTA "mods/");
     if (d < 0) return;
@@ -89,12 +114,25 @@ static void mods_scan(void)
         if (sceIoDread(d, &e) <= 0) break;
         p = e.d_name;
         if (e.d_stat.st_mode & 0x1000) continue;
-        for (q = 0; q < 4; q++) { if (p[q] < '0' || p[q] > '9') break; n = n * 10 + p[q] - '0'; }
-        if (q < 4 || n >= mh_cnt || mod_n >= MOD_MAX) continue;
+        if ((p[0] == 'e' || p[0] == 'E') && p[5] == '.') {
+            for (q = 1; q < 5; q++) {
+                char c = p[q];
+                int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+                if (v < 0) break;
+                n = n * 16 + v;
+            }
+            n++;
+            if (q < 5) continue;
+        } else {
+            for (q = 0; q < 4; q++) { if (p[q] < '0' || p[q] > '9') break; n = n * 10 + p[q] - '0'; }
+            if (q < 4) continue;
+        }
+        if (n >= mh_cnt || mod_n >= MOD_MAX) continue;
         for (k = 0; p[k] && k < 40; k++) ;
         if (p[k]) continue;
         mods[mod_n].n = n;
         mods[mod_n].size = (unsigned int)e.d_stat.st_size;
+        mods[mod_n].mal = 0;
         {
             const char *r = RUTA "mods/";
             int j = 0;
@@ -102,6 +140,8 @@ static void mods_scan(void)
             for (k = 0; p[k]; k++) mods[mod_n].nom[j + k] = p[k];
             mods[mod_n].nom[j + k] = 0;
         }
+        mod_util(&mods[mod_n]);
+        if (mods[mod_n].mal) mod_mal++;
         mod_n++;
     }
     sceIoDclose(d);
@@ -126,6 +166,7 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
         unsigned char *p;
         cap = (mh_idx[mods[m].n] - sec) * 2048u;
         L = mods[m].size < cap ? mods[m].size : cap;
+        if (mods[m].mal) continue;
         if (pos + len <= ini || pos >= ini + L) continue;
         lo = pos > ini ? pos : ini;
         hi = pos + len < ini + L ? pos + len : ini + L;

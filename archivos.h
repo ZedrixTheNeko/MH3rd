@@ -129,7 +129,8 @@ static void fb_copiar_tick(void)
         }
         if (r <= 0) {
             fb_cancelar();
-            fb_msg = "EXPORTADO EN EXPORTADOS"; fb_msg_t = 150;
+            fb_msg = "ARCHIVO GUARDADO"; fb_msg_t = 150;
+            mods_scan();
             return;
         }
         if (fb_desc) {                                   /* descifra el trozo en su sitio (r multiplo de 4) */
@@ -308,7 +309,7 @@ static void fb_virt_entrada(unsigned int nuevo)
     if (nuevo & PSP_CTRL_CROSS) fb_virt_cerrar();
 }
 
-/* ---- ARMAS: modelos por nombre (ID + 1 = archivo de DATA.BIN); reemplazo para mhp3reload en ms0:/P3rdML/FILES/<ID> ---- */
+/* ---- ARMAS: modelos por nombre (ID + 1 = archivo de DATA.BIN); reemplazo propio: mods/NNNN.bin (sin ModLoader) ---- */
 static int fb_arm = 0, fb_acat = 0, fb_acur = 0, fb_atop = 0, fb_apop = 0, fb_apsel = 0;
 static int fb_orig = -1;                          /* ID del arma elegida como origen */
 static const char *fb_orig_nom = "";
@@ -345,10 +346,12 @@ static void fb_arm_entrada(unsigned int nuevo)
                 if (fb_orig < 0) { fb_msg = "ELIGE UN ORIGEN PRIMERO"; fb_msg_t = 90; }
                 else {
                     char d[64];
-                    d[0] = 0; fb_anade(d, "ms0:/P3rdML/", sizeof(d));
-                    sceIoMkdir("ms0:/P3rdML", 0777); sceIoMkdir("ms0:/P3rdML/FILES", 0777);
-                    d[0] = 0; fb_anade(d, "ms0:/P3rdML/FILES/", sizeof(d));
-                    { int k = 0; while (d[k]) k++; fb_hex4(d + k, it->id); }
+                    int k, n = it->id + 1;
+                    sceIoMkdir(RUTA "mods", 0777);
+                    d[0] = 0; fb_anade(d, RUTA "mods/", sizeof(d));
+                    k = 0; while (d[k]) k++;
+                    d[k++] = '0' + n / 1000 % 10; d[k++] = '0' + n / 100 % 10; d[k++] = '0' + n / 10 % 10; d[k++] = '0' + n % 10;
+                    d[k] = 0; fb_anade(d, ".bin", sizeof(d));
                     fb_extraer_ruta(fb_orig + 1, d);
                 }
             } else if (fb_apsel == 2) fb_extraer(it->id + 1, 0);
@@ -446,6 +449,7 @@ static void archivos_ui(Lienzo *l)
         int ai;
         const EqCat *c = &EQ_CATS[fb_acat];
         par(l, 52, 30, "MODS ", mod_n, "");
+        if (mod_mal) par(l, 150, 30, "NO CABEN ", mod_mal, "");
         if (fb_arm == 1) texto(l, 52, 50, "ARMAS: ELIGE EL TIPO", 1, RGB(255,170,100));
         else texto(l, 52, 50, c->nom, 1, RGB(255,170,100));
         if (fb_orig >= 0) texto(l, 230, 50, fb_orig_nom, 1, RGB(150,200,150));
@@ -494,6 +498,7 @@ static void archivos_ui(Lienzo *l)
         int vi, nt = 0;
         texto(l, 52, 50, "DATA.BIN  (ARCHIVOS NUMERADOS, DESCIFRADOS AL EXTRAER)", 1, RGB(255,170,100));
         par(l, 52, 30, "MODS ", mod_n, "");
+        if (mod_mal) par(l, 150, 30, "NO CABEN ", mod_mal, "");
         for (vi = 0; vi < FB_VIS && fb_vtop + vi < mh_cnt; vi++) {
             int k = fb_vtop + vi, y = 66 + vi * 15, sel = k == fb_vcur;
             char nm[8], tam[16];
@@ -538,6 +543,7 @@ static void archivos_ui(Lienzo *l)
         return;
     }
     par(l, 52, 30, "MODS ", mod_n, "");
+        if (mod_mal) par(l, 150, 30, "NO CABEN ", mod_mal, "");
     {   /* ruta (cola si es larga, y sin guion bajo que la fuente no tiene) */
         const char *r = fb_ruta;
         int n = largo(r);
