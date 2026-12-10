@@ -43,7 +43,16 @@ function readOBJ(text,scale,swap){const P=[],T=[],N=[],G={};let cur='mat0';
   else if(t[0]=='f'){const r=t.slice(1).map(tok=>{const s=tok.split('/');const f=(q,n)=>{const v=parseInt(q);return v>0?v-1:n+v;};return[f(s[0],P.length),s[1]?f(s[1],T.length):-1,s[2]?f(s[2],N.length):-1];});for(let i=1;i<r.length-1;i++)(G[cur]=G[cur]||[]).push([r[0],r[i],r[i+1]]);}}
  if(swap&&swap!='xyz'){const ix={x:0,y:1,z:2};const sg=[...swap].map(c=>c==c.toUpperCase()?-1:1),ax=[...swap].map(c=>ix[c.toLowerCase()]);const f=p=>[0,1,2].map(k=>p[ax[k]]*sg[k]);for(let i=0;i<P.length;i++)P[i]=f(P[i]);for(let i=0;i<N.length;i++)N[i]=f(N[i]);}
  return{P,T,N,G};}
-function buildPMO(donor,obj,maxv){maxv=maxv||255;const dv0=new DataView(donor.buffer,donor.byteOffset,donor.byteLength);const H=parsePMO(donor).H;
+function unir(obj,smooth){const P=[],T=[],Ns=[],map=new Map(),G={},acc=[];
+ for(const g of Object.keys(obj.G)){G[g]=[];for(const tri of obj.G[g]){const ids=tri.map(v=>{const p=obj.P[v[0]],uv=v[1]>=0?obj.T[v[1]]:[.5,.5],n=v[2]>=0?obj.N[v[2]]:null;
+   let key=p.map(x=>x.toFixed(3)).join(',')+'|'+uv.map(x=>x.toFixed(4)).join(',');if(!smooth)key+='|'+(n?n.map(x=>x.toFixed(2)).join(','):'-');
+   let k=map.get(key);if(k===undefined){k=P.length;map.set(key,k);P.push(p);T.push(uv);acc.push(smooth?[0,0,0]:(n?n.slice():[0,0,1]));}
+   return k;});
+  if(smooth){const a=P[ids[0]],b=P[ids[1]],c=P[ids[2]],u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+   const fn=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];for(const k of ids){acc[k][0]+=fn[0];acc[k][1]+=fn[1];acc[k][2]+=fn[2];}}
+  G[g].push(ids.map(k=>[k,k,k]));}}
+ return{P,T,N:acc,G};}
+function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smooth!==false);const dv0=new DataView(donor.buffer,donor.byteOffset,donor.byteLength);const H=parsePMO(donor).H;
  const mesh0=donor.slice(H.mo,H.mo+48),mats=donor.slice(H.mt,H.md),bone=donor.slice(H.bo,H.mt).slice(0,16);
  let mx=0;for(const p of obj.P)for(const c of p)mx=Math.max(mx,Math.abs(c));if(!mx)mx=1;const scale=mx*1.0001;
  const strips=[];
@@ -69,23 +78,33 @@ function buildPMO(donor,obj,maxv){maxv=maxv||255;const dv0=new DataView(donor.bu
   const h=hdr[i],b=to+i*16;dv.setUint8(b,0);dv.setInt8(b+1,1);dv.setInt16(b+2,h[0],true);dv.setUint32(b+4,h[1],true);dv.setUint32(b+8,h[2],true);dv.setUint32(b+12,h[3],true);}
  out.set(bone,bo);out.set(mats,mt);let o=md;for(const s of segs){out.set(s,o);o+=s.length;}
  return out;}
-/* ---- TMH: lista de bloques de textura (formato deducido; solo CLUT8 con paleta RGBA8888) ---- */
+/* ---- TMH: bloques de textura. Bloque: 0x20 cabecera, pixeles (swizzle 16x8 bytes, filas de al menos 16 bytes), cabecera de paleta 0x10 (tam,2,formato,ncolores) y paleta ---- */
 function tmhInfo(t){const dv=new DataView(t.buffer,t.byteOffset,t.byteLength);if(String.fromCharCode(...t.slice(0,4))!=='.TMH')throw new Error('No es TMH');
- const out=[];let b=0x10;
- for(;;){if(b+0x20>t.length)break;const size=dv.getUint32(b,true);if(!size||b+size>t.length+16)break;
-  const palOff=dv.getUint32(b+0x10,true),fmt=dv.getUint32(b+0x18,true),w=dv.getUint16(b+0x1c,true),h=dv.getUint16(b+0x1e,true);
-  out.push({base:b,size,palOff,fmt,w,h,pal:b+palOff});if(b+size>=t.length-16)break;b+=size;}
+ const n=dv.getUint32(8,true),out=[];let b=0x10;
+ for(let k=0;k<n;k++){if(b+0x20>t.length)break;const size=dv.getUint32(b,true);if(!size)break;
+  const po=dv.getUint32(b+0x10,true),fmt=dv.getUint32(b+0x18,true),w=dv.getUint16(b+0x1c,true),h=dv.getUint16(b+0x1e,true),hp=b+po+0x10;
+  if(hp+0x10>t.length)break;
+  out.push({base:b,size,fmt,w,h,px:b+0x20,hp,pfmt:dv.getUint32(hp+8,true),ncol:dv.getUint32(hp+12,true),pal:hp+0x10});b+=size;}
  return out;}
-function unswz(d,w,h,bpp){const rb=w*bpp/8,out=new Uint8Array(rb*h);let i=0;for(let by=0;by<h;by+=8)for(let bx=0;bx<rb;bx+=16)for(let y=0;y<8;y++)for(let x=0;x<16;x++){const o=(by+y)*rb+bx+x;if(o<out.length)out[o]=d[i];i++;}return out;}
-function swz(d,w,h,bpp){const rb=w*bpp/8,out=new Uint8Array(rb*h);let i=0;for(let by=0;by<h;by+=8)for(let bx=0;bx<rb;bx+=16)for(let y=0;y<8;y++)for(let x=0;x<16;x++){const o=(by+y)*rb+bx+x;if(o<d.length)out[i]=d[o];i++;}return out;}
-function tmhDecode(t,bl){const bpp=bl.fmt==5?8:bl.fmt==4?4:0;if(!bpp)return null;const ncol=bpp==8?256:16;const rgba=new Uint8Array(bl.w*bl.h*4);
- const pal=[];for(let i=0;i<ncol;i++){const o=bl.pal+i*4;if(o+4>t.length)pal.push([0,0,0,255]);else pal.push([t[o],t[o+1],t[o+2],t[o+3]]);}
- const n=bl.w*bl.h*bpp/8,raw=unswz(t.slice(bl.base+0x20,bl.base+0x20+n),bl.w,bl.h,bpp);
- for(let p=0;p<bl.w*bl.h;p++){const idx=bpp==8?raw[p]:((p&1)?raw[p>>1]>>4:raw[p>>1]&15);rgba.set(pal[idx],p*4);}
+function rowBytes(w,bpp){return Math.max(16,w*bpp/8);}
+function unswz(d,rb,h){const out=new Uint8Array(rb*h);let i=0;for(let by=0;by<h;by+=8)for(let bx=0;bx<rb;bx+=16)for(let y=0;y<8;y++)for(let x=0;x<16;x++){const o=(by+y)*rb+bx+x;if(o<out.length)out[o]=d[i]||0;i++;}return out;}
+function swz(d,rb,h){const hh=al(h,8),out=new Uint8Array(rb*hh);let i=0;for(let by=0;by<hh;by+=8)for(let bx=0;bx<rb;bx+=16)for(let y=0;y<8;y++)for(let x=0;x<16;x++){const o=(by+y)*rb+bx+x;if(o<d.length)out[i]=d[o];i++;}return out;}
+function tmhPal(t,bl){const dv=new DataView(t.buffer,t.byteOffset,t.byteLength),pal=[];
+ for(let i=0;i<bl.ncol;i++){let r,g,b,a;if(bl.pfmt==3){const o=bl.pal+i*4;if(o+4>t.length)break;r=t[o];g=t[o+1];b=t[o+2];a=t[o+3];}
+  else{const o=bl.pal+i*2;if(o+2>t.length)break;const v=dv.getUint16(o,true);
+   if(bl.pfmt==0){r=(v&31)*255/31;g=((v>>5)&63)*255/63;b=(v>>11)*255/31;a=255;}
+   else if(bl.pfmt==1){r=(v&31)*255/31;g=((v>>5)&31)*255/31;b=((v>>10)&31)*255/31;a=(v>>15)?255:0;}
+   else{r=(v&15)*17;g=((v>>4)&15)*17;b=((v>>8)&15)*17;a=(v>>12)*17;}}
+  pal.push([Math.round(r),Math.round(g),Math.round(b),Math.round(a)]);}
+ return pal;}
+function tmhDecode(t,bl){const bpp=bl.fmt==5?8:bl.fmt==4?4:0;if(!bpp)return null;const pal=tmhPal(t,bl);if(!pal.length)return null;
+ const rb=rowBytes(bl.w,bpp),raw=unswz(t.slice(bl.px,bl.hp),rb,al(bl.h,8)),rgba=new Uint8Array(bl.w*bl.h*4);
+ for(let y=0;y<bl.h;y++)for(let x=0;x<bl.w;x++){const idx=bpp==8?raw[y*rb+x]:((x&1)?raw[y*rb+(x>>1)]>>4:raw[y*rb+(x>>1)]&15);rgba.set(pal[idx]||[255,0,255,255],(y*bl.w+x)*4);}
  return rgba;}
-function tmhEncode(t,bl,rgba){const bpp=bl.fmt==5?8:4,ncol=bpp==8?256:16,pal=[];for(let i=0;i<ncol;i++){const o=bl.pal+i*4;pal.push([t[o],t[o+1],t[o+2],t[o+3]]);}
- const idx=new Uint8Array(bl.w*bl.h),cache=new Map();
- for(let p=0;p<bl.w*bl.h;p++){const r=rgba[p*4],g=rgba[p*4+1],b=rgba[p*4+2],key=(r<<16)|(g<<8)|b;let best=cache.get(key);if(best===undefined){let bd=1e9;best=0;for(let i=0;i<ncol;i++){const q=pal[i],d=(q[0]-r)**2+(q[1]-g)**2+(q[2]-b)**2;if(d<bd){bd=d;best=i;}}cache.set(key,best);}idx[p]=best;}
- let raw;if(bpp==8)raw=idx;else{raw=new Uint8Array(bl.w*bl.h/2);for(let p=0;p<idx.length;p+=2)raw[p>>1]=idx[p]|(idx[p+1]<<4);}
- let sw=swz(raw,bl.w,bl.h,bpp);const lim=(bl.pal-0x10)-(bl.base+0x20);if(sw.length>lim)sw=sw.slice(0,lim);const out=t.slice();out.set(sw,bl.base+0x20);return out;}
+function tmhEncode(t,bl,rgba){const bpp=bl.fmt==5?8:4,pal=tmhPal(t,bl),rb=rowBytes(bl.w,bpp),hh=al(bl.h,8),cache=new Map();
+ const raw=new Uint8Array(rb*hh);
+ for(let y=0;y<bl.h;y++)for(let x=0;x<bl.w;x++){const p=(y*bl.w+x)*4,r=rgba[p],g=rgba[p+1],b=rgba[p+2],a=rgba[p+3],key=(r<<24|g<<16|b<<8|a)>>>0;let best=cache.get(key);
+  if(best===undefined){let bd=1e18;best=0;for(let i=0;i<pal.length;i++){const q=pal[i],d=(q[0]-r)**2+(q[1]-g)**2+(q[2]-b)**2+((q[3]-a)**2)*.5;if(d<bd){bd=d;best=i;}}cache.set(key,best);}
+  if(bpp==8)raw[y*rb+x]=best;else{const o=y*rb+(x>>1);raw[o]=(x&1)?(raw[o]&15)|(best<<4):(raw[o]&0xf0)|best;}}
+ const sw=swz(raw,rb,hh),out=t.slice();out.set(sw.slice(0,bl.hp-bl.px),bl.px);return out;}
 if(typeof module!=='undefined')module.exports={pacSplit,pacBuild,parsePMO,toOBJ,readOBJ,buildPMO,tmhInfo,tmhDecode,tmhEncode};
