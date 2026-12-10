@@ -1,0 +1,11 @@
+HERRAMIENTA PMO/PAC (MHP3rd)  -  requiere Python 3 (sin librerias extra)
+
+1) pac -> obj (para editar en Blender, etc.):
+   python3 pmotool.py export 2b.pac 2b.obj
+2) obj -> pac (usa un .pac donante: huesos, materiales y textura):
+   python3 pmotool.py build donante.pac mi_arma.obj arma.pac [--scale 1.0] [--swap xzy]
+   - grupos/objetos llamados mat0, mat1... eligen el material del donante.
+   - --swap reordena ejes (ej. Blender Y-arriba: xzy; con - signo en mayuscula: xZy invierte).
+   - El eje largo del arma debe ser Z, la empunadura cerca de z=0 (como en 2b.pac).
+3) test de contenedor: python3 pmotool.py repack donante.pac copia.pac   (sale identico byte a byte)
+Despues: arma.pac + mod.ini (Type EquipLS...) en tu carpeta de mods.
