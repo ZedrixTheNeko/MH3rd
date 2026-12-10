@@ -87,5 +87,5 @@ function tmhEncode(t,bl,rgba){const bpp=bl.fmt==5?8:4,ncol=bpp==8?256:16,pal=[];
  const idx=new Uint8Array(bl.w*bl.h),cache=new Map();
  for(let p=0;p<bl.w*bl.h;p++){const r=rgba[p*4],g=rgba[p*4+1],b=rgba[p*4+2],key=(r<<16)|(g<<8)|b;let best=cache.get(key);if(best===undefined){let bd=1e9;best=0;for(let i=0;i<ncol;i++){const q=pal[i],d=(q[0]-r)**2+(q[1]-g)**2+(q[2]-b)**2;if(d<bd){bd=d;best=i;}}cache.set(key,best);}idx[p]=best;}
  let raw;if(bpp==8)raw=idx;else{raw=new Uint8Array(bl.w*bl.h/2);for(let p=0;p<idx.length;p+=2)raw[p>>1]=idx[p]|(idx[p+1]<<4);}
- const sw=swz(raw,bl.w,bl.h,bpp),out=t.slice();out.set(sw,bl.base+0x20);return out;}
+ let sw=swz(raw,bl.w,bl.h,bpp);const lim=(bl.pal-0x10)-(bl.base+0x20);if(sw.length>lim)sw=sw.slice(0,lim);const out=t.slice();out.set(sw,bl.base+0x20);return out;}
 if(typeof module!=='undefined')module.exports={pacSplit,pacBuild,parsePMO,toOBJ,readOBJ,buildPMO,tmhInfo,tmhDecode,tmhEncode};
