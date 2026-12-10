@@ -43,6 +43,12 @@ function readOBJ(text,scale,swap){const P=[],T=[],N=[],G={};let cur='mat0';
   else if(t[0]=='f'){const r=t.slice(1).map(tok=>{const s=tok.split('/');const f=(q,n)=>{const v=parseInt(q);return v>0?v-1:n+v;};return[f(s[0],P.length),s[1]?f(s[1],T.length):-1,s[2]?f(s[2],N.length):-1];});for(let i=1;i<r.length-1;i++)(G[cur]=G[cur]||[]).push([r[0],r[i],r[i+1]]);}}
  if(swap&&swap!='xyz'){const ix={x:0,y:1,z:2};const sg=[...swap].map(c=>c==c.toUpperCase()?-1:1),ax=[...swap].map(c=>ix[c.toLowerCase()]);const f=p=>[0,1,2].map(k=>p[ax[k]]*sg[k]);for(let i=0;i<P.length;i++)P[i]=f(P[i]);for(let i=0;i<N.length;i++)N[i]=f(N[i]);}
  return{P,T,N,G};}
+function bboxP(P){const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(const p of P)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],p[k]);mx[k]=Math.max(mx[k],p[k]);}return{mn,mx};}
+function bboxParts(parts){const P=[];for(const m of parts)for(const v of m.V)P.push(v);return bboxP(P);}
+/* modo: 0 = nada, 1 = centrar en la caja del donante, 2 = centrar y escalar (uniforme) al largo (eje mayor) del donante */
+function alinear(obj,donorParts,modo){if(!modo)return;const d=bboxParts(donorParts),n=bboxP(obj.P);const len=b=>Math.max(...[0,1,2].map(k=>b.mx[k]-b.mn[k]));
+ let s=1;if(modo==2)s=len(d)/(len(n)||1);const cn=[0,1,2].map(k=>(n.mn[k]+n.mx[k])/2),cd=[0,1,2].map(k=>(d.mn[k]+d.mx[k])/2);
+ for(const p of obj.P)for(let k=0;k<3;k++)p[k]=(p[k]-cn[k])*s+cd[k];return{s,shift:[0,1,2].map(k=>cd[k]-cn[k]*s)};}
 function unir(obj,smooth){const P=[],T=[],Ns=[],map=new Map(),G={},acc=[];
  for(const g of Object.keys(obj.G)){G[g]=[];for(const tri of obj.G[g]){const ids=tri.map(v=>{const p=obj.P[v[0]],uv=v[1]>=0?obj.T[v[1]]:[.5,.5],n=v[2]>=0?obj.N[v[2]]:null;
    let key=p.map(x=>x.toFixed(3)).join(',')+'|'+uv.map(x=>x.toFixed(4)).join(',');if(!smooth)key+='|'+(n?n.map(x=>x.toFixed(2)).join(','):'-');
@@ -107,4 +113,4 @@ function tmhEncode(t,bl,rgba){const bpp=bl.fmt==5?8:4,pal=tmhPal(t,bl),rb=rowByt
   if(best===undefined){let bd=1e18;best=0;for(let i=0;i<pal.length;i++){const q=pal[i],d=(q[0]-r)**2+(q[1]-g)**2+(q[2]-b)**2+((q[3]-a)**2)*.5;if(d<bd){bd=d;best=i;}}cache.set(key,best);}
   if(bpp==8)raw[y*rb+x]=best;else{const o=y*rb+(x>>1);raw[o]=(x&1)?(raw[o]&15)|(best<<4):(raw[o]&0xf0)|best;}}
  const sw=swz(raw,rb,hh),out=t.slice();out.set(sw.slice(0,bl.hp-bl.px),bl.px);return out;}
-if(typeof module!=='undefined')module.exports={pacSplit,pacBuild,parsePMO,toOBJ,readOBJ,buildPMO,tmhInfo,tmhDecode,tmhEncode};
+if(typeof module!=='undefined')module.exports={alinear,pacSplit,pacBuild,parsePMO,toOBJ,readOBJ,buildPMO,tmhInfo,tmhDecode,tmhEncode};
