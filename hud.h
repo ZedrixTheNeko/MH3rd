@@ -160,7 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
-    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
+    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
@@ -1753,6 +1753,20 @@ static void globales(Lienzo *l, Estado *e)
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
     if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
+    if (e->gremio == G_ASESINO && e->a_humo > 0) {         /* humo y tronco: el cuerpo se sustituye */
+        static const signed char G[8][2] = { {0,-1},{7,-7},{10,0},{7,7},{0,10},{-7,7},{-10,0},{-7,-7} };
+        int g = 24 - e->a_humo;
+        for (i = 0; i < 8; i++) {
+            int r = 2 + g / 3;
+            disco(l, 240 + G[i][0] * (2 + g / 2), 150 + G[i][1] * (2 + g / 2), r, e->a_humo > 10 ? RGB(205,205,215) : RGB(140,140,150));
+        }
+        if (e->a_humo > 8) {
+            rect(l, 230, 160, 20, 7, RGB(96,62,34));
+            rect(l, 230, 160, 20, 2, RGB(150,104,60));
+            rect(l, 232, 163, 4, 2, RGB(60,38,20));
+            rect(l, 243, 162, 4, 2, RGB(60,38,20));
+        }
+    }
     if (e->gremio == G_CAZADOR) {
         if (e->nv_racha == 3 || e->danza)                 /* estelas verdes */
             for (i = 0; i < 10; i++) {

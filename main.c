@@ -662,11 +662,11 @@ static void asesino_vida(void)
         vis = n;
         if (hp_last() >= 2) {
             if (est.a_fant > 0) asesino_kawarimi();
-            else if (s_dash_f > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
+            else if (s_dash_f > 0 || est.a_humo > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
             else { est.a_ritmo /= 2; est.a_sang = 0; }
         }
     }
-    hp_mult((est.a_fant > 0 || s_dash_f > 0) ? 0 : 333);
+    hp_mult((est.a_fant > 0 || s_dash_f > 0 || est.a_humo > 0) ? 0 : 333);
 }
 
 static void vigilar_vida(void)
@@ -1135,8 +1135,9 @@ static void dano_directo(int d)
 static void asesino_kawarimi(void)
 {
     float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
-    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 42.0f; dz = -mz * 42.0f; }
-    s_dash_dx = dx; s_dash_dz = dz; s_dash_f = 8;        /* el juego repone la posicion: se empuja varios cuadros */
+    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 85.0f; dz = -mz * 85.0f; }
+    s_dash_dx = dx; s_dash_dz = dz; s_dash_f = 3;        /* salto casi instantaneo: 3 cuadros de 85 unidades */
+    est.a_humo = 24;
     est.a_fant = 0;
     est.a_ritmo += 20; if (est.a_ritmo > 100) est.a_ritmo = 100;
     est.temblor = 14;
@@ -1207,11 +1208,12 @@ static void asesino_tick(void)
     unsigned int ahora = sceKernelGetSystemTimeLow();
     int i;
     if (est.gremio != G_ASESINO || !est.en_caza) {
-        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = 0;
+        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = est.a_humo = 0;
         return;
     }
     f++;
     if (est.a_fant > 0) est.a_fant--;
+    if (est.a_humo > 0) est.a_humo--;
     for (i = 0; i < 3; i++) if (est.a_cd[i] > 0) est.a_cd[i]--;
     if (est.a_danza > 0) {
         if (--est.a_danza == 0) { est.a_ritmo = 0; msg = "FIN DE LA DANZA"; msg_t = 40; }
