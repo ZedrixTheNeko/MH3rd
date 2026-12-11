@@ -2217,6 +2217,13 @@ static void grabadora(void)
         unsigned int w = *(volatile unsigned int *)(TABLA_MONSTRUOS + i * 4);
         if (w != rec_st[i]) { rec_st[i] = w; rec_poner(2, i * 4, w); }
     }
+    {   /* diagnostico del gancho (reg 3): 0=ok 1=mult 2=ultimo dano 3=golpes 4=postura samurai 5=gremio */
+        static unsigned int dg[6] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+        unsigned int nv[6];
+        nv[0] = (unsigned int)hp_ok; nv[1] = hp_dat[0]; nv[2] = hp_dat[1]; nv[3] = hp_dat[2];
+        nv[4] = (unsigned int)est.s_ctr; nv[5] = (unsigned int)est.gremio;
+        for (i = 0; i < 6; i++) if (nv[i] != dg[i]) { dg[i] = nv[i]; rec_poner(3, i * 4, nv[i]); }
+    }
     est.grab_kb = (rec_bytes + rec_n * 4) / 1024;
     if (rec_bytes + rec_n * 4 > REC_MAX) { rec_parar(); msg = "GRABACION LLENA"; msg_t = 120; }
 }
