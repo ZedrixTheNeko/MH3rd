@@ -388,7 +388,7 @@ static void emblema_gremio(Lienzo *l, int x, int y, int g, int pct, int reloj,
 static void habilidades(Lienzo *l, Estado *e);
 static void hud_jugador(Lienzo *l, Estado *e)
 {
-    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI;
+    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI, ase = e->gremio == G_ASESINO;
     int n = 0, i, listo, activo;
     unsigned int oro = RGB(198,166,88), sombra = RGB(24,18,10), c, luz;
     char t[24], *p;
@@ -416,6 +416,11 @@ static void hud_jugador(Lienzo *l, Estado *e)
             n = e->s_ki;
             txt = n >= 100 && nv >= 5 ? "SEL TRI" : e->s_conc ? "CONCENTRADO" : e->s_ctr ? "POSTURA" : "KI";
         }
+    } else if (ase) {
+        c = RGB(60,170,240); luz = RGB(210,240,255);
+        n = e->a_danza > 0 ? e->a_danza * 100 / 150 : e->a_ritmo;
+        if (e->a_danza > 0) { c = RGB(255,80,70); luz = RGB(255,220,200); }
+        txt = e->a_danza > 0 ? "DANZA!" : e->a_fant > 0 ? "KAWARIMI" : e->a_ritmo >= 100 && nivel_asesino(e) >= 20 ? "SEL CIR" : "RITMO";
     } else if (gua) {
         int nv = nivel_guardian(e);
         if (e->g_modo == 2 && e->g_bar_max > 0) {
@@ -435,7 +440,7 @@ static void hud_jugador(Lienzo *l, Estado *e)
     }
     if (n > 100) n = 100;
     if (n < 0) n = 0;
-    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr));
+    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr)) || (ase && (e->a_danza || e->a_fant));
     listo = !activo && n >= 100;
 
     /* marco: contorno oscuro, filete dorado y puntas como las barras del juego */
@@ -497,6 +502,7 @@ static void hud_jugador(Lienzo *l, Estado *e)
         texto(l, 224, 49, t, 1, e->g_def > 25 || e->g_modo == 1 ? RGB(255,120,90) : RGB(255,215,120));
     }
     if (gua && e->g_modo == 2 && e->g_barrera > 0) par(l, 330, 47, "", e->g_barrera, "");
+    if (ase && e->a_sang > 0) texto(l, 224, 49, "SANGRADO", 1, RGB(255,90,90));
     par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : sam ? nivel_samurai(e) : e->prog[e->gremio].nivel, "");
     habilidades(l, e);
 }
@@ -529,6 +535,7 @@ static void habilidades(Lienzo *l, Estado *e)
     case G_CAZADOR:  col = RGB(80,190,70);  luz = RGB(200,255,170); break;
     case G_GUARDIAN: col = RGB(210,45,35);  luz = RGB(255,205,90);  break;
     case G_SAMURAI:  col = RGB(255,110,160); luz = RGB(255,232,240); break;
+    case G_ASESINO:  col = RGB(60,170,240);  luz = RGB(210,240,255); break;
     default:         col = RGB(200,170,90); luz = RGB(255,235,170); break;
     }
     for (k = 0; k < 3; k++) {
@@ -582,11 +589,12 @@ static void habilidades(Lienzo *l, Estado *e)
         if (a) anillo(l, cx, cy, rr, 3, e->s_aura_dur > 0 ? e->s_aura_t * 100 / e->s_aura_dur : 0, AC[a], RGB(52,48,58));
         else anillo(l, cx, cy, rr, 3, 100, RGB(52,48,58), RGB(52,48,58));
     }
-    if (e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) {              /* 4a habilidad: Dash (SELECT + X) */
-        int cx = 352, cy = 62, rr = 10, lista = e->s_dash <= 0;
+    if ((e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) || (e->gremio == G_ASESINO && nivel_asesino(e) >= 15)) {   /* Dash (SELECT + X) */
+        int ase = e->gremio == G_ASESINO, cd = ase ? e->a_cd[2] : e->s_dash, tot = ase ? 60 : 90;
+        int cx = 352, cy = 62, rr = 10, lista = cd <= 0;
         disco(l, cx, cy, rr + 1, RGB(6,4,8));
         disco(l, cx, cy, rr - 1, RGB(16,12,22));
-        anillo(l, cx, cy, rr, 3, lista ? 100 : 100 - e->s_dash * 100 / 90, lista ? ((e->reloj & 8) ? luz : col) : col, RGB(52,48,58));
+        anillo(l, cx, cy, rr, 3, lista ? 100 : 100 - cd * 100 / tot, lista ? ((e->reloj & 8) ? luz : col) : col, RGB(52,48,58));
         {   /* X */
             int d;
             unsigned int xc = lista ? luz : gris;
@@ -1043,6 +1051,10 @@ static const char *const AY_SAM[3][2] = {
     { "EL SANGRADO QUITA MAS VIDA POR SEGUNDO", "" },
     { "LA POSTURA DURA +0.1 S POR PUNTO", "SIN PUNTOS DURA 3 SEGUNDOS" },
     { "CADA TAJO DEL SAKURA HACE MAS DANO", "" } };
+static const char *const AY_ASE[3][2] = {
+    { "MAS VELOCIDAD BASE Y POR RITMO", "" },
+    { "LOS KUNAIS HACEN MAS DANO Y VENENO", "" },
+    { "EL SANGRADO QUITA MAS VIDA", "" } };
 static const char *const AY_DEP[2][2] = {
     { "MUESTRA DATOS DE MEMORIA MIENTRAS JUEGAS", "" },
     { "PRUEBA HABILIDADES DE TU CLASE", "NO TOCA TU PROGRESO" } };
@@ -1250,7 +1262,7 @@ static void menu(Lienzo *l, Estado *e)
         int y = 81 + i * 17, sel = i == e->cursor, apagada = 0;
         unsigned int c;
 
-        if (p == 2 && i >= 3 && i <= 5 && !vam && e->gremio != G_CAZADOR && e->gremio != G_GUARDIAN && e->gremio != G_SAMURAI) apagada = 1;
+        if (p == 2 && i >= 3 && i <= 5 && !vam && e->gremio != G_CAZADOR && e->gremio != G_GUARDIAN && e->gremio != G_SAMURAI && e->gremio != G_ASESINO) apagada = 1;
         if (p == 2 && i >= 1 && !e->gremio) apagada = 1;
         if (p == 4 && i >= 2 && nivel_vampiro(e) < 5 * (i - 1)) apagada = 1;
         c = sel ? RGB(255,255,225) : apagada ? RGB(85,80,78) : RGB(180,170,155);
@@ -1275,7 +1287,9 @@ static void menu(Lienzo *l, Estado *e)
             static const char *const CAZ[3] = { "CURACION", "MENOS ESPERA", "RECUPERA AGUANTE" };
             static const char *const GUA3[3] = { "LLENADO", "BARRERA", "CONTRAGOLPE" };
             static const char *const SAM3[3] = { "SANGRADO", "CONTRAATAQUE", "TAJOS" };
-            const char *n = p == 2 && e->gremio == G_SAMURAI && i >= 3 && i <= 5 ? SAM3[i - 3] :
+            static const char *const ASE3[3] = { "VELOCIDAD", "KUNAIS", "SANGRADO" };
+            const char *n = p == 2 && e->gremio == G_ASESINO && i >= 3 && i <= 5 ? ASE3[i - 3] :
+                            p == 2 && e->gremio == G_SAMURAI && i >= 3 && i <= 5 ? SAM3[i - 3] :
                             p == 2 && e->gremio == G_CAZADOR && i >= 3 && i <= 5 ? CAZ[i - 3] :
                             p == 2 && e->gremio == G_GUARDIAN && i >= 3 && i <= 5 ? GUA3[i - 3] : OP[p][i];
             if (sel) trazo(l, 95, y + 1, n, 1, RGB(30,8,6));      /* sombra */
@@ -1365,7 +1379,7 @@ static void menu(Lienzo *l, Estado *e)
         else if (!e->gremio) d = NO;
         else if (c == 6) d = RE;
         else if (c <= 2) d = AY_GRE[c];
-        else d = vam ? AY_VAM[c - 3] : h ? AY_CAZ[c - 3] : e->gremio == G_GUARDIAN ? AY_GUA[c - 3] : e->gremio == G_SAMURAI ? AY_SAM[c - 3] : NO;
+        else d = vam ? AY_VAM[c - 3] : h ? AY_CAZ[c - 3] : e->gremio == G_GUARDIAN ? AY_GUA[c - 3] : e->gremio == G_SAMURAI ? AY_SAM[c - 3] : e->gremio == G_ASESINO ? AY_ASE[c - 3] : NO;
         cartel(l, ysel, quieto - 45, d);
     }
     dy_menu = 0;
@@ -1739,12 +1753,6 @@ static void globales(Lienzo *l, Estado *e)
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
     if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
-    if (e->gremio == G_ASESINO && e->en_caza) {            /* barra de ritmo */
-        int w = e->a_ritmo * 120 / 100;
-        rect(l, 178, 258, 124, 7, RGB(20,14,16));
-        rect(l, 180, 260, w, 3, e->a_danza > 0 ? RGB(255,70,70) : e->a_ritmo >= 100 ? RGB(255,210,70) : RGB(90,200,255));
-        texto(l, 178, 249, e->a_danza > 0 ? "DANZA!" : "RITMO", 1, RGB(210,230,255));
-    }
     if (e->gremio == G_CAZADOR) {
         if (e->nv_racha == 3 || e->danza)                 /* estelas verdes */
             for (i = 0; i < 10; i++) {

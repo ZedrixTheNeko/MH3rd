@@ -394,7 +394,7 @@ static void velocidad(void)
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
     else if (ase && s_dash_f > 0) quiero = 3.5f;             /* dash de sombra */
     else if (ase && est.a_danza > 0) quiero = 1.8f;
-    else if (ase) quiero = 1.10f + est.a_ritmo * 0.0035f;    /* hasta 1.45 con el ritmo lleno */
+    else if (ase) quiero = 1.10f + est.prog[G_ASESINO].p[2] * 0.004f + est.a_ritmo * (0.0035f + est.prog[G_ASESINO].p[2] * 0.0002f);    /* hasta 1.45 con el ritmo lleno */
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
@@ -1135,9 +1135,8 @@ static void dano_directo(int d)
 static void asesino_kawarimi(void)
 {
     float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
-    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 70.0f; dz = -mz * 70.0f; }
-    JUG_POSX += dx; JUG_POSZ += dz;
-    JUG_PREVX += dx; JUG_PREVZ += dz;
+    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 42.0f; dz = -mz * 42.0f; }
+    s_dash_dx = dx; s_dash_dz = dz; s_dash_f = 8;        /* el juego repone la posicion: se empuja varios cuadros */
     est.a_fant = 0;
     est.a_ritmo += 20; if (est.a_ritmo > 100) est.a_ritmo = 100;
     est.temblor = 14;
@@ -1191,7 +1190,7 @@ static void asesino_hab(int cual)
             if (mm < 0.25f || mm > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
             dx = mx; dz = mz; s_dash_ok = 0;
         }
-        k = s_dash_ok ? 6.0f : 20.0f;
+        k = s_dash_ok ? 10.0f : 28.0f;
         s_dash_dx = dx * k; s_dash_dz = dz * k; s_dash_f = 20;
         JUG_AGUANTE -= 60; est.a_cd[2] = 60; est.temblor = 8;
         msg = "DASH DE SOMBRA"; msg_t = 30;
@@ -1218,10 +1217,10 @@ static void asesino_tick(void)
         if (--est.a_danza == 0) { est.a_ritmo = 0; msg = "FIN DE LA DANZA"; msg_t = 40; }
     } else if (ahora - t_a_golpe > 3000000 && !(f % 30) && est.a_ritmo > 0) est.a_ritmo -= 3;
     if (est.a_ritmo < 0) est.a_ritmo = 0;
-    if (est.a_sang > 0) { est.a_sang--; if (!(f % 15)) dano_directo(est.max / 1500 + 1); }
+    if (est.a_sang > 0) { est.a_sang--; if (!(f % 15)) dano_directo(est.max / (1500 - est.prog[G_ASESINO].p[4] * 70) + 1); }
     if (est.a_kuni > 0) {
         est.a_kuni--;
-        if (!(f % 6)) { dano_directo(est.max * 5 / 1000 + 2); envenena(25); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
+        if (!(f % 6)) { dano_directo(est.max * (5 + est.prog[G_ASESINO].p[3] / 2) / 1000 + 2); envenena(25 + est.prog[G_ASESINO].p[3] * 4); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
     }
 }
 
@@ -1592,6 +1591,20 @@ static void habilidades_est(void)
         if (lv < 15) hab(2, 1, 0, 15);
         else if (est.s_ctr > 0) hab(2, 4, est.s_ctr * 100 / (90 + g->p[3] * 3), (est.s_ctr + 29) / 30);
         else if (est.s_ctr_cd > 0) hab(2, 2, 100 - est.s_ctr_cd * 100 / 750, est.s_ctr_cd / 30 + 1);
+        else hab(2, 3, 100, 0);
+    } else if (est.gremio == G_ASESINO) {
+        lv = nivel_asesino(&est);
+        if (lv < 5) hab(0, 1, 0, 5);
+        else if (est.a_kuni > 0) hab(0, 4, est.a_kuni * 100 / 36, est.a_kuni / 6 + 1);
+        else if (est.a_cd[0] > 0) hab(0, 2, 100 - est.a_cd[0] * 100 / 450, est.a_cd[0] / 30 + 1);
+        else hab(0, 3, 100, 0);
+        if (lv < 20) hab(1, 1, 0, 20);
+        else if (est.a_danza > 0) hab(1, 4, est.a_danza * 100 / 150, est.a_danza / 30 + 1);
+        else if (est.a_ritmo >= 100) hab(1, 3, 100, 0);
+        else hab(1, 2, est.a_ritmo, est.a_ritmo);
+        if (lv < 10) hab(2, 1, 0, 10);
+        else if (est.a_fant > 0) hab(2, 4, est.a_fant * 100 / 75, est.a_fant / 30 + 1);
+        else if (est.a_cd[1] > 0) hab(2, 2, 100 - est.a_cd[1] * 100 / 300, est.a_cd[1] / 30 + 1);
         else hab(2, 3, 100, 0);
     } else if (est.gremio == G_GUARDIAN) {
         lv = nivel_guardian(&est);
