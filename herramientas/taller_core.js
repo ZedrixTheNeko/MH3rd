@@ -38,7 +38,7 @@ function parsePMO(p){const dv=new DataView(p.buffer,p.byteOffset,p.byteLength);
   /* una parte por (strip, cara): vertices compactados */
   for(const fc of [0,1]){const tt=tris.filter(t=>t[3]==fc);if(!tt.length)continue;const map=new Map(),V2=[],U2=[],N2=[];
    const tr=tt.map(t=>t.slice(0,3).map(i=>{if(!map.has(i)){map.set(i,V2.length);V2.push(V[i]);if(U.length)U2.push(U[i]);if(N.length)N2.push(N[i]);}return map.get(i);}));
-   parts.push({V:V2,U:U2,N:N2,tris:tr,mat,wc:inf.wc,face:fc,strip:s});}}
+   parts.push({V:V2,U:U2,N:N2,tris:tr,mat,tex:(mat>=0&&mat<H.matc&&H.mt+mat*16+12<=p.length)?dv.getUint32(H.mt+mat*16+8,true):mat,wc:inf.wc,face:fc,strip:s});}}
  return{H,parts,meshes};}
 function toOBJ(parts){let o='# Taller PAC (objetos: s<strip>_f<cara>_mat<material>)\n',off=1;parts.forEach((m,i)=>{o+='o s'+(m.strip!==undefined?m.strip:i)+'_f'+(m.face||0)+'_mat'+m.mat+'\n';for(const v of m.V)o+='v '+v.map(x=>x.toFixed(4)).join(' ')+'\n';for(const u of m.U)o+='vt '+u[0].toFixed(5)+' '+(1-u[1]).toFixed(5)+'\n';for(const n of m.N)o+='vn '+n.map(x=>x.toFixed(4)).join(' ')+'\n';
  for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;o+=m.U.length?'f '+t.map(x=>(x+off)+'/'+(x+off)+'/'+(x+off)).join(' ')+'\n':'f '+t.map(x=>x+off).join(' ')+'\n';}off+=m.V.length;});return o;}

@@ -16,7 +16,7 @@ button.s,label.b.s{background:#3a3a46}input[type=text],input[type=number],select
 <label class="b" for="f1">Elegir archivo…</label><input id="f1" type="file" style="display:none">
 <div id="info" class="sub" style="margin:6px 0 0"></div></div>
 <div class="c"><h3>2. Modelo</h3>
-<button class="s" id="bObj">Exportar OBJ</button>
+<button class="s" id="bObj">Exportar OBJ</button><button class="s" id="bRep">Informe (inspector)</button>
 <label class="b s" for="f2">Importar OBJ…</label><input id="f2" type="file" accept=".obj" style="display:none">
 <div style="margin-top:6px">Alinear con el donante <select id="aln" style="width:auto"><option value="1">Centrar (recomendado)</option><option value="2">Centrar y ajustar tamaño</option><option value="0">No tocar</option></select></div><div style="margin-top:6px"><label><input type="checkbox" id="smo" checked> Suavizar normales (recomendado: ahorra tamaño)</label></div><div style="margin-top:6px">Escala <input id="esc" type="number" step="0.1" value="1"> Ejes <input id="swp" type="text" value="xyz" style="width:55px"></div>
 <div class="sub" style="margin:4px 0 0">Ejes: orden de x,y,z del OBJ hacia el juego (el largo del arma es Z). Blender Y-arriba: <b>xzY</b> o <b>xZy</b>. Los objetos llamados mat0, mat1… eligen el material.</div>
@@ -77,7 +77,7 @@ function parsePMO(p){const dv=new DataView(p.buffer,p.byteOffset,p.byteLength);
   /* una parte por (strip, cara): vertices compactados */
   for(const fc of [0,1]){const tt=tris.filter(t=>t[3]==fc);if(!tt.length)continue;const map=new Map(),V2=[],U2=[],N2=[];
    const tr=tt.map(t=>t.slice(0,3).map(i=>{if(!map.has(i)){map.set(i,V2.length);V2.push(V[i]);if(U.length)U2.push(U[i]);if(N.length)N2.push(N[i]);}return map.get(i);}));
-   parts.push({V:V2,U:U2,N:N2,tris:tr,mat,wc:inf.wc,face:fc,strip:s});}}
+   parts.push({V:V2,U:U2,N:N2,tris:tr,mat,tex:(mat>=0&&mat<H.matc&&H.mt+mat*16+12<=p.length)?dv.getUint32(H.mt+mat*16+8,true):mat,wc:inf.wc,face:fc,strip:s});}}
  return{H,parts,meshes};}
 function toOBJ(parts){let o='# Taller PAC (objetos: s<strip>_f<cara>_mat<material>)\n',off=1;parts.forEach((m,i)=>{o+='o s'+(m.strip!==undefined?m.strip:i)+'_f'+(m.face||0)+'_mat'+m.mat+'\n';for(const v of m.V)o+='v '+v.map(x=>x.toFixed(4)).join(' ')+'\n';for(const u of m.U)o+='vt '+u[0].toFixed(5)+' '+(1-u[1]).toFixed(5)+'\n';for(const n of m.N)o+='vn '+n.map(x=>x.toFixed(4)).join(' ')+'\n';
  for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;o+=m.U.length?'f '+t.map(x=>(x+off)+'/'+(x+off)+'/'+(x+off)).join(' ')+'\n':'f '+t.map(x=>x+off).join(' ')+'\n';}off+=m.V.length;});return o;}
@@ -184,9 +184,9 @@ cv.onpointermove=e=>{if(!dr)return;yaw+=(e.clientX-lx)*.01;pit=Math.max(-1.4,Mat
 cv.addEventListener('wheel',e=>{dist=Math.max(30,Math.min(3000,dist+e.deltaY*.5));e.preventDefault()},{passive:false});
 (function an(){requestAnimationFrame(an);cam.position.set(dist*Math.sin(yaw)*Math.cos(pit),cy+dist*Math.sin(pit),dist*Math.cos(yaw)*Math.cos(pit));cam.lookAt(0,cy,0);R.render(S,cam);})();
 function mostrar(ps){S.remove(grp);grp=new THREE.Group();let mn=1e9,mxz=-1e9;
- ps.forEach(m=>{const cp=document.getElementById('capa');if(cp&&cp.value!=='t'&&+cp.value!==(m.face|0))return;const pos=[],uv=[];for(const t of m.tris)for(const i of t){const v=m.V[i];pos.push(v[0],v[2],-v[1]);mn=Math.min(mn,v[2]);mxz=Math.max(mxz,v[2]);const u=m.U[i]||[0,0];uv.push(u[0],u[1]);}
+ ps.forEach(m=>{const cp=document.getElementById('capa');if(cp&&cp.value!=='t'&&+cp.value!==(m.face|0))return;const pos=[],uv=[];for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;for(const i of t){const v=m.V[i];pos.push(v[0],v[2],-v[1]);mn=Math.min(mn,v[2]);mxz=Math.max(mxz,v[2]);const u=m.U[i]||[0,0];uv.push(u[0],u[1]);}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
-  const tex=texCache[m.mat];const mt=new THREE.MeshStandardMaterial({color:tex?0xffffff:0xaaaaaa,map:tex||null,side:THREE.DoubleSide});grp.add(new THREE.Mesh(g,mt));});
+  const tex=texCache[m.tex!==undefined?m.tex:m.mat];const mt=new THREE.MeshStandardMaterial({color:tex?0xffffff:0xaaaaaa,map:tex||null,side:THREE.DoubleSide});grp.add(new THREE.Mesh(g,mt));});
  S.add(grp);if(mxz>mn){cy=(mn+mxz)/2;dist=(mxz-mn)*1.6;}}
 let texCache={};
 function texturas(){texCache={};$('texs').innerHTML='';$('tsel').innerHTML='';if(!tmh)return;let info;try{info=tmhInfo(tmh);}catch(e){$('texs').textContent='Sin textura legible';return;}
@@ -203,7 +203,18 @@ $('f1').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{orig=new U
  const r=parsePMO(ps[0]);parts=r.parts;pmoParts=null;tmhOut=null;tmh=ps.length>2?ps[2]:null;
  $('info').textContent=f.name+' · '+orig.length+' bytes · '+ps.length+' bloques · '+parts.length+' mallas, '+parts.reduce((a,m)=>a+m.V.length,0)+' vértices';
  texturas();mostrar(parts);$('partes').textContent='Mallas: '+parts.map((m,i)=>'#'+i+' tira'+m.strip+' capa'+(m.face|0)+' mat'+m.mat+' ('+m.V.length+'v)').join(' · ');tamano();st('✅ Abierto');}catch(x){st('❌ '+x.message);}};
-$('bObj').onclick=()=>{if(!parts)return st('Abre un .pac primero');dl(nombre.replace(/\.\w+$/,'')+'.obj',toOBJ(parts),'text/plain');};
+
+function informe(){const ps=pacSplit(orig);let o='Archivo '+nombre+' '+orig.length+' bytes\n';
+ ps.forEach((p,i)=>{o+='Bloque '+i+': '+p.length+' bytes '+(p[0]==0x70?'(PMO)':String.fromCharCode(...p.slice(0,4)).startsWith('.TMH')?'(TMH texturas)':'(otro/huesos)')+'\n';});
+ const r=parsePMO(ps[0]),H=r.H;o+='\nPMO: mallas '+H.mc+', materiales '+H.matc+', escala cab. '+H.hscale.map(x=>x.toFixed(2))+'\n';
+ const dv=new DataView(ps[0].buffer,ps[0].byteOffset);
+ for(let i=0;i<H.matc;i++)o+='  material '+i+' -> textura '+dv.getUint32(H.mt+i*16+8,true)+'\n';
+ r.parts.forEach((m,i)=>{let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(const v of m.V)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],v[k]);mx[k]=Math.max(mx[k],v[k]);}
+  o+='  parte '+i+': tira '+m.strip+' capa '+m.face+' mat '+m.mat+' tex '+m.tex+' pesos '+m.wc+' '+m.V.length+'v '+m.tris.length+'t caja '+mn.map(x=>x.toFixed(1))+' .. '+mx.map(x=>x.toFixed(1))+'\n';});
+ try{tmhInfo(ps[2]).forEach((b,i)=>o+='Textura '+i+': '+b.w+'x'+b.h+' fmt '+b.fmt+' paleta '+b.ncol+'\n');}catch(e){}
+ return o;}
+$('bRep').onclick=()=>{if(!orig)return st('Abre un .pac primero');dl(nombre.replace(/\.\w+$/,'')+'_informe.txt',informe(),'application/octet-stream');};
+$('bObj').onclick=()=>{if(!parts)return st('Abre un .pac primero');dl(nombre.replace(/\.\w+$/,'')+'.obj',toOBJ(parts),'application/octet-stream');};
 $('f2').onchange=async e=>{const f=e.target.files[0];if(!f||!orig)return st('Abre primero un .pac donante');try{const obj=readOBJ(await f.text(),+$('esc').value||1,$('swp').value||'xyz');
  const ps=pacSplit(orig);const dp=parsePMO(ps[0]).parts;const al2=alinear(obj,dp,+$('aln').value);pmoParts=buildPMO(ps[0],obj,255,$('smo').checked);parts=parsePMO(pmoParts).parts;mostrar(parts);$('partes').textContent='Nuevo modelo: '+parts.length+' mallas, '+parts.reduce((a,m)=>a+m.V.length,0)+' vértices';tamano();st('✅ OBJ convertido');}catch(x){st('❌ '+x.message);}};
 $('f3').onchange=async e=>{const f=e.target.files[0];if(!f||!tmh)return st('Abre primero un .pac con textura');try{const i=+$('tsel').value,bl=tmhInfo(tmhOut||tmh)[i];
