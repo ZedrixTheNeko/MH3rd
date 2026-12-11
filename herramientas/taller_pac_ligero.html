@@ -194,7 +194,7 @@ cv.addEventListener('wheel',e=>{dist=Math.max(30,Math.min(3000,dist+e.deltaY*.5)
 function mostrar(ps){S.remove(grp);grp=new THREE.Group();let mn=1e9,mxz=-1e9;
  ps.forEach(m=>{const cp=document.getElementById('capa');if(cp&&cp.value!=='t'&&+cp.value!==(m.face|0))return;const pos=[],uv=[];for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;for(const i of t){const v=m.V[i];pos.push(v[0],v[2],-v[1]);mn=Math.min(mn,v[2]);mxz=Math.max(mxz,v[2]);const u=m.U[i]||[0,0];uv.push(u[0],u[1]);}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
-  const tex=texCache[m.tex!==undefined?m.tex:m.mat];const mt=new THREE.MeshStandardMaterial({color:tex?0xffffff:0xaaaaaa,map:tex||null,side:THREE.DoubleSide});grp.add(new THREE.Mesh(g,mt));});
+  const tex=texCache[0];const mt=new THREE.MeshStandardMaterial({color:tex?0xffffff:0xaaaaaa,map:tex||null,side:THREE.DoubleSide});grp.add(new THREE.Mesh(g,mt));});
  S.add(grp);if(mxz>mn){cy=(mn+mxz)/2;dist=(mxz-mn)*1.6;}}
 let texCache={};
 function texturas(){texCache={};$('texs').innerHTML='';$('tsel').innerHTML='';if(!tmh)return;let info;try{info=tmhInfo(tmh);}catch(e){$('texs').textContent='Sin textura legible';return;}
@@ -216,7 +216,7 @@ function informe(){const ps=pacSplit(orig);let o='Archivo '+nombre+' '+orig.leng
  ps.forEach((p,i)=>{o+='Bloque '+i+': '+p.length+' bytes '+(p[0]==0x70?'(PMO)':String.fromCharCode(...p.slice(0,4)).startsWith('.TMH')?'(TMH texturas)':'(otro/huesos)')+'\n';});
  const r=parsePMO(ps[0]),H=r.H;o+='\nPMO: mallas '+H.mc+', materiales '+H.matc+', escala cab. '+H.hscale.map(x=>x.toFixed(2))+'\n';
  const dv=new DataView(ps[0].buffer,ps[0].byteOffset);
- for(let i=0;i<H.matc;i++)o+='  material '+i+' -> textura '+dv.getUint32(H.mt+i*16+8,true)+'\n';
+ for(let i=0;i<H.matc;i++)o+='  material '+i+' -> campo +8 (no es textura) '+dv.getUint32(H.mt+i*16+8,true)+'\n';
  r.parts.forEach((m,i)=>{let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(const v of m.V)for(let k=0;k<3;k++){mn[k]=Math.min(mn[k],v[k]);mx[k]=Math.max(mx[k],v[k]);}
   o+='  parte '+i+': tira '+m.strip+' capa '+m.face+' mat '+m.mat+' tex '+m.tex+' pesos '+m.wc+' '+m.V.length+'v '+m.tris.length+'t caja '+mn.map(x=>x.toFixed(1))+' .. '+mx.map(x=>x.toFixed(1))+'\n';});
  try{tmhInfo(ps[2]).forEach((b,i)=>o+='Textura '+i+': '+b.w+'x'+b.h+' fmt '+b.fmt+' paleta '+b.ncol+'\n');}catch(e){}
