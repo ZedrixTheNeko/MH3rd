@@ -638,6 +638,7 @@ static void hp_instalar(void)
     sceKernelDcacheWritebackInvalidateRange((void *)HP_SITIO, 16);
     sceKernelIcacheInvalidateRange((void *)HP_SITIO, 16);
     hp_ok = 1;
+    msg = "GANCHO DE DANO OK"; msg_t = 120;
 }
 
 /* Vampiro: todo golpe recibido duele el doble (el extra nunca te mata) */
