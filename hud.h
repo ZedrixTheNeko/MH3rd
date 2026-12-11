@@ -1215,7 +1215,7 @@ static void menu(Lienzo *l, Estado *e)
                  e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
         if (e->gremio == G_ASESINO) {
-            static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD PASO FANTASMA: INVULNERABLE",
+            static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
                                                     "NV15 CRUZ DASH DE SOMBRA", "NV20 CIR DANZA (RITMO LLENO)" };
             centrado(l, 146, "SELECT + BOTON. MENOS DANO Y DEFENSA, MAS VELOCIDAD", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)

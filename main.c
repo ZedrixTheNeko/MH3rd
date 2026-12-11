@@ -651,6 +651,7 @@ static void samurai_vida(void);
 static int g_pend = 0;                  /* golpe de la Furia pendiente (cuadros) */
 static int en_caceria_sam(void) { return est.en_caza && est.gremio == G_SAMURAI; }
 /* Asesino: recibe 130% del dano; el paso fantasma y el dash dan invulnerabilidad real (gancho de dano) */
+static void asesino_kawarimi(void);
 static void asesino_vida(void)
 {
     static unsigned int vis = 0;
@@ -660,7 +661,8 @@ static void asesino_vida(void)
     if (n != vis) {
         vis = n;
         if (hp_last() >= 2) {
-            if (est.a_fant > 0 || s_dash_f > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
+            if (est.a_fant > 0) asesino_kawarimi();
+            else if (s_dash_f > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
             else { est.a_ritmo /= 2; est.a_sang = 0; }
         }
     }
@@ -1129,6 +1131,33 @@ static void dano_directo(int d)
     if (hp > d + 1) *(volatile short *)(m + 0x246) = hp - d;
 }
 
+/* Paso fantasma: si te iban a golpear, desapareces y reapareces detras (el cuerpo se sustituye) */
+static void asesino_kawarimi(void)
+{
+    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
+    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 70.0f; dz = -mz * 70.0f; }
+    JUG_POSX += dx; JUG_POSZ += dz;
+    JUG_PREVX += dx; JUG_PREVZ += dz;
+    est.a_fant = 0;
+    est.a_ritmo += 20; if (est.a_ritmo > 100) est.a_ritmo = 100;
+    est.temblor = 14;
+    msg = "KAWARIMI!"; msg_t = 40;
+}
+
+/* los kunais envenenan: suben el contador de veneno del monstruo (+0x23C, maximo +0x252) */
+static void envenena(int n)
+{
+    unsigned int m = monstruo;
+    int cur, max;
+    if (!valido(m) || !en_mi_zona()) return;
+    cur = *(volatile unsigned short *)(m + 0x23C);
+    max = *(volatile unsigned short *)(m + 0x252);
+    if (max <= 0 || max > 5000) return;
+    cur += n;
+    if (cur > max) cur = max;
+    *(volatile unsigned short *)(m + 0x23C) = (unsigned short)cur;
+}
+
 /* tu golpe: devuelve cuanto dano se le quita (dano bajo y constante); con la Danza pega entero */
 static int asesino_golpe(int dmg)
 {
@@ -1150,7 +1179,7 @@ static void asesino_hab(int cual)
     } else if (cual == 1) {
         if (niv < 10) { msg = "PASO FANTASMA: NIVEL 10"; msg_t = 45; return; }
         if (est.a_cd[1] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
-        est.a_fant = 40; est.a_cd[1] = 300; msg = "PASO FANTASMA"; msg_t = 35;
+        est.a_fant = 75; est.a_cd[1] = 300; msg = "PASO FANTASMA: ESPERA EL GOLPE"; msg_t = 45;
     } else if (cual == 2) {
         float dx = JUG_POSX - s_ult_x, dz = JUG_POSZ - s_ult_z, n = dx * dx + dz * dz, k;
         if (niv < 15) { msg = "DASH: NIVEL 15"; msg_t = 45; return; }
@@ -1192,7 +1221,7 @@ static void asesino_tick(void)
     if (est.a_sang > 0) { est.a_sang--; if (!(f % 15)) dano_directo(est.max / 1500 + 1); }
     if (est.a_kuni > 0) {
         est.a_kuni--;
-        if (!(f % 6)) { dano_directo(est.max * 5 / 1000 + 2); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
+        if (!(f % 6)) { dano_directo(est.max * 5 / 1000 + 2); envenena(25); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
     }
 }
 
