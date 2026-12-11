@@ -115,10 +115,17 @@ static void fb_exportar(int i, unsigned int limite)
 
 /* copia por trozos, unos cuantos por cuadro, para no congelar el juego */
 static void fb_listado_tick(void);
+static void fb_extraer(int n, int dest);
+static short fb_cola[64];                          /* lote: archivos pendientes de extraer a mods/ */
+static int fb_cn = 0, fb_ci = 0;
 static void fb_copiar_tick(void)
 {
-    fb_listado_tick();
     int k;
+    fb_listado_tick();
+    if (fb_src < 0 && fb_lst < 0 && fb_ci < fb_cn) {
+        fb_extraer(fb_cola[fb_ci++], 0);
+        if (fb_ci >= fb_cn) { fb_ci = fb_cn = 0; }
+    }
     if (fb_src < 0) return;
     for (k = 0; k < 8; k++) {
         unsigned int pide = sizeof(fb_buf);
@@ -290,17 +297,29 @@ static void fb_virt_entrada(unsigned int nuevo)
 {
     if (fb_pop) {                                            /* menu de opciones del archivo */
         if (nuevo & PSP_CTRL_UP) { if (fb_popsel > 0) fb_popsel--; }
-        if (nuevo & PSP_CTRL_DOWN) { if (fb_popsel < 2) fb_popsel++; }
+        if (nuevo & PSP_CTRL_DOWN) { if (fb_popsel < 4) fb_popsel++; }
         if (nuevo & PSP_CTRL_CROSS) fb_pop = 0;
         if (nuevo & PSP_CTRL_CIRCLE) {
             if (fb_popsel == 0) fb_extraer(fb_vcur, 0);
             else if (fb_popsel == 1) fb_extraer(fb_vcur, 1);
+            else if (fb_popsel == 2) {                       /* lote: las tablas candidatas (BIN pequenos) */
+                static const short T[20] = { 17,18,19,20,21,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131 };
+                int q;
+                for (q = 0; q < 20; q++) fb_cola[q] = T[q];
+                fb_cn = 20; fb_ci = 0;
+                fb_msg = "LOTE: 20 TABLAS EN MODS"; fb_msg_t = 120;
+            } else if (fb_popsel == 3) {                     /* lote: este y los 19 siguientes */
+                int q;
+                for (q = 0; q < 20 && fb_vcur + q < mh_cnt; q++) fb_cola[q] = (short)(fb_vcur + q);
+                fb_cn = q; fb_ci = 0;
+                fb_msg = "LOTE: 20 ARCHIVOS EN MODS"; fb_msg_t = 120;
+            }
             fb_pop = 0;
         }
         return;
     }
     if (fb_lst >= 0) return;
-    if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
+    if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_cn = fb_ci = 0; fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
     if (nuevo & PSP_CTRL_UP) { if (fb_vcur > 0) fb_vcur--; }
     if (nuevo & PSP_CTRL_DOWN) { if (fb_vcur + 1 < mh_cnt) fb_vcur++; }
     if (nuevo & PSP_CTRL_LEFT) { fb_vcur -= 10; if (fb_vcur < 0) fb_vcur = 0; }
@@ -329,7 +348,7 @@ static void fb_hex4(char *d, unsigned int v)
 static void fb_arm_entrada(unsigned int nuevo)
 {
     const EqCat *c = &EQ_CATS[fb_acat];
-    if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
+    if (fb_src >= 0) { if (nuevo & PSP_CTRL_CROSS) { fb_cancelar(); fb_cn = fb_ci = 0; fb_msg = "CANCELADO"; fb_msg_t = 60; } return; }
     if (!mh_cnt) mods_cargar();
     if (fb_arm == 1) {
         if (nuevo & PSP_CTRL_UP) { if (fb_acur > 0) fb_acur--; }
@@ -391,7 +410,7 @@ static void fb_entrada(unsigned int nuevo)
         if (mh_cnt && fb_num >= mh_cnt) fb_num = mh_cnt - 1;
         if (nuevo & PSP_CTRL_CIRCLE) fb_extraer(fb_num, 0);
         if (nuevo & PSP_CTRL_CROSS) {
-            if (fb_src >= 0) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; }
+            if (fb_src >= 0) { fb_cancelar(); fb_cn = fb_ci = 0; fb_msg = "CANCELADO"; fb_msg_t = 60; }
             else fb_num_on = 0;
         }
         return;
@@ -403,7 +422,7 @@ static void fb_entrada(unsigned int nuevo)
     if (fb_cur < fb_top) fb_top = fb_cur;
     if (fb_cur >= fb_top + FB_VIS) fb_top = fb_cur - FB_VIS + 1;
     if (nuevo & PSP_CTRL_CROSS) {
-        if (fb_src >= 0) { fb_cancelar(); fb_msg = "CANCELADO"; fb_msg_t = 60; }
+        if (fb_src >= 0) { fb_cancelar(); fb_cn = fb_ci = 0; fb_msg = "CANCELADO"; fb_msg_t = 60; }
         else fb_sube();
     }
     if (nuevo & PSP_CTRL_TRIANGLE) {
@@ -520,13 +539,13 @@ static void archivos_ui(Lienzo *l)
             texto(l, 420 - largo(tam) * 6, y, tam, 1, RGB(150,200,150));
         }
         if (fb_pop) {
-            static const char *OP[3] = { "EXTRAER A MODS (EDITABLE)", "EXTRAER A EXPORTADOS", "CANCELAR" };
+            static const char *OP[5] = { "EXTRAER A MODS (EDITABLE)", "EXTRAER A EXPORTADOS", "LOTE: 20 TABLAS (17-21,117-131)", "LOTE: ESTE + 19 SIGUIENTES", "CANCELAR" };
             int oi;
-            rect(l, 110, 96, 260, 70, RGB(255,200,70));
-            rect(l, 112, 98, 256, 66, RGB(24,16,18));
-            for (oi = 0; oi < 3; oi++) {
-                if (oi == fb_popsel) rect(l, 116, 102 + oi * 18, 248, 14, RGB(130,70,30));
-                texto(l, 124, 105 + oi * 18, OP[oi], 1, oi == fb_popsel ? RGB(255,255,225) : RGB(200,190,175));
+            rect(l, 90, 80, 300, 106, RGB(255,200,70));
+            rect(l, 92, 82, 296, 102, RGB(24,16,18));
+            for (oi = 0; oi < 5; oi++) {
+                if (oi == fb_popsel) rect(l, 96, 86 + oi * 18, 288, 14, RGB(130,70,30));
+                texto(l, 104, 89 + oi * 18, OP[oi], 1, oi == fb_popsel ? RGB(255,255,225) : RGB(200,190,175));
             }
         }
         if (fb_lst >= 0) {

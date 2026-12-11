@@ -54,3 +54,10 @@
 - ARMAS > REEMPLAZAR POR EL ORIGEN ahora escribe mods/NNNN.bin (ya no usa P3rdML).
 - herramientas/pmotool.py: pac<->obj (formato PMO: 16-bit pos, 8-bit normal/peso/indice, lista GE; pac alineado a 16).
 - Pendiente: mods mayores que el hueco (parchear indice en RAM / reubicar), menu activar-desactivar mods, borrar/copiar/renombrar, texturas TMH a PNG.
+
+## Gancho de dano + clases - 2026-12-11 (SIN PROBAR en el juego)
+- Gancho en 0x088AB41C (rutina de vida del juego): solo cazador local y solo dano; mult/256 (0 = invulnerable). Se instala solo si las 4 instrucciones originales coinciden; si no, queda el sistema antiguo.
+- Samurai: postura/contraataque anula el golpe de verdad. Guardian: recibe 40% (30% lleno nv15+), barrera = 0 dano, medidor/curacion con el dano original.
+- Sakura: antirrebote de cortes 120 -> 70 ms (cuenta por filo o por dano).
+- ARCHIVOS > circulo: LOTE 20 tablas (17-21,117-131) o este+19 siguientes, a mods/.
+- Siguiente: mandar los BIN extraidos para localizar tablas (armas/items/precios/monstruos). Multijugador: pendiente (necesita grabacion como invitado).

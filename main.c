@@ -592,6 +592,54 @@ static int en_caceria(void)
     return x >= 25 && x <= 250 && v >= 0 && v <= x;
 }
 
+/* ===== GANCHO DE DANO: el juego resta la vida del cazador en 0x088AB41C (instruccion addu v0,s1,a1).
+   Se cambian 4 instrucciones por un salto a un pequeno codigo propio que, SOLO para el cazador local
+   (estructura 0x096498D0) y solo si es dano (s1 < 0), calcula  vida - dano*mult/256  y anota el golpe.
+   mult=256 es normal, 0 anula el golpe. Se instala solo si las 4 instrucciones originales coinciden
+   exactamente (si no, todo sigue con el sistema antiguo de devolver la vida). ===== */
+#define HP_SITIO 0x088AB41C
+static volatile unsigned int hp_dat[4] __attribute__((aligned(16))) = { 256, 0, 0, 0 };   /* mult/256, ultimo dano, golpes */
+static unsigned int hp_stub[32] __attribute__((aligned(64)));
+static int hp_ok = 0;
+
+static void hp_mult(int m256) { if (hp_ok) hp_dat[0] = m256 < 0 ? 0 : m256; }
+static unsigned int hp_hits(void) { return hp_dat[2]; }
+static int hp_last(void) { return (int)hp_dat[1]; }
+
+static void hp_instalar(void)
+{
+    static unsigned int t_chk = 0;
+    static const unsigned int plantilla[28] = {
+        0x3c190964, 0x373998d0, 0x16190011, 0x00000000, 0x0621000f, 0x00000000,   /* jugador y dano? si no, normal */
+        0x3c180000, 0x37180000, 0x00111023, 0xaf020004, 0x8f190008, 0x27390001,   /* t8 = datos; dano; golpes+1 */
+        0xaf190008, 0x8f190000, 0x00590018, 0x00001012, 0x00021203, 0x00a21023,   /* v0 = vida - dano*mult/256 */
+        0x10000002, 0x00000000, 0x02251021, 0x7c021620, 0xa6020246, 0x00402821,   /* original + guardar vida */
+        0x3c19088a, 0x3739b42c, 0x03200008, 0x00000000 };                          /* vuelve a 0x088AB42C */
+    volatile unsigned int *c = (volatile unsigned int *)HP_SITIO;
+    unsigned int ya = sceKernelGetSystemTimeLow();
+    unsigned int D = (unsigned int)hp_dat, S = (unsigned int)hp_stub;
+    unsigned int lui_s = 0x3c190000 | (S >> 16), ori_s = 0x37390000 | (S & 0xffff);
+    int i;
+    if (ya - t_chk < 500000) return;
+    t_chk = ya;
+    if (c[0] == lui_s && c[1] == ori_s && c[2] == 0x03200008) { hp_ok = 1; return; }     /* ya puesto */
+    hp_ok = 0;
+    if (!(c[0] == 0x02251021 && c[1] == 0x7c021620 && c[2] == 0xa6020246 && c[3] == 0x00402821)) return;
+    for (i = 0; i < 28; i++) hp_stub[i] = plantilla[i];
+    hp_stub[6] = 0x3c180000 | (D >> 16);
+    hp_stub[7] = 0x37180000 | (D & 0xffff);
+    hp_dat[0] = 256;
+    sceKernelDcacheWritebackInvalidateRange((void *)hp_stub, sizeof(hp_stub));
+    sceKernelIcacheInvalidateRange((void *)hp_stub, sizeof(hp_stub));
+    c[3] = 0x00000000;                                   /* nop (hueco de salto) */
+    c[1] = ori_s;
+    c[0] = lui_s;
+    c[2] = 0x03200008;                                   /* jr t9 (al final) */
+    sceKernelDcacheWritebackInvalidateRange((void *)HP_SITIO, 16);
+    sceKernelIcacheInvalidateRange((void *)HP_SITIO, 16);
+    hp_ok = 1;
+}
+
 /* Vampiro: todo golpe recibido duele el doble (el extra nunca te mata) */
 static void guardian_vida(void);
 static void samurai_vida(void);
@@ -600,6 +648,7 @@ static int en_caceria_sam(void) { return est.en_caza && est.gremio == G_SAMURAI;
 static void vigilar_vida(void)
 {
     int v, d, nueva;
+    if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI) hp_mult(256);
     if (est.gremio == G_GUARDIAN) { guardian_vida(); return; }
     if (est.gremio == G_SAMURAI) { samurai_vida(); return; }
     if (est.gremio != G_VAMPIRO || !en_caceria()) { vida_antes = 0; return; }
@@ -742,6 +791,7 @@ static void muro_firme(void)
 static int gc_on = 0, gc_real = 0, gc_infv = 0;
 static unsigned int gc_t = 0;
 
+static int g_cura_ult = 0;
 /* te llega un golpe de d: devuelve cuanta vida recuperas (barrera, defensa y curacion) */
 static int guardian_golpe(int d)
 {
@@ -759,6 +809,7 @@ static int guardian_golpe(int d)
     vuelve = paga + (d - paga) * pct / 100;
     if (vuelve > d) vuelve = d;
     if (lleno && nivel_guardian(&est) >= 15) cura = vuelve / 3 + 1;     /* te curas al recibir */
+    g_cura_ult = cura;
     fill = (vuelve * (bloq ? 4 : 2) + (bloq ? 6 : 0)) * (100 + g->p[P_DRENAR] * 3) / 100;
     est.g_med += fill;
     if (est.g_med > G_TOPE) est.g_med = G_TOPE;
@@ -769,10 +820,39 @@ static int guardian_golpe(int d)
     return vuelve + cura;
 }
 
+/* con el gancho de dano: el golpe llega ya reducido (40% normal, 30% con el medidor lleno nivel 15+;
+   0 con la barrera, que paga lo que absorbe). Medidor, XP y curacion se calculan con el dano original */
+static void guardian_vida_hp(void)
+{
+    static unsigned int vis = 0;
+    unsigned int n = hp_hits();
+    int lleno = est.g_med >= G_TOPE || est.g_modo == 1;
+    int pct = lleno && nivel_guardian(&est) >= 15 ? 70 : 60;
+    est.g_def = lleno && nivel_guardian(&est) >= 15 ? 33 : 25;
+    if (!est.en_caza) { hp_mult(256); vis = n; vida_antes = 0; ag_g = 0; return; }
+    if (n != vis) {
+        int d = hp_last();
+        vis = n;
+        if (d >= 2 && en_caceria()) {
+            guardian_golpe(d);
+            if (g_cura_ult > 0 && JUG_VIDA > 0) {
+                int v = JUG_VIDA + g_cura_ult;
+                if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+                JUG_VIDA = v;
+                if (JUG_ROJA < v) JUG_ROJA = v;
+            }
+        }
+    }
+    hp_mult(est.g_barrera > 0 ? 0 : (100 - pct) * 256 / 100);
+    vida_antes = JUG_VIDA;
+    ag_g = JUG_AGUANTE;
+}
+
 static void guardian_vida(void)
 {
     unsigned int ahora = sceKernelGetSystemTimeLow();
     int v, d, quiere;
+    if (hp_ok) { guardian_vida_hp(); return; }
     {   int lleno = est.g_med >= G_TOPE || est.g_modo == 1;
         est.g_def = lleno && nivel_guardian(&est) >= 15 ? 33 : 25;       /* defensa visible, en decimas */
     }
@@ -1020,7 +1100,7 @@ static void samurai_dash_tick(void)
 static unsigned int t_corte = 0;
 static void contar_corte(unsigned int ahora)
 {
-    if (ahora - t_corte < 120000) return;
+    if (ahora - t_corte < 70000) return;
     t_corte = ahora;
     if (est.s_cortes < 30) est.s_cortes++;
     samurai_sangrado();
@@ -1187,6 +1267,22 @@ static void samurai_contra(int d)
 static void samurai_vida(void)
 {
     int v, d;
+    if (hp_ok) {                                         /* gancho de dano: la postura anula el golpe de verdad */
+        static unsigned int vis = 0;
+        unsigned int n = hp_hits();
+        if (!en_caceria_sam()) { hp_mult(256); vis = n; vida_antes = 0; return; }
+        if (n != vis) {
+            int dm = hp_last();
+            vis = n;
+            if (est.s_ctr > 0 && dm >= 2) samurai_contra(dm);
+            else if (dm >= 2 && s_lock <= 0) est.s_ki /= 2;           /* te hirieron: el ki baja a la mitad */
+        }
+        if (s_lock > 0) s_lock--;
+        hp_mult((est.s_ctr > 0 || s_lock > 0 || est.s_contra > 0) ? 0 : 256);
+        vida_antes = JUG_VIDA;
+        return;
+    }
+
     if (s_inf) {                                         /* postura activa */
         v = JUG_VIDA;
         d = s_infv - v;
@@ -1745,6 +1841,7 @@ static void actualizar(void)
     if (est.val[5] < filo_antes) t_filo = ahora;
     filo_antes = est.val[5];
     evento_golpe(ahora);
+    hp_instalar();
     vigilar_vida();
     velocidad();
     defensa_viva();
