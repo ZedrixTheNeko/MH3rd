@@ -160,7 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
-    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
+    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_bomba, a_expl, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
@@ -1760,12 +1760,18 @@ static void globales(Lienzo *l, Estado *e)
             int r = 2 + g / 3;
             disco(l, 240 + G[i][0] * (2 + g / 2), 150 + G[i][1] * (2 + g / 2), r, e->a_humo > 10 ? RGB(205,205,215) : RGB(140,140,150));
         }
-        if (e->a_humo > 8) {
-            rect(l, 230, 160, 20, 7, RGB(96,62,34));
-            rect(l, 230, 160, 20, 2, RGB(150,104,60));
-            rect(l, 232, 163, 4, 2, RGB(60,38,20));
-            rect(l, 243, 162, 4, 2, RGB(60,38,20));
-        }
+    }
+    if (e->gremio == G_ASESINO && e->a_bomba > 0) {         /* mini bomba con la mecha encendida */
+        int ch = (e->reloj / 2) & 1;
+        disco(l, 240, 158, 7, RGB(18,18,24));
+        disco(l, 238, 156, 2, RGB(70,70,84));
+        rect(l, 238, 148, 4, 3, RGB(120,86,50));
+        rect(l, 240 + ch, 144, 3, 3, ch ? RGB(255,230,90) : RGB(255,130,40));
+    }
+    if (e->gremio == G_ASESINO && e->a_expl > 0) {          /* explosion */
+        int g = 12 - e->a_expl;
+        disco(l, 240, 156, 8 + g * 3, e->a_expl > 6 ? RGB(255,240,160) : RGB(255,150,50));
+        disco(l, 240, 156, 4 + g * 2, e->a_expl > 6 ? RGB(255,255,255) : RGB(255,210,90));
     }
     if (e->gremio == G_CAZADOR) {
         if (e->nv_racha == 3 || e->danza)                 /* estelas verdes */

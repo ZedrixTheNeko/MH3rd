@@ -1132,12 +1132,16 @@ static void dano_directo(int d)
 }
 
 /* Paso fantasma: si te iban a golpear, desapareces y reapareces detras (el cuerpo se sustituye) */
+static float a_tx = 0, a_tz = 0;
+static int a_tp = 0;
 static void asesino_kawarimi(void)
 {
     float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
     if (mm > 0.25f && mm < 4.0f) { dx = -mx * 85.0f; dz = -mz * 85.0f; }
-    s_dash_dx = dx; s_dash_dz = dz; s_dash_f = 3;        /* salto casi instantaneo: 3 cuadros de 85 unidades */
+    a_tx = JUG_POSX + dx * 3.0f; a_tz = JUG_POSZ + dz * 3.0f;   /* destino: se fija varios cuadros para vencer el retroceso del golpe */
+    a_tp = 14;
     est.a_humo = 24;
+    est.a_bomba = 30;                                    /* deja una mini bomba donde te golpearon */
     est.a_fant = 0;
     est.a_ritmo += 20; if (est.a_ritmo > 100) est.a_ritmo = 100;
     est.temblor = 14;
@@ -1208,12 +1212,27 @@ static void asesino_tick(void)
     unsigned int ahora = sceKernelGetSystemTimeLow();
     int i;
     if (est.gremio != G_ASESINO || !est.en_caza) {
-        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = est.a_humo = 0;
+        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = est.a_humo = est.a_bomba = est.a_expl = 0;
+        a_tp = 0;
         return;
     }
     f++;
     if (est.a_fant > 0) est.a_fant--;
     if (est.a_humo > 0) est.a_humo--;
+    if (est.a_expl > 0) est.a_expl--;
+    if (est.a_bomba > 0 && --est.a_bomba == 0) {         /* la bomba explota */
+        dano_directo(est.max * (20 + est.prog[G_ASESINO].p[3]) / 1000 + 20);
+        est.a_expl = 12; est.temblor = 16; msg = "BOOM!"; msg_t = 30;
+    }
+    if (a_tp > 0) {                                      /* mantiene la posicion destino sobre todas las copias */
+        static const unsigned int CX[5] = { 0x09649910, 0x09649950, 0x09649960, 0, 0 };
+        static const unsigned int CZ[5] = { 0x09649918, 0x09649958, 0x09649968, 0x09649A08, 0 };
+        int k;
+        JUG_POSX = a_tx; JUG_POSZ = a_tz; JUG_PREVX = a_tx; JUG_PREVZ = a_tz;
+        for (k = 0; k < 3; k++) *(volatile float *)CX[k] = a_tx;
+        for (k = 0; k < 4; k++) *(volatile float *)CZ[k] = a_tz;
+        a_tp--;
+    }
     for (i = 0; i < 3; i++) if (est.a_cd[i] > 0) est.a_cd[i]--;
     if (est.a_danza > 0) {
         if (--est.a_danza == 0) { est.a_ritmo = 0; msg = "FIN DE LA DANZA"; msg_t = 40; }
