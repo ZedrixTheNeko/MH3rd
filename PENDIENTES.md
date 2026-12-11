@@ -61,3 +61,9 @@
 - Sakura: antirrebote de cortes 120 -> 70 ms (cuenta por filo o por dano).
 - ARCHIVOS > circulo: LOTE 20 tablas (17-21,117-131) o este+19 siguientes, a mods/.
 - Siguiente: mandar los BIN extraidos para localizar tablas (armas/items/precios/monstruos). Multijugador: pendiente (necesita grabacion como invitado).
+
+## Asesino (clase 5, antes Evasor) - 2026-12-11 (SIN PROBAR)
+- Ritmo 0-100: +4 por golpe, baja 3/s tras 3 s sin golpear, /2 al recibir dano. Velocidad de todo el cazador 1.10 -> 1.45x (Danza 1.8x). Dano bajo (-35%) + sangrado (ritmo>=30). Recibe 130% (gancho).
+- SELECT+TRI Kunais (nv5), +CUAD Paso fantasma (nv10, invulnerable 40 cuadros, esquiva perfecta +15 ritmo), +CRUZ Dash de sombra (nv15), +CIR Danza (nv20, ritmo lleno, 150 cuadros sin nerf).
+- Pendiente: bono doble daga (no se detecta el arma), medidor de demonio 0x0964AD18 (verificar con grabacion), afinidad, veneno en kunais, efecto de puntos de nivel propios.
+- Ideas: DATA.BIN virtual (indice ampliado en RAM), buscar efectos/colores en los BIN, estados del monstruo +0x23C/+0x24E/+0x25A/+0xC5C, rabia +0xBC8, resistencias +0xB32.

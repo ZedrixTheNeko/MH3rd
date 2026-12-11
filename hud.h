@@ -160,6 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
+    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
@@ -191,6 +192,7 @@ static int nivel_cazador(const Estado *e) { return e->prueba ? e->prueba : e->pr
 
 static int nivel_guardian(const Estado *e) { return e->prueba ? e->prueba : e->prog[2].nivel; }
 
+static int nivel_asesino(const Estado *e) { return e->prueba ? e->prueba : e->prog[5].nivel; }
 static int nivel_samurai(const Estado *e) { return e->prueba ? e->prueba : e->prog[4].nivel; }
 
 static const char *const HAB_SAM[4] = { "TAJO SAKURA NV5", "TAJO CONCENTRADO NV10", "CONTRAATAQUE NV15",
@@ -329,11 +331,12 @@ static void panel_jefe(Lienzo *l, Estado *e)
 }
 
 static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "SAMURAI",
-                                        "EVASOR", "BOMBARDERO", "VAMPIRO", "ODIN" };
+                                        "ASESINO", "BOMBARDERO", "VAMPIRO", "ODIN" };
 #define G_VAMPIRO 7
 #define G_CAZADOR 1
 #define G_GUARDIAN 2
 #define G_SAMURAI 4
+#define G_ASESINO 5
 #define G_TOPE 240                 /* medidor del Guardian: dano absorbido */
 
 #define LIMITE_CAZA (50 * 60 * 30)          /* 50 minutos en cuadros */
@@ -1208,8 +1211,17 @@ static void menu(Lienzo *l, Estado *e)
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
-                 e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
+                 e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" :
+                 e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
+        if (e->gremio == G_ASESINO) {
+            static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD PASO FANTASMA: INVULNERABLE",
+                                                    "NV15 CRUZ DASH DE SOMBRA", "NV20 CIR DANZA (RITMO LLENO)" };
+            centrado(l, 146, "SELECT + BOTON. MENOS DANO Y DEFENSA, MAS VELOCIDAD", 1, RGB(255,200,90));
+            for (i = 0; i < 4; i++)
+                centrado(l, 164 + i * 13, HAB_ASE[i], 1, nivel_asesino(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
+            centrado(l, 218, "GOLPEA SIN RECIBIR DANO: SUBE EL RITMO", 1, RGB(160,150,135));
+        }
         if (e->gremio == G_SAMURAI) {
             centrado(l, 146, "SEL TRI SAKURA  SEL CIR CONC.  SEL CUAD CONTRA", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
@@ -1727,6 +1739,12 @@ static void globales(Lienzo *l, Estado *e)
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
     if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
+    if (e->gremio == G_ASESINO && e->en_caza) {            /* barra de ritmo */
+        int w = e->a_ritmo * 120 / 100;
+        rect(l, 178, 258, 124, 7, RGB(20,14,16));
+        rect(l, 180, 260, w, 3, e->a_danza > 0 ? RGB(255,70,70) : e->a_ritmo >= 100 ? RGB(255,210,70) : RGB(90,200,255));
+        texto(l, 178, 249, e->a_danza > 0 ? "DANZA!" : "RITMO", 1, RGB(210,230,255));
+    }
     if (e->gremio == G_CAZADOR) {
         if (e->nv_racha == 3 || e->danza)                 /* estelas verdes */
             for (i = 0; i < 10; i++) {

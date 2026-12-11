@@ -380,6 +380,7 @@ static void velocidad(void)
     float quiero = 1.0f, v = JUG_VELOCIDAD;
     int caz = est.gremio == G_CAZADOR && est.en_caza;
     int sam = est.gremio == G_SAMURAI && est.en_caza;
+    int ase = est.gremio == G_ASESINO && est.en_caza;
     static float ag_prev = 0;
     static unsigned int t_baja = 0;
     unsigned int t_ya = sceKernelGetSystemTimeLow();
@@ -391,6 +392,9 @@ static void velocidad(void)
     else if (caz && est.aire) quiero = 1.35f;
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
+    else if (ase && s_dash_f > 0) quiero = 3.5f;             /* dash de sombra */
+    else if (ase && est.a_danza > 0) quiero = 1.8f;
+    else if (ase) quiero = 1.10f + est.a_ritmo * 0.0035f;    /* hasta 1.45 con el ritmo lleno */
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
@@ -646,12 +650,30 @@ static void guardian_vida(void);
 static void samurai_vida(void);
 static int g_pend = 0;                  /* golpe de la Furia pendiente (cuadros) */
 static int en_caceria_sam(void) { return est.en_caza && est.gremio == G_SAMURAI; }
+/* Asesino: recibe 130% del dano; el paso fantasma y el dash dan invulnerabilidad real (gancho de dano) */
+static void asesino_vida(void)
+{
+    static unsigned int vis = 0;
+    unsigned int n = hp_hits();
+    if (!hp_ok) return;
+    if (!est.en_caza) { hp_mult(256); vis = n; return; }
+    if (n != vis) {
+        vis = n;
+        if (hp_last() >= 2) {
+            if (est.a_fant > 0 || s_dash_f > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
+            else { est.a_ritmo /= 2; est.a_sang = 0; }
+        }
+    }
+    hp_mult((est.a_fant > 0 || s_dash_f > 0) ? 0 : 333);
+}
+
 static void vigilar_vida(void)
 {
     int v, d, nueva;
-    if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI) hp_mult(256);
+    if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI && est.gremio != G_ASESINO) hp_mult(256);
     if (est.gremio == G_GUARDIAN) { guardian_vida(); return; }
     if (est.gremio == G_SAMURAI) { samurai_vida(); return; }
+    if (est.gremio == G_ASESINO) { asesino_vida(); return; }
     if (est.gremio != G_VAMPIRO || !en_caceria()) { vida_antes = 0; return; }
     v = JUG_VIDA;
     d = vida_antes - v;
@@ -1096,6 +1118,84 @@ static void samurai_dash_tick(void)
     s_ult_x = JUG_POSX; s_ult_z = JUG_POSZ;              /* para saber hacia donde te mueves */
 }
 
+/* ===== ASESINO: ritmo ===== */
+static unsigned int t_a_golpe = 0;
+static void dano_directo(int d)
+{
+    unsigned int m = monstruo;
+    int hp;
+    if (!valido(m) || !en_mi_zona()) return;
+    hp = leer16(m + 0x246);
+    if (hp > d + 1) *(volatile short *)(m + 0x246) = hp - d;
+}
+
+/* tu golpe: devuelve cuanto dano se le quita (dano bajo y constante); con la Danza pega entero */
+static int asesino_golpe(int dmg)
+{
+    est.a_ritmo += est.a_danza > 0 ? 0 : 4;
+    if (est.a_ritmo > 100) est.a_ritmo = 100;
+    t_a_golpe = sceKernelGetSystemTimeLow();
+    if (est.a_ritmo >= 30) est.a_sang = 180;             /* sangrado que se acumula con los golpes */
+    return est.a_danza > 0 ? 0 : dmg * 35 / 100;
+}
+
+static void asesino_hab(int cual)
+{
+    int niv = nivel_asesino(&est);
+    if (!est.en_caza) return;
+    if (cual == 0) {
+        if (niv < 5) { msg = "KUNAIS: NIVEL 5"; msg_t = 45; return; }
+        if (est.a_cd[0] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
+        est.a_kuni = 36; est.a_cd[0] = 450; msg = "KUNAIS!"; msg_t = 35;
+    } else if (cual == 1) {
+        if (niv < 10) { msg = "PASO FANTASMA: NIVEL 10"; msg_t = 45; return; }
+        if (est.a_cd[1] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
+        est.a_fant = 40; est.a_cd[1] = 300; msg = "PASO FANTASMA"; msg_t = 35;
+    } else if (cual == 2) {
+        float dx = JUG_POSX - s_ult_x, dz = JUG_POSZ - s_ult_z, n = dx * dx + dz * dz, k;
+        if (niv < 15) { msg = "DASH: NIVEL 15"; msg_t = 45; return; }
+        if (est.a_cd[2] > 0) { msg = "DASH EN RECARGA"; msg_t = 30; return; }
+        if (JUG_AGUANTE < 60) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
+        if (n > 4.0f && n < 90000.0f) { k = raiz(n); dx /= k; dz /= k; s_dash_ok = 1; }
+        else {
+            float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz;
+            if (mm < 0.25f || mm > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
+            dx = mx; dz = mz; s_dash_ok = 0;
+        }
+        k = s_dash_ok ? 6.0f : 20.0f;
+        s_dash_dx = dx * k; s_dash_dz = dz * k; s_dash_f = 20;
+        JUG_AGUANTE -= 60; est.a_cd[2] = 60; est.temblor = 8;
+        msg = "DASH DE SOMBRA"; msg_t = 30;
+    } else {
+        if (niv < 20) { msg = "DANZA: NIVEL 20"; msg_t = 45; return; }
+        if (est.a_ritmo < 100) { msg = "RITMO INCOMPLETO"; msg_t = 45; return; }
+        est.a_danza = 150; est.temblor = 12; msg = "DANZA DE LAS CUCHILLAS"; msg_t = 60;
+    }
+}
+
+static void asesino_tick(void)
+{
+    static int f = 0;
+    unsigned int ahora = sceKernelGetSystemTimeLow();
+    int i;
+    if (est.gremio != G_ASESINO || !est.en_caza) {
+        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = 0;
+        return;
+    }
+    f++;
+    if (est.a_fant > 0) est.a_fant--;
+    for (i = 0; i < 3; i++) if (est.a_cd[i] > 0) est.a_cd[i]--;
+    if (est.a_danza > 0) {
+        if (--est.a_danza == 0) { est.a_ritmo = 0; msg = "FIN DE LA DANZA"; msg_t = 40; }
+    } else if (ahora - t_a_golpe > 3000000 && !(f % 30) && est.a_ritmo > 0) est.a_ritmo -= 3;
+    if (est.a_ritmo < 0) est.a_ritmo = 0;
+    if (est.a_sang > 0) { est.a_sang--; if (!(f % 15)) dano_directo(est.max / 1500 + 1); }
+    if (est.a_kuni > 0) {
+        est.a_kuni--;
+        if (!(f % 6)) { dano_directo(est.max * 5 / 1000 + 2); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
+    }
+}
+
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
 /* un corte de Sakura: lo cuenta el filo O el dano al monstruo (el que llegue primero; nunca los dos) */
 static unsigned int t_corte = 0;
@@ -1338,6 +1438,7 @@ static void samurai(void)
     if (s_dash_cd > 0) s_dash_cd--;
     est.s_dash = s_dash_cd;
     samurai_dash_tick();
+    asesino_tick();
     if (est.s_aura > 0 && est.en_caza && --est.s_aura_t <= 0) {      /* se agota: baja un nivel */
         est.s_aura--;
         est.s_aura_dur = est.s_aura_t = AURA_DUR[est.s_aura];
@@ -2013,6 +2114,15 @@ static void actualizar(void)
             dmg += extra;
         }
     }
+    if (dmg > 0 && hp > 0 && est.gremio == G_ASESINO && est.en_caza && golpe_propio(ahora)) {
+        int dev = asesino_golpe(dmg);
+        if (dev >= dmg) dev = dmg - 1;
+        if (dev > 0) {
+            hp += dev;
+            dmg -= dev;
+            *(volatile short *)(m + 0x246) = hp;
+        }
+    }
     if (dmg > 0 && hp > 0 && est.gremio == G_SAMURAI && est.en_caza && golpe_propio(ahora)) {
         int extra = samurai_golpe(dmg, est.max, m);
         if (extra >= hp) extra = hp - 1;
@@ -2583,7 +2693,7 @@ static void botones(SceCtrlData *pad, int num)
                             for (k = 0; k < 5; k++) g->p[k] = 0;
                             prog_cambiado = 1;
                         }
-                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN || est.gremio == G_SAMURAI) &&
+                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN || est.gremio == G_SAMURAI || est.gremio == G_ASESINO) &&
                                puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
                         g->p[c - 1]++;
                         prog_cambiado = 1;
@@ -2620,6 +2730,19 @@ static void botones(SceCtrlData *pad, int num)
             } else if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) grito_guardia();
             t_select = sceKernelGetSystemTimeLow();
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.gremio == G_ASESINO && (b & PSP_CTRL_SELECT) &&
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {   /* kunais / danza / fantasma / dash */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) asesino_hab(0);
+                else if (b & PSP_CTRL_SQUARE) asesino_hab(1);
+                else if (b & PSP_CTRL_CIRCLE) asesino_hab(3);
+                else asesino_hab(2);
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
             pulsado = 0;
             continue;
         }
