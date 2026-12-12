@@ -69,6 +69,6 @@
 - Ideas: DATA.BIN virtual (indice ampliado en RAM), buscar efectos/colores en los BIN, estados del monstruo +0x23C/+0x24E/+0x25A/+0xC5C, rabia +0xBC8, resistencias +0xB32.
 
 ## Camara (experimental) - 2026-12-12
-- MODS: CAMARA (normal / detras fija / 1ra persona), DISTANCIA (x0.5..x3), GIRO (0..315).
+- MODS y menu de caza (pagina CAMARA): normal / 1ra persona, distancia, giro 45 (una vez). Modo "detras fija" quitado (bucle con la palanca). D-pad del juego: arriba/abajo cambia zoom (490,450,160,220), izq/der mueve yaw; E3A4 = botones de camara.
 - Hallado en estados RAM: giro u16 en 0x09F4E3A0/A2, distancia horizontal float en 0x09F4E3B8. Altura/pitch NO encontrada (no es campo simple).
 - Sin probar: si el juego reescribe esos campos antes del render, no se nota. El grabador guarda reg 4 (camara) para analizar.

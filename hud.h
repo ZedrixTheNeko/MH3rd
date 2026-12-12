@@ -177,6 +177,7 @@ typedef struct {
     int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
     const char *obj_nombre;
     int d_golpes, d_bloq, d_filo, diff_n;  /* depuracion */
+    int cam_pend;                          /* giros de camara pendientes (pasos de 45 grados) */
     int mod[8];                            /* MODS: sexo, tamano, sin viento, sin hambre, sin frio, camara modo/dist/giro */
     int grabar, grab_kb;                   /* grabadora de caza: activa y KB escritos */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
@@ -1141,19 +1142,19 @@ static void mods_tab(Lienzo *l, Estado *e, int onda)
         "CAMARA", "CAMARA DISTANCIA", "CAMARA GIRO" };
     static const char *const SX[3] = { "NO TOCAR", "HOMBRE", "MUJER" };
     static const char *const TM[4] = { "NORMAL", "X1.5", "X1.75", "X2" };
-    static const char *const CM[3] = { "NORMAL", "DETRAS FIJA", "1RA PERSONA" };
+    static const char *const CM[2] = { "NORMAL", "1RA PERSONA" };
     static const char *const CD[5] = { "NORMAL", "X0.5", "X1.5", "X2", "X3" };
     static const char *const CG[8] = { "0", "45", "90", "135", "180", "225", "270", "315" };
     static const char *const AY[8] = { "CAMBIA EL SEXO (RECARGA EL JUEGO SI NO SE VE)", "EL JEFE CRECE: MAS GRANDE, MAS ESPECTACULAR",
         "EL AIRE DE LOS MONSTRUOS NO TE EMPUJA", "LA COMIDA NO BAJA CON EL TIEMPO", "SIN FRIO EN LA MONTANA NEVADA",
-        "EXPERIMENTAL: FIJA LA CAMARA DETRAS O EN 1RA PERSONA", "EXPERIMENTAL: ACERCA O ALEJA LA CAMARA",
-        "EXPERIMENTAL: GIRO RESPECTO A LA ESPALDA (EN DETRAS FIJA)" };
+        "EXPERIMENTAL: CAMARA EN LA CABEZA DEL CAZADOR", "EXPERIMENTAL: ACERCA O ALEJA LA CAMARA",
+        "GIRA LA CAMARA 45 GRADOS CADA VEZ" };
     static const unsigned char IC[8] = { I_OJO, I_ESPADA, I_RUEDA, I_GOTA, I_LLAMA, I_OJO, I_OJO, I_OJO };
     int i;
     for (i = 0; i < 8; i++) {
         int y = 77 + i * 14, sel = i == e->cursor;
         unsigned int c = sel ? RGB(255,255,225) : RGB(180,170,155);
-        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : i == 5 ? CM[e->mod[5] % 3] :
+        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : i == 5 ? CM[e->mod[5] & 1] :
                         i == 6 ? CD[e->mod[6] % 5] : i == 7 ? CG[e->mod[7] & 7] : e->mod[i] ? "SI" : "NO";
         int d = sel ? onda / 6 : 0;
         icono(l, 78, y - 1, IC[i], 1, sel ? RGB(255,220,100) : RGB(180,150,80));
@@ -1537,11 +1538,11 @@ static const Articulo ARTICULOS[N_ART] = {
     { "LLAMA",           109, 3, 60,  24, 10, IC_BALA,   C_ROJO,     2 },
     { "AGUA",            110, 3, 60,  24, 10, IC_BALA,   RGB(110,190,255), 2 } };
 
-static const int FILAS_CAZA[4] = { 1, 6, 9, N_ART };
+static const int FILAS_CAZA[5] = { 1, 6, 9, N_ART, 3 };
 
 static void menu_caza(Lienzo *l, Estado *e)
 {
-    static const char *const PEST[4] = { "ESTADO", "PODERES", "AJUSTES", "TIENDA" };
+    static const char *const PEST[5] = { "ESTADO", "PODERES", "AJUSTES", "TIENDA", "CAMARA" };
     static const char *const AJ[9] = { "BARRA", "DANO", "COMBO Y DPS", "POSICION", "AUTO RECOGER",
         "RECOGIDA RAPIDA", "VER VALORES", "GUARDAR CAPTURA", "GUARDAR NORMAL" };
     static const char *const HAB[6] = { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO",
@@ -1564,11 +1565,11 @@ static void menu_caza(Lienzo *l, Estado *e)
     rect(l, 102, 36, 276, 200, RGB(12,9,9));
     rombo(l, 101, 35, 5, RGB(160,28,22));
     rombo(l, 379, 35, 5, RGB(160,28,22));
-    for (i = 0; i < 4; i++) {
-        int x = 106 + i * 67;
-        rect(l, x, 40, 66, 17, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
-        rect(l, x + 1, 41, 64, 15, i == p ? RGB(115,28,22) : RGB(26,20,18));
-        texto(l, x + 33 - largo(PEST[i]) * 3, 45, PEST[i], 1,
+    for (i = 0; i < 5; i++) {
+        int x = 106 + i * 54;
+        rect(l, x, 40, 53, 17, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
+        rect(l, x + 1, 41, 51, 15, i == p ? RGB(115,28,22) : RGB(26,20,18));
+        texto(l, x + 27 - largo(PEST[i]) * 3, 45, PEST[i], 1,
               i == p ? RGB(255,235,170) : RGB(125,115,105));
     }
 
@@ -1663,6 +1664,25 @@ static void menu_caza(Lienzo *l, Estado *e)
                          nivel_cazador(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
             centrado(l, 196, "SELECT CUADRADO: ULTIMA RESERVA", 1, RGB(255,200,90));
         }
+    } else if (p == 4) {
+        static const char *const CN[3] = { "CAMARA", "DISTANCIA", "GIRAR" };
+        static const char *const CM2[2] = { "NORMAL", "1RA PERSONA" };
+        static const char *const CD2[5] = { "NORMAL", "X0.5", "X1.5", "X2", "X3" };
+        for (i = 0; i < 3; i++) {
+            int sel = i == c;
+            unsigned int col = sel ? RGB(255,255,225) : RGB(180,170,155);
+            const char *t = i == 0 ? CM2[e->mod[5] & 1] : i == 1 ? CD2[e->mod[6] % 5] : "< 45 >";
+            y = 70 + i * 20;
+            if (sel) {
+                rect(l, 106, y - 5, 268, 16, RGB(130 + onda * 5,70 + onda * 3,30));
+                rect(l, 107, y - 4, 266, 14, RGB(66 + onda,28,20));
+                rect(l, 106, y - 4, 4, 14, RGB(255,200,70));
+            }
+            texto(l, 116, y, CN[i], 1, col);
+            texto(l, 368 - largo(t) * 6, y, t, 1, col);
+        }
+        centrado(l, 150, "IZQ DER: CAMBIAR", 1, RGB(215,208,195));
+        centrado(l, 170, "EXPERIMENTAL. EL D-PAD TAMBIEN MUEVE LA CAMARA", 1, RGB(255,200,90));
     } else {
         int paso = p == 1 ? 18 : 17;
         for (i = 0; i < FILAS_CAZA[p]; i++) {
