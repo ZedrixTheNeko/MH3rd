@@ -398,6 +398,7 @@ static void velocidad(void)
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
     else if (ase && s_dash_f > 0) quiero = 3.5f;             /* dash de sombra */
+    else if (ase && est.a_ult > 0) quiero = 2.6f;            /* ultravelocidad tras dash/kawarimi del Modo Sombra */
     else if (ase && est.a_danza > 0) quiero = 1.8f;
     else if (ase) quiero = 1.10f + est.prog[G_ASESINO].p[2] * 0.004f + est.a_ritmo * (0.0035f + est.prog[G_ASESINO].p[2] * 0.0002f);    /* hasta 1.45 con el ritmo lleno */
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
@@ -668,6 +669,7 @@ static void asesino_vida(void)
         if (hp_last() >= 2) {
             if (est.a_fant > 0) asesino_kawarimi();
             else if (s_dash_f > 0 || est.a_humo > 0) { est.a_ritmo += 15; if (est.a_ritmo > 100) est.a_ritmo = 100; msg = "ESQUIVA PERFECTA"; msg_t = 30; }
+            else if (est.a_danza > 0) { est.a_danza = 0; est.a_ritmo = 0; est.a_ult = 0; est.a_sang = 0; est.temblor = 12; msg = "FIN DEL MODO SOMBRA"; msg_t = 50; }
             else { est.a_ritmo /= 2; est.a_sang = 0; }
         }
     }
@@ -1148,6 +1150,7 @@ static void asesino_kawarimi(void)
         if (vv > 1.0f) { float k = raiz(vv); dx = -vx / k * 85.0f; dz = -vz / k * 85.0f; }
         else dx = 85.0f;
     }
+    if (est.a_danza > 0) { dx *= 2.5f; dz *= 2.5f; est.a_ult = 900; }   /* Modo Sombra: esquive mucho mas largo + 15 s de ultravelocidad */
     a_tx = JUG_POSX + dx * 3.0f; a_tz = JUG_POSZ + dz * 3.0f;   /* destino: se fija varios cuadros para vencer el retroceso del golpe */
     a_tp = 14;
     est.a_humo = 24;
@@ -1155,6 +1158,7 @@ static void asesino_kawarimi(void)
     est.a_fant = 0;
     est.a_ritmo += 20; if (est.a_ritmo > 100) est.a_ritmo = 100;
     est.temblor = 14;
+    if (est.a_danza > 0) est.a_ritmo = 100;
     msg = "KAWARIMI!"; msg_t = 40;
 }
 
@@ -1170,6 +1174,20 @@ static void envenena(int n)
     cur += n;
     if (cur > max) cur = max;
     *(volatile unsigned short *)(m + 0x23C) = (unsigned short)cur;
+}
+
+/* en Modo Sombra los kunais paralizan (contador de paralisis +0x25A, maximo +0x258) */
+static void paraliza(int n)
+{
+    unsigned int m = monstruo;
+    int cur, max;
+    if (!valido(m) || !en_mi_zona()) return;
+    cur = *(volatile unsigned short *)(m + 0x25A);
+    max = *(volatile unsigned short *)(m + 0x258);
+    if (max <= 0 || max > 5000) return;
+    cur += n;
+    if (cur > max) cur = max;
+    *(volatile unsigned short *)(m + 0x25A) = (unsigned short)cur;
 }
 
 /* tu golpe: devuelve cuanto dano se le quita (dano bajo y constante); con la Danza pega entero */
@@ -1189,30 +1207,37 @@ static void asesino_hab(int cual)
     if (cual == 0) {
         if (niv < 5) { msg = "KUNAIS: NIVEL 5"; msg_t = 45; return; }
         if (est.a_cd[0] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
-        est.a_kuni = 36; est.a_cd[0] = 450; msg = "KUNAIS!"; msg_t = 35;
+        est.a_kuni = est.a_danza > 0 ? 54 : 36; est.a_cd[0] = est.a_danza > 0 ? 250 : 450; msg = est.a_danza > 0 ? "KUNAIS ELECTRICOS!" : "KUNAIS!"; msg_t = 35;
     } else if (cual == 1) {
         if (niv < 10) { msg = "PASO FANTASMA: NIVEL 10"; msg_t = 45; return; }
         if (est.a_cd[1] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
-        est.a_fant = 75; est.a_cd[1] = 300; msg = "PASO FANTASMA: ESPERA EL GOLPE"; msg_t = 45;
+        est.a_fant = est.a_danza > 0 ? 120 : 75; est.a_cd[1] = est.a_danza > 0 ? 150 : 300; msg = "PASO FANTASMA: ESPERA EL GOLPE"; msg_t = 45;
     } else if (cual == 2) {
         float dx = JUG_POSX - s_ult_x, dz = JUG_POSZ - s_ult_z, n = dx * dx + dz * dz, k;
         if (niv < 15) { msg = "DASH: NIVEL 15"; msg_t = 45; return; }
         if (est.a_cd[2] > 0) { msg = "DASH EN RECARGA"; msg_t = 30; return; }
-        if (JUG_AGUANTE < 60) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
+        if (JUG_AGUANTE < 60 && est.a_danza <= 0) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
         if (n > 4.0f && n < 90000.0f) { k = raiz(n); dx /= k; dz /= k; s_dash_ok = 1; }
         else {
             float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz;
-            if (mm < 0.25f || mm > 4.0f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
-            dx = mx; dz = mz; s_dash_ok = 0;
+            if (mm < 0.01f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
+            k = raiz(mm); dx = mx / k; dz = mz / k; s_dash_ok = 0;
+        }
+        if (est.a_danza > 0) {                           /* Modo Sombra: teletransporte hacia delante + 5 s de ultravelocidad */
+            a_tx = JUG_POSX + dx * 600.0f; a_tz = JUG_POSZ + dz * 600.0f; a_tp = 14;
+            est.a_humo = 24; est.a_ult = 300; est.a_cd[2] = 60; est.temblor = 10;
+            msg = "SALTO DE SOMBRA!"; msg_t = 35;
+            return;
         }
         k = s_dash_ok ? 10.0f : 28.0f;
         s_dash_dx = dx * k; s_dash_dz = dz * k; s_dash_f = 20;
         JUG_AGUANTE -= 60; est.a_cd[2] = 60; est.temblor = 8;
         msg = "DASH DE SOMBRA"; msg_t = 30;
     } else {
-        if (niv < 20) { msg = "DANZA: NIVEL 20"; msg_t = 45; return; }
+        if (niv < 20) { msg = "MODO SOMBRA: NIVEL 20"; msg_t = 45; return; }
+        if (est.a_danza > 0) return;
         if (est.a_ritmo < 100) { msg = "RITMO INCOMPLETO"; msg_t = 45; return; }
-        est.a_danza = 150; est.temblor = 12; msg = "DANZA DE LAS CUCHILLAS"; msg_t = 60;
+        est.a_danza = 1; est.temblor = 12; msg = "MODO SOMBRA!"; msg_t = 60;
     }
 }
 
@@ -1222,7 +1247,7 @@ static void asesino_tick(void)
     unsigned int ahora = sceKernelGetSystemTimeLow();
     int i;
     if (est.gremio != G_ASESINO || !est.en_caza) {
-        est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = est.a_humo = est.a_bomba = est.a_expl = 0;
+        est.a_ult = est.a_ritmo = est.a_fant = est.a_danza = est.a_kuni = est.a_sang = est.a_humo = est.a_bomba = est.a_expl = 0;
         a_tp = 0;
         return;
     }
@@ -1231,7 +1256,7 @@ static void asesino_tick(void)
     if (est.a_humo > 0) est.a_humo--;
     if (est.a_expl > 0) est.a_expl--;
     if (est.a_bomba > 0 && --est.a_bomba == 0) {         /* la bomba explota */
-        dano_directo(est.max * (20 + est.prog[G_ASESINO].p[3]) / 1000 + 20);
+        dano_directo((est.max * (20 + est.prog[G_ASESINO].p[3]) / 1000 + 20) * (est.a_danza > 0 ? 3 : 2) / 2);
         est.a_expl = 12; est.temblor = 16; msg = "BOOM!"; msg_t = 30;
     }
     if (a_tp > 0) {                                      /* mantiene la posicion destino sobre todas las copias */
@@ -1244,14 +1269,15 @@ static void asesino_tick(void)
         a_tp--;
     }
     for (i = 0; i < 3; i++) if (est.a_cd[i] > 0) est.a_cd[i]--;
-    if (est.a_danza > 0) {
-        if (--est.a_danza == 0) { est.a_ritmo = 0; msg = "FIN DE LA DANZA"; msg_t = 40; }
-    } else if (ahora - t_a_golpe > 3000000 && !(f % 30) && est.a_ritmo > 0) est.a_ritmo -= 3;
+    if (est.a_ult > 0) est.a_ult--;
+    if (est.a_danza > 0) est.a_ritmo = 100;              /* en Modo Sombra la barra no baja hasta que te golpeen */
+    else if (est.a_ritmo >= 100 && nivel_asesino(&est) >= 20) { est.a_danza = 1; est.temblor = 12; msg = "MODO SOMBRA!"; msg_t = 60; }
+    else if (ahora - t_a_golpe > 3000000 && !(f % 30) && est.a_ritmo > 0) est.a_ritmo -= 3;
     if (est.a_ritmo < 0) est.a_ritmo = 0;
     if (est.a_sang > 0) { est.a_sang--; if (!(f % 15)) dano_directo(est.max / (1500 - est.prog[G_ASESINO].p[4] * 70) + 1); }
     if (est.a_kuni > 0) {
         est.a_kuni--;
-        if (!(f % 6)) { dano_directo(est.max * (5 + est.prog[G_ASESINO].p[3] / 2) / 1000 + 2); envenena(25 + est.prog[G_ASESINO].p[3] * 4); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
+        if (!(f % 6)) { dano_directo((est.max * (5 + est.prog[G_ASESINO].p[3] / 2) / 1000 + 2) * (est.a_danza > 0 ? 3 : 2) / 2); if (est.a_danza > 0) paraliza(30 + est.prog[G_ASESINO].p[3] * 4); else envenena(25 + est.prog[G_ASESINO].p[3] * 4); est.a_ritmo += 2; if (est.a_ritmo > 100) est.a_ritmo = 100; t_a_golpe = ahora; }
     }
 }
 
@@ -1630,7 +1656,7 @@ static void habilidades_est(void)
         else if (est.a_cd[0] > 0) hab(0, 2, 100 - est.a_cd[0] * 100 / 450, est.a_cd[0] / 30 + 1);
         else hab(0, 3, 100, 0);
         if (lv < 20) hab(1, 1, 0, 20);
-        else if (est.a_danza > 0) hab(1, 4, est.a_danza * 100 / 150, est.a_danza / 30 + 1);
+        else if (est.a_danza > 0) hab(1, 4, est.a_ult > 0 ? est.a_ult * 100 / 900 : 100, est.a_ult > 0 ? est.a_ult / 30 + 1 : 0);
         else if (est.a_ritmo >= 100) hab(1, 3, 100, 0);
         else hab(1, 2, est.a_ritmo, est.a_ritmo);
         if (lv < 10) hab(2, 1, 0, 10);

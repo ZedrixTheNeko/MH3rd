@@ -160,7 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
-    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_bomba, a_expl, a_cd[3];   /* asesino: ritmo 0-100 y habilidades (cuadros) */
+    int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_bomba, a_expl, a_cd[3], a_ult;   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
     int en_pelea;               /* monstruo delante o golpe reciente */
@@ -419,9 +419,9 @@ static void hud_jugador(Lienzo *l, Estado *e)
         }
     } else if (ase) {
         c = RGB(60,170,240); luz = RGB(210,240,255);
-        n = e->a_danza > 0 ? e->a_danza * 100 / 150 : e->a_ritmo;
+        n = e->a_danza > 0 ? 100 : e->a_ritmo;
         if (e->a_danza > 0) { c = RGB(255,80,70); luz = RGB(255,220,200); }
-        txt = e->a_danza > 0 ? "DANZA!" : e->a_fant > 0 ? "KAWARIMI" : e->a_ritmo >= 100 && nivel_asesino(e) >= 20 ? "SEL CIR" : "RITMO";
+        txt = e->a_danza > 0 ? (e->a_ult > 0 ? "ULTRAVELOCIDAD" : "MODO SOMBRA") : e->a_fant > 0 ? "KAWARIMI" : e->a_ritmo >= 100 && nivel_asesino(e) >= 20 ? "SEL CIR" : "RITMO";
     } else if (gua) {
         int nv = nivel_guardian(e);
         if (e->g_modo == 2 && e->g_bar_max > 0) {
@@ -1054,7 +1054,7 @@ static const char *const AY_SAM[3][2] = {
     { "CADA TAJO DEL SAKURA HACE MAS DANO", "" } };
 static const char *const AY_ASE[3][2] = {
     { "MAS VELOCIDAD BASE Y POR RITMO", "" },
-    { "LOS KUNAIS HACEN MAS DANO Y VENENO", "" },
+    { "LOS KUNAIS HACEN MAS DANO Y VENENO", "EN MODO SOMBRA DAN PARALISIS" },
     { "EL SANGRADO QUITA MAS VIDA", "" } };
 static const char *const AY_DEP[2][2] = {
     { "MUESTRA DATOS DE MEMORIA MIENTRAS JUEGAS", "" },
@@ -1236,11 +1236,11 @@ static void menu(Lienzo *l, Estado *e)
                  1, RGB(215,208,195));
         if (e->gremio == G_ASESINO) {
             static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
-                                                    "NV15 CRUZ DASH DE SOMBRA", "NV20 CIR DANZA (RITMO LLENO)" };
+                                                    "NV15 CRUZ DASH DE SOMBRA", "NV20 RITMO LLENO: MODO SOMBRA" };
             centrado(l, 146, "SELECT + BOTON. MENOS DANO Y DEFENSA, MAS VELOCIDAD", 1, RGB(255,200,90));
             for (i = 0; i < 4; i++)
                 centrado(l, 164 + i * 13, HAB_ASE[i], 1, nivel_asesino(e) >= 5 * (i + 1) ? RGB(110,230,110) : RGB(120,112,105));
-            centrado(l, 218, "GOLPEA SIN RECIBIR DANO: SUBE EL RITMO", 1, RGB(160,150,135));
+            centrado(l, 218, "RITMO LLENO: MODO SOMBRA HASTA QUE TE GOLPEEN", 1, RGB(160,150,135));
         }
         if (e->gremio == G_SAMURAI) {
             centrado(l, 146, "SEL TRI SAKURA  SEL CIR CONC.  SEL CUAD CONTRA", 1, RGB(255,200,90));
