@@ -388,6 +388,7 @@ static void velocidad(void)
     int caz = est.gremio == G_CAZADOR && est.en_caza;
     int sam = est.gremio == G_SAMURAI && est.en_caza;
     int ase = est.gremio == G_ASESINO && est.en_caza;
+    int luc = est.gremio == G_LUCKY && est.en_caza && est.l_rolled;
     static float ag_prev = 0;
     static unsigned int t_baja = 0;
     unsigned int t_ya = sceKernelGetSystemTimeLow();
@@ -399,6 +400,8 @@ static void velocidad(void)
     else if (caz && est.aire) quiero = 1.35f;
     else if (recolectando && en_caceria() && !(monstruo && en_mi_zona() && est.hp > 0)) quiero = VEL_RECOGER;
     else if (caz && est.nv_racha == 3) quiero = 1.15f;
+    else if (luc && s_dash_f > 0) quiero = 2.6f;
+    else if (luc) quiero = lucky_vel();
     else if (ase && s_dash_f > 0) quiero = 3.5f;             /* dash de sombra */
     else if (ase && est.a_ult > 0) quiero = 2.6f;            /* ultravelocidad tras dash/kawarimi del Modo Sombra */
     else if (ase && est.a_danza > 0) quiero = 1.8f;
@@ -567,6 +570,13 @@ static void cobrar_logro(int i)
     revisar_logros();
 }
 
+static int lucky_attr(int tipo);
+static float lucky_vel(void);
+static void lucky_vida(void);
+static void lucky_tick(void);
+static void lucky_hab(int k);
+static int lucky_golpe(int dmg);
+static void lucky_reroll(void);
 /* vida y aguante maximos: base del juego mas las mejoras del gremio puesto */
 static void aplicar_mejoras(void)
 {
@@ -582,6 +592,7 @@ static void aplicar_mejoras(void)
     quiero = base_v + (est.gremio ? g->p[P_VIDA] * 5 : 0);
     if (quiero > 225) quiero = 225;
     if (est.gremio == G_GUARDIAN) quiero = quiero * 7 / 10;      /* Guardian: 70% de vida */
+    if (est.gremio == G_LUCKY && est.l_rolled) { quiero = quiero * (100 + lucky_attr(0)) / 100; if (quiero < 20) quiero = 20; }
     if (quiero != v) {
         antes = JUG_VIDA;
         JUG_VIDA_MAX = puesto_v = quiero;
@@ -591,6 +602,7 @@ static void aplicar_mejoras(void)
     a = JUG_AGUANTE_MAX;
     if (a != puesto_a) base_a = puesto_a = a;
     quiero = base_a + (est.gremio ? g->p[P_AGUANTE] * 30 : 0);   /* 5 puntos = 30 */
+    if (est.gremio == G_LUCKY && est.l_rolled) { quiero = quiero * (100 + lucky_attr(4)) / 100; if (quiero < 200) quiero = 200; }
     if (quiero > 1350) quiero = 1350;
     if (quiero != a) {
         JUG_AGUANTE_MAX = puesto_a = quiero;
@@ -681,10 +693,11 @@ static void asesino_vida(void)
 static void vigilar_vida(void)
 {
     int v, d, nueva;
-    if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI && est.gremio != G_ASESINO) hp_mult(256);
+    if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI && est.gremio != G_ASESINO && est.gremio != G_LUCKY) hp_mult(256);
     if (est.gremio == G_GUARDIAN) { guardian_vida(); return; }
     if (est.gremio == G_SAMURAI) { samurai_vida(); return; }
     if (est.gremio == G_ASESINO) { asesino_vida(); return; }
+    if (est.gremio == G_LUCKY) { lucky_vida(); return; }
     if (est.gremio != G_VAMPIRO || !en_caceria()) { vida_antes = 0; return; }
     v = JUG_VIDA;
     d = vida_antes - v;
@@ -1285,6 +1298,183 @@ static void asesino_tick(void)
     }
 }
 
+
+/* ===== LUCKY: la suerte decide ===== */
+static const short LK_ACT[8] = { 36, 60, 0, 240, 0, 300, 240, 30 };
+static unsigned int lk_seed = 0x2545F491;
+static int lk_rnd(int n)
+{
+    lk_seed ^= lk_seed << 13; lk_seed ^= lk_seed >> 17; lk_seed ^= lk_seed << 5;
+    return (int)((lk_seed >> 4) % (unsigned int)n);
+}
+
+static int lucky_pot(void)                              /* 77 % de potencia, sube con el nivel hasta 100 % */
+{
+    int lv = nivel_lucky(&est), p;
+    if (lv < 1) lv = 1;
+    p = 77 + (lv - 1) * 23 / 20;
+    return p > 100 ? 100 : p;
+}
+
+static int lk_act_id(int id)
+{
+    int k;
+    for (k = 0; k < 4; k++) if ((est.l_hab[k] & 7) == id && est.l_act[k] > 0) return est.l_act[k];
+    return 0;
+}
+
+static int lucky_attr(int tipo)                         /* porcentaje total de un atributo (tirada + maldiciones) */
+{
+    int i, s = 0;
+    if (est.gremio != G_LUCKY || !est.l_rolled) return 0;
+    for (i = 0; i < 3; i++) if (est.l_at[i] == tipo) s += est.l_av[i];
+    for (i = 0; i < 2; i++) {
+        int b = est.l_bm[i];
+        if (b == 3 && tipo == 0) s -= 7;
+        if (b == 4 && tipo == 2) s -= 7;
+        if (b == 5 && tipo == 1) s -= 7;
+        if (b == 6 && tipo == 3) s -= 7;
+    }
+    return s;
+}
+
+static float lucky_vel(void)
+{
+    float f = 1.0f + lucky_attr(3) / 100.0f;
+    if (lk_act_id(6) > 0) f *= 1.0f + 0.6f * lucky_pot() / 100.0f;
+    if (f < 0.5f) f = 0.5f;
+    if (f > 2.2f) f = 2.2f;
+    return f;
+}
+
+static void lucky_vida(void)
+{
+    int d;
+    if (!hp_ok) return;
+    if (!est.en_caza) { hp_mult(256); return; }
+    d = lucky_attr(2);
+    if (d > 90) d = 90;
+    if (d < -90) d = -90;
+    hp_mult(lk_act_id(1) > 0 ? 0 : 256 * (100 - d) / 100);
+}
+
+static void lucky_tirar(void)
+{
+    int i, j, id, dup;
+    lk_seed ^= sceKernelGetSystemTimeLow() | 1;
+    for (i = 0; i < 4; i++) {
+        do {
+            id = lk_rnd(8); dup = 0;
+            for (j = 0; j < i; j++) if (est.l_hab[j] == id) dup = 1;
+        } while (dup);
+        est.l_hab[i] = id; est.l_cd[i] = 0; est.l_act[i] = 0;
+    }
+    for (i = 0; i < 3; i++) {
+        do {
+            id = lk_rnd(5); dup = 0;
+            for (j = 0; j < i; j++) if (est.l_at[j] == id) dup = 1;
+        } while (dup);
+        est.l_at[i] = id;
+        est.l_av[i] = lk_rnd(37) * 5 - 90;                /* de -90 a +90 */
+    }
+    est.l_bm[0] = est.l_bm[1] = 0;
+    for (i = 0; i < 2; i++) if (lk_rnd(100) < 12) {       /* pequena posibilidad de bendicion o maldicion */
+        int r = 1 + lk_rnd(6);
+        if (i == 1 && r == est.l_bm[0]) r = 0;
+        est.l_bm[i] = r;
+    }
+    est.l_anim = 150; est.l_suerte = 0; est.l_jack = 0; est.l_rolled = 1;
+}
+
+static void lucky_reroll(void)
+{
+    if (!est.en_caza || est.l_re <= 0 || est.l_anim > 0) { if (est.en_caza) { msg = est.l_re <= 0 ? "YA TIRASTE DE NUEVO" : "ESPERA"; msg_t = 40; } return; }
+    est.l_re--;
+    lucky_tirar();
+    msg = "OTRA TIRADA!"; msg_t = 40;
+}
+
+static void lucky_hab(int k)
+{
+    int id = est.l_hab[k] & 7, pot = lucky_pot();
+    if (!est.en_caza || !est.l_rolled || est.l_anim > 0) return;
+    if (est.l_cd[k] > 0 || est.l_act[k] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
+    if (id == 4) {                                          /* CURA */
+        int v = JUG_VIDA + JUG_VIDA_MAX / 4 * pot / 100;
+        if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+        JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
+        msg = "CURA DE LA SUERTE"; msg_t = 35;
+    } else if (id == 2) {                                   /* SALTO */
+        float fx = JUG_DIR_X, fz = JUG_DIR_Z, ff = fx * fx + fz * fz, kk;
+        if (ff < 0.01f) { msg = "SALTO: SIN DIRECCION"; msg_t = 30; return; }
+        kk = raiz(ff);
+        s_dash_dx = fx / kk * 14.0f * pot / 100; s_dash_dz = fz / kk * 14.0f * pot / 100; s_dash_f = 16;
+        est.temblor = 8; msg = "SALTO!"; msg_t = 30;
+    } else {
+        est.l_act[k] = LK_ACT[id];
+        msg = LK_NOM[id]; msg_t = 35;
+    }
+    est.l_cd[k] = LK_CD[id];
+}
+
+/* tu golpe: devuelve el porcentaje de dano extra (negativo: se devuelve al monstruo) */
+static int lucky_golpe(int dmg)
+{
+    int pct = lucky_attr(1), i;
+    unsigned int ahora = sceKernelGetSystemTimeLow();
+    if (lk_act_id(5) > 0) pct += 50 * lucky_pot() / 100;
+    for (i = 0; i < 2; i++) if (est.l_bm[i] == 1) pct += 200;      /* bendicion: triple dano */
+    if (est.l_jack > 0) pct += 600;                                /* 777: dano x7 */
+    for (i = 0; i < 2; i++) if (est.l_bm[i] == 2) est.l_oro += dmg;  /* bendicion: el dano se hace dinero */
+    est.l_suerte += 3;
+    if (est.l_suerte >= 100) {
+        est.l_suerte = 0;
+        if (lk_rnd(100) < 7) { est.l_jack = 300; est.temblor = 20; msg = "JACKPOT 777!"; msg_t = 60; }
+        else {
+            int v = JUG_VIDA + JUG_VIDA_MAX / 20;
+            if (v > JUG_VIDA_MAX) v = JUG_VIDA_MAX;
+            JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
+            msg = "SUERTE: +VIDA"; msg_t = 30;
+        }
+    }
+    (void)ahora;
+    return pct < -90 ? -90 : pct;
+}
+
+static void lucky_tick(void)
+{
+    static int dentro = 0, f = 0;
+    int k, pot = lucky_pot();
+    if (est.gremio != G_LUCKY || !est.en_caza) {
+        if (dentro && est.l_oro > 0) {                      /* fin de la caza: el dano se convierte en dinero */
+            int z = est.l_oro > 99999 ? 99999 : est.l_oro;
+            if (DINERO >= 0 && DINERO <= 9999999) DINERO = DINERO + z > 9999999 ? 9999999 : DINERO + z;
+            msg = "DANO CONVERTIDO EN ZENNY"; msg_t = 90;
+        }
+        if (dentro) { est.l_oro = 0; est.l_anim = 0; est.l_jack = 0; est.l_suerte = 0; for (k = 0; k < 4; k++) est.l_act[k] = est.l_cd[k] = 0; }
+        dentro = 0;
+        if (est.gremio != G_LUCKY) est.l_rolled = 0;
+        return;
+    }
+    if (!dentro) { dentro = 1; est.l_re = 1; lucky_tirar(); }
+    f++;
+    if (est.l_anim > 0) est.l_anim--;
+    if (est.l_jack > 0) est.l_jack--;
+    for (k = 0; k < 4; k++) {
+        int id = est.l_hab[k] & 7;
+        if (est.l_cd[k] > 0) est.l_cd[k]--;
+        if (est.l_act[k] > 0) {
+            est.l_act[k]--;
+            if (id == 0 && !(f % 6)) dano_directo(est.max * 5 / 1000 * pot / 100 + 2);
+            else if (id == 3 && !(f % 15)) dano_directo(est.max * pot / 70000 + 1);
+            else if (id == 7 && est.l_act[k] == 0) {
+                dano_directo(est.max * 25 / 1000 * pot / 100 + 20);
+                est.temblor = 14; msg = "BOOM!"; msg_t = 30;
+            }
+        }
+    }
+}
+
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
 /* un corte de Sakura: lo cuenta el filo O el dano al monstruo (el que llegue primero; nunca los dos) */
 static unsigned int t_corte = 0;
@@ -1528,6 +1718,7 @@ static void samurai(void)
     est.s_dash = s_dash_cd;
     samurai_dash_tick();
     asesino_tick();
+    lucky_tick();
     if (est.s_aura > 0 && est.en_caza && --est.s_aura_t <= 0) {      /* se agota: baja un nivel */
         est.s_aura--;
         est.s_aura_dur = est.s_aura_t = AURA_DUR[est.s_aura];
@@ -1653,6 +1844,15 @@ static void habilidades_est(void)
         else if (est.s_ctr > 0) hab(2, 4, est.s_ctr * 100 / (90 + g->p[3] * 3), (est.s_ctr + 29) / 30);
         else if (est.s_ctr_cd > 0) hab(2, 2, 100 - est.s_ctr_cd * 100 / 750, est.s_ctr_cd / 30 + 1);
         else hab(2, 3, 100, 0);
+    } else if (est.gremio == G_LUCKY) {
+        int k;
+        for (k = 0; k < 3; k++) {
+            int id = est.l_hab[k] & 7;
+            if (!est.l_rolled) hab(k, 1, 0, 1);
+            else if (est.l_act[k] > 0) hab(k, 4, est.l_act[k] * 100 / (LK_ACT[id] ? LK_ACT[id] : 1), est.l_act[k] / 30 + 1);
+            else if (est.l_cd[k] > 0) hab(k, 2, 100 - est.l_cd[k] * 100 / LK_CD[id], est.l_cd[k] / 30 + 1);
+            else hab(k, 3, 100, 0);
+        }
     } else if (est.gremio == G_ASESINO) {
         lv = nivel_asesino(&est);
         if (lv < 5) hab(0, 1, 0, 5);
@@ -2215,6 +2415,18 @@ static void actualizar(void)
         if (extra > 0) {
             hp -= extra;
             dmg += extra;
+        }
+    }
+    if (dmg > 0 && hp > 0 && est.gremio == G_LUCKY && est.en_caza && est.l_rolled && golpe_propio(ahora)) {
+        int pct = lucky_golpe(dmg);
+        if (pct > 0) {
+            int extra = dmg * pct / 100;
+            if (extra >= hp) extra = hp - 1;
+            if (extra > 0) { hp -= extra; dmg += extra; *(volatile short *)(m + 0x246) = hp; }
+        } else if (pct < 0) {
+            int dev = dmg * (-pct) / 100;
+            if (dev >= dmg) dev = dmg - 1;
+            if (dev > 0) { hp += dev; dmg -= dev; *(volatile short *)(m + 0x246) = hp; }
         }
     }
     if (dmg > 0 && hp > 0 && est.gremio == G_ASESINO && est.en_caza && golpe_propio(ahora)) {
@@ -2860,6 +3072,26 @@ static void botones(SceCtrlData *pad, int num)
                 else if (b & PSP_CTRL_SQUARE) asesino_hab(1);
                 else if (b & PSP_CTRL_CIRCLE) asesino_hab(3);
                 else asesino_hab(2);
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.gremio == G_LUCKY && (b & PSP_CTRL_SELECT) && !(b & PSP_CTRL_RTRIGGER) && (nuevo & PSP_CTRL_LTRIGGER)) {
+            lucky_reroll();                                  /* SELECT + L: volver a tirar (1 vez por caza) */
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~PSP_CTRL_LTRIGGER;
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.gremio == G_LUCKY && (b & PSP_CTRL_SELECT) &&
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {   /* las 4 habilidades de la suerte */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) lucky_hab(0);
+                else if (b & PSP_CTRL_CIRCLE) lucky_hab(1);
+                else if (b & PSP_CTRL_SQUARE) lucky_hab(2);
+                else lucky_hab(3);
             }
             t_select = sceKernelGetSystemTimeLow();
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);

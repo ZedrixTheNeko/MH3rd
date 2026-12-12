@@ -77,3 +77,9 @@
 - Ritmo 100 (nv20) activa solo el Modo Sombra: dura hasta recibir un golpe real; la barra no baja. Habilidades mejoradas: kunais x1.5 dano y paralisis (+0x25A/+0x258) en vez de veneno, fantasma 120 cuadros, bomba x1.5.
 - Dash en Modo Sombra = salto de 600 unidades + 5 s ultravelocidad (a_ult 300). Kawarimi en Modo Sombra: esquive x2.5 + 15 s (900).
 - Sin probar. Dano indirecto deja al monstruo en 1 de vida (intencional).
+
+## Lucky (clase 6, antes Bombardero) - 2026-12-12
+- Al empezar cada caza: 4 habilidades al azar (KUNAIS, ESCUDO, SALTO, SANGRADO, CURA, FURIA, VELOCIDAD, BOMBA) a 77% (sube a 100% con el nivel) y 3 atributos al azar (VIDA, DANO, DEFENSA, VELOCIDAD, AGUANTE) de -90 a +90.
+- 12% por hueco de bendicion (triple dano, dano a zenny al final) o maldicion (-7% vida/defensa/dano/velocidad).
+- SELECT+TRI/CIR/CUAD/CRUZ usa las habilidades; SELECT+L repite la tirada (1 vez). Barra de suerte: cada 34 golpes tira un 7% de JACKPOT 777 (dano x7 5 s).
+- Animacion tragaperras 5 s. Sin probar. Falta: karma, habilidad nv20 "Suerte 777", habilidades reales de otras clases (ahora son versiones simples).

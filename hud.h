@@ -160,6 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
+    int l_hab[4], l_cd[4], l_act[4], l_at[3], l_av[3], l_bm[2], l_anim, l_re, l_suerte, l_jack, l_oro, l_rolled;   /* lucky */
     int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_bomba, a_expl, a_cd[3], a_ult;   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
     int comprado[24], tienda_espera, tienes;     /* tienda de caza */
@@ -194,6 +195,7 @@ static int nivel_cazador(const Estado *e) { return e->prueba ? e->prueba : e->pr
 static int nivel_guardian(const Estado *e) { return e->prueba ? e->prueba : e->prog[2].nivel; }
 
 static int nivel_asesino(const Estado *e) { return e->prueba ? e->prueba : e->prog[5].nivel; }
+static int nivel_lucky(const Estado *e) { return e->prueba ? e->prueba : e->prog[6].nivel; }
 static int nivel_samurai(const Estado *e) { return e->prueba ? e->prueba : e->prog[4].nivel; }
 
 static const char *const HAB_SAM[4] = { "TAJO SAKURA NV5", "TAJO CONCENTRADO NV10", "CONTRAATAQUE NV15",
@@ -332,14 +334,19 @@ static void panel_jefe(Lienzo *l, Estado *e)
 }
 
 static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "SAMURAI",
-                                        "ASESINO", "BOMBARDERO", "VAMPIRO", "ODIN" };
+                                        "ASESINO", "LUCKY", "VAMPIRO", "ODIN" };
 #define G_VAMPIRO 7
 #define G_CAZADOR 1
 #define G_GUARDIAN 2
 #define G_SAMURAI 4
 #define G_ASESINO 5
+#define G_LUCKY 6
 #define G_TOPE 240                 /* medidor del Guardian: dano absorbido */
 
+static const char *const LK_NOM[8] = { "KUNAIS", "ESCUDO", "SALTO", "SANGRADO", "CURA", "FURIA", "VELOCIDAD", "BOMBA" };
+static const short LK_CD[8] = { 450, 600, 120, 600, 900, 900, 600, 450 };
+static const char *const LK_ATN[5] = { "VIDA", "DANO", "DEFENSA", "VELOCIDAD", "AGUANTE" };
+static const char *const LK_BMN[7] = { "", "TRIPLE DANO", "DANO A ORO", "VIDA -7%", "DEFENSA -7%", "DANO -7%", "VELOC. -7%" };
 #define LIMITE_CAZA (50 * 60 * 30)          /* 50 minutos en cuadros */
 
 /* emblemas de cada gremio (16 x 18) */
@@ -350,7 +357,7 @@ static const char *const EMBLEMA[9][18] = {
  { "................",".....######.....",".....######.....",".....######.....",".....######.....","################","################","################","################","################","################",".....######.....",".....######.....",".....######.....",".....######.....",".....######.....","................","................" },
  { "..............##",".............###","............###.","...........###..","..........###...",".........###....","........###.....",".......###......","......###.......","...######.......","....####........","...####.........","..####..........",".####...........","####............","###.............","##..............","................" },
  { "................","..............##","...........#####",".......#########","....############","..##############",".#########......","################",".###########....","..###...........","..##########....","...########.....","....##..........","....######......",".....###........",".....##.........","................","................" },
- { ".............#.#","..............#.",".............#.#","...........##...","..........##....",".......####.....",".....########...","....##########..","...############.","..##############","..##############","..##############","..##############","...############.","....##########..",".....########...",".......####.....","................" },
+ { "................","..####....####..",".######..######.",".######..######.","..#####..#####..","....#######.....","....#######.....","..#####..#####..",".######..######.",".######..######.","..####....####..","......####......",".......##.......","......##........",".....##.........","....##..........","................","................" },
  { ".......##.......",".......##.......","......####......","......####......",".....######.....",".....######.....","....########....","...##########...","...##########...","..############..",".##############.",".##############.",".##############.",".##############.","..############..","...##########...",".....######.....","................" },
  { "##...##..##...##","###..##..##..###",".##############.","################","################","################","######....######","#####......#####","#####......#####","######....######","################",".##############.",".##############.","..############..","...##########...",".....######.....",".......##.......","................" },
 };
@@ -389,7 +396,7 @@ static void emblema_gremio(Lienzo *l, int x, int y, int g, int pct, int reloj,
 static void habilidades(Lienzo *l, Estado *e);
 static void hud_jugador(Lienzo *l, Estado *e)
 {
-    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI, ase = e->gremio == G_ASESINO;
+    int vam = e->gremio == G_VAMPIRO, caz = e->gremio == G_CAZADOR, gua = e->gremio == G_GUARDIAN, sam = e->gremio == G_SAMURAI, ase = e->gremio == G_ASESINO, luc = e->gremio == G_LUCKY;
     int n = 0, i, listo, activo;
     unsigned int oro = RGB(198,166,88), sombra = RGB(24,18,10), c, luz;
     char t[24], *p;
@@ -422,6 +429,11 @@ static void hud_jugador(Lienzo *l, Estado *e)
         n = e->a_danza > 0 ? 100 : e->a_ritmo;
         if (e->a_danza > 0) { c = RGB(255,80,70); luz = RGB(255,220,200); }
         txt = e->a_danza > 0 ? (e->a_ult > 0 ? "ULTRAVELOCIDAD" : "MODO SOMBRA") : e->a_fant > 0 ? "KAWARIMI" : e->a_ritmo >= 100 && nivel_asesino(e) >= 20 ? "SEL CIR" : "RITMO";
+    } else if (luc) {
+        c = RGB(255,200,50); luz = RGB(255,245,170);
+        n = e->l_jack > 0 ? 100 : e->l_suerte;
+        if (e->l_jack > 0) { c = (e->reloj & 4) ? RGB(255,60,60) : RGB(255,210,40); }
+        txt = e->l_jack > 0 ? "JACKPOT 777!" : e->l_anim > 0 ? "TIRANDO..." : "SUERTE";
     } else if (gua) {
         int nv = nivel_guardian(e);
         if (e->g_modo == 2 && e->g_bar_max > 0) {
@@ -441,7 +453,7 @@ static void hud_jugador(Lienzo *l, Estado *e)
     }
     if (n > 100) n = 100;
     if (n < 0) n = 0;
-    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr)) || (ase && (e->a_danza || e->a_fant));
+    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr)) || (ase && (e->a_danza || e->a_fant)) || (luc && e->l_jack > 0);
     listo = !activo && n >= 100;
 
     /* marco: contorno oscuro, filete dorado y puntas como las barras del juego */
@@ -537,6 +549,7 @@ static void habilidades(Lienzo *l, Estado *e)
     case G_GUARDIAN: col = RGB(210,45,35);  luz = RGB(255,205,90);  break;
     case G_SAMURAI:  col = RGB(255,110,160); luz = RGB(255,232,240); break;
     case G_ASESINO:  col = RGB(60,170,240);  luz = RGB(210,240,255); break;
+    case G_LUCKY:    col = RGB(255,200,50);  luz = RGB(255,245,170); break;
     default:         col = RGB(200,170,90); luz = RGB(255,235,170); break;
     }
     for (k = 0; k < 3; k++) {
@@ -590,8 +603,8 @@ static void habilidades(Lienzo *l, Estado *e)
         if (a) anillo(l, cx, cy, rr, 3, e->s_aura_dur > 0 ? e->s_aura_t * 100 / e->s_aura_dur : 0, AC[a], RGB(52,48,58));
         else anillo(l, cx, cy, rr, 3, 100, RGB(52,48,58), RGB(52,48,58));
     }
-    if ((e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) || (e->gremio == G_ASESINO && nivel_asesino(e) >= 15)) {   /* Dash (SELECT + X) */
-        int ase = e->gremio == G_ASESINO, cd = ase ? e->a_cd[2] : e->s_dash, tot = ase ? 60 : 90;
+    if ((e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) || (e->gremio == G_ASESINO && nivel_asesino(e) >= 15) || e->gremio == G_LUCKY) {   /* Dash (SELECT + X) */
+        int ase = e->gremio == G_ASESINO, lk = e->gremio == G_LUCKY, cd = lk ? e->l_cd[3] : ase ? e->a_cd[2] : e->s_dash, tot = lk ? LK_CD[e->l_hab[3] & 7] : ase ? 60 : 90;
         int cx = 352, cy = 62, rr = 10, lista = cd <= 0;
         disco(l, cx, cy, rr + 1, RGB(6,4,8));
         disco(l, cx, cy, rr - 1, RGB(16,12,22));
@@ -1232,8 +1245,26 @@ static void menu(Lienzo *l, Estado *e)
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
                  e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" :
-                 e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
+                 e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" :
+                 e->gremio == G_LUCKY ? "LUCKY: EL 7 ES TU NUMERO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
+        if (e->gremio == G_LUCKY) {
+            centrado(l, 146, "AL EMPEZAR LA CAZA: 4 HABILIDADES Y 3 ATRIBUTOS AL AZAR", 1, RGB(255,200,90));
+            centrado(l, 160, "SELECT + TRI / CIR / CUAD / CRUZ. SELECT + L: VOLVER A TIRAR (1 VEZ)", 1, RGB(215,208,195));
+            if (e->l_rolled) {
+                for (i = 0; i < 4; i++) texto(l, 112 + i * 62, 178, LK_NOM[e->l_hab[i] & 7], 1, RGB(110,230,110));
+                for (i = 0; i < 3; i++) {
+                    char t[24], *q = t;
+                    const char *s = LK_ATN[e->l_at[i] % 5];
+                    while (*s) *q++ = *s++;
+                    *q++ = ' ';
+                    if (e->l_av[i] >= 0) *q++ = '+'; else *q++ = '-';
+                    q = numero(q, e->l_av[i] < 0 ? -e->l_av[i] : e->l_av[i]); *q++ = '%'; *q = 0;
+                    texto(l, 112 + i * 84, 192, t, 1, e->l_av[i] >= 0 ? RGB(120,230,120) : RGB(255,120,110));
+                }
+            }
+            centrado(l, 218, "NIVEL ALTO = HABILIDADES MAS POTENTES (77% A 100%)", 1, RGB(160,150,135));
+        }
         if (e->gremio == G_ASESINO) {
             static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
                                                     "NV15 CRUZ DASH DE SOMBRA", "NV20 RITMO LLENO: MODO SOMBRA" };
@@ -1777,6 +1808,43 @@ static void globales(Lienzo *l, Estado *e)
     char t[32];
     int i;
     selector_objetivo(l, e);
+    if (e->gremio == G_LUCKY && e->l_anim > 0) {           /* tragaperras de inicio de caza */
+        int t = 150 - e->l_anim, k;
+        int x0 = 110, y0 = 58;
+        rect(l, x0 - 2, y0 - 2, 264, 128, RGB(200,170,90));
+        rect(l, x0, y0, 260, 124, RGB(14,8,10));
+        centrado(l, y0 + 4, "7  L U C K Y  7", 1, (e->reloj & 4) ? RGB(255,225,90) : RGB(255,160,60));
+        for (k = 0; k < 4; k++) {
+            int stop = 40 + k * 20, fin = t >= stop;
+            const char *s = fin ? LK_NOM[e->l_hab[k] & 7] : LK_NOM[(e->reloj / 2 + k * 3) & 7];
+            rect(l, x0 + 8 + k * 62, y0 + 20, 58, 20, fin ? RGB(60,44,16) : RGB(30,24,28));
+            if (fin && t < stop + 6) rect(l, x0 + 8 + k * 62, y0 + 20, 58, 20, RGB(255,240,160));
+            texto(l, x0 + 37 + k * 62 - largo(s) * 3, y0 + 26, s, 1, fin ? RGB(120,240,120) : RGB(140,130,120));
+        }
+        for (k = 0; k < 3; k++) {
+            int stop = 110 + k * 15, fin = t >= stop;
+            char tx[24], *q = tx;
+            int v = fin ? e->l_av[k] : ((e->reloj * 7 + k * 31) % 181) - 90;
+            const char *s = fin ? LK_ATN[e->l_at[k] % 5] : LK_ATN[(e->reloj / 2 + k) % 5];
+            while (*s) *q++ = *s++;
+            *q++ = ' ';
+            *q++ = v >= 0 ? '+' : '-';
+            q = numero(q, v < 0 ? -v : v); *q++ = '%'; *q = 0;
+            rect(l, x0 + 8 + k * 84, y0 + 48, 80, 20, fin ? RGB(40,34,16) : RGB(30,24,28));
+            texto(l, x0 + 48 + k * 84 - largo(tx) * 3, y0 + 54, tx, 1,
+                  !fin ? RGB(140,130,120) : v >= 0 ? RGB(120,240,120) : RGB(255,110,100));
+        }
+        if (t >= 140) {
+            int n = 0;
+            for (k = 0; k < 2; k++) if (e->l_bm[k]) {
+                const char *s = LK_BMN[e->l_bm[k] % 7];
+                centrado(l, y0 + 78 + n * 14, s, 1, e->l_bm[k] <= 2 ? RGB(255,225,90) : RGB(255,90,90));
+                n++;
+            }
+            if (!n) centrado(l, y0 + 78, "SIN BENDICIONES NI MALDICIONES", 1, RGB(150,145,140));
+        }
+    }
+    if (e->gremio == G_LUCKY && e->l_jack > 0 && (e->reloj & 4)) centrado(l, 90, "7 7 7", 2, RGB(255,220,60));
     if (e->furia) efectos_furia(l, e);
     if (e->gremio == G_GUARDIAN) efectos_guardian(l, e);
     if (e->gremio == G_SAMURAI) efectos_samurai(l, e);
