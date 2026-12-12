@@ -48,6 +48,7 @@ def build_pmo(donor_pmo, P, T, N, groups, maxv=255):
     H, M, S = parse_pmo(donor_pmo)
     donor_mesh0 = donor_pmo[H['mo']:H['mo'] + 48]
     mats = donor_pmo[H['mt']:H['md']]
+    _mats0 = mats
     bone = donor_pmo[H['bo']:H['mt']][:16]
     mx = max(max(abs(c) for c in p) for p in P) or 1.0
     scale = mx * 1.0001
@@ -66,6 +67,9 @@ def build_pmo(donor_pmo, P, T, N, groups, maxv=255):
                 if v not in cur: cur[v] = len(vl); vl.append(v)
                 il.append(cur[v])
         flush()
+    nm0 = len(_mats0) // 16; need = max([s[0] for s in strips] + [0]) + 1
+    if nm0 >= 1 and need > nm0:   # el OBJ usa mas materiales que el donante: clonar el 0 (si no, el juego lee basura)
+        mats = _mats0[:nm0 * 16] + _mats0[:16] * (need - nm0)
     ns = len(strips)
     mo = 0x40; to = al(mo + ns * 48, 16); bo = to + ns * 16; mt = bo + 16; md = al(mt + len(mats), 16)
     body = bytearray(); st_hdr = []
@@ -94,7 +98,7 @@ def build_pmo(donor_pmo, P, T, N, groups, maxv=255):
     struct.pack_into('<I', out, 8, len(out))
     struct.pack_into('<4f', out, 12, scale, scale, scale, scale)
     ma = max([s[0] for s in strips] + [0]) + 1
-    struct.pack_into('<HH6I', out, 28, ns, max(ma, H['matc']), mo, to, 0, bo, mt, md)
+    struct.pack_into('<HH6I', out, 28, ns, max(ma, H['matc'], len(mats) // 16), mo, to, 0, bo, mt, md)
     for i in range(ns):
         mh = bytearray(donor_mesh0)
         struct.pack_into('<4f', mh, 0, scale, scale, scale, 0)

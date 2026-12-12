@@ -72,7 +72,8 @@ function donorInfo(donor){const H=parsePMO(donor).H,dv=new DataView(donor.buffer
  for(let i=0;i<H.mc;i++){const b=H.mo+i*48;meshes.push({hdr:donor.slice(b,b+48),h0:dv.getUint16(b+40,true),h1:dv.getUint16(b+42,true)});}
  return{H,fl,meshes};}
 function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smooth!==false);const DI=donorInfo(donor),H=DI.H;
- const mesh0=donor.slice(H.mo,H.mo+48),mats=donor.slice(H.mt,H.md),bone=donor.slice(H.bo,H.mt);
+ const mesh0=donor.slice(H.mo,H.mo+48),mats0=donor.slice(H.mt,H.md),bone=donor.slice(H.bo,H.mt);
+ let mats=mats0;
  const sc=[0,0,0];for(const p of obj.P)for(let k=0;k<3;k++)sc[k]=Math.max(sc[k],Math.abs(p[k]));for(let k=0;k<3;k++)sc[k]=(sc[k]||1)*1.0001;
  /* UV reales (v invertida respecto al OBJ); uvScale = maximo, para usar todo el rango de 16 bits */
  let mu=0,mv=0;for(const t of obj.T){mu=Math.max(mu,t[0]);mv=Math.max(mv,1-t[1]);}
@@ -84,6 +85,9 @@ function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smo
    tri.forEach((v,j)=>{const k=v.join(',');if(!cur.has(k)){cur.set(k,vl.length);vl.push(v);}il.push(cur.get(k));});}
   flush();}
  if(!strips.length)throw new Error('El OBJ no tiene caras');
+ /* materiales: el OBJ puede usar mat1, mat2... y el donante tener menos. Sin entrada en la tabla el juego lee basura (arma inservible):
+    se amplia la tabla clonando el material 0 del donante (misma textura). */
+ {const nm0=Math.floor(mats0.length/16),need=Math.max(...strips.map(s=>s.mat))+1;if(need>nm0&&nm0>=1){mats=new Uint8Array(need*16);mats.set(mats0.slice(0,nm0*16),0);for(let k=nm0;k<need;k++)mats.set(mats0.slice(0,16),k*16);}}
  const ns=strips.length,mo=0x40,to=al(mo+ns*48,16),bo=to+ns*16,mt=bo+bone.length,md=al(mt+mats.length,16);
  const segs=[],hdr=[];let bodyLen=0;
  for(const s of strips){const dlsz=7*4+4+4,vs=al(dlsz,16),is=vs+s.vl.length*16,seg=new Uint8Array(al(is+s.il.length,16)),dv=new DataView(seg.buffer);
@@ -103,7 +107,7 @@ function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smo
  else if(eq(dh[0],dm[0])&&eq(dh[1],dm[1])&&eq(dh[2],dm[2]))hs=[sc[0],sc[1],sc[2],Math.max(...sc)];
  else{const m=Math.max(...sc);hs=[m,m,m,m];}
  hs.forEach((v,i)=>dv.setFloat32(12+i*4,v,true));
- dv.setUint16(28,ns,true);dv.setUint16(30,Math.max(H.matc,Math.max(...strips.map(s=>s.mat))+1),true);[mo,to,0,bo,mt,md].forEach((v,i)=>dv.setUint32(32+i*4,v,true));
+ dv.setUint16(28,ns,true);dv.setUint16(30,Math.max(H.matc,Math.floor(mats.length/16)),true);[mo,to,0,bo,mt,md].forEach((v,i)=>dv.setUint32(32+i*4,v,true));
  for(let i=0;i<ns;i++){const dmI=strips[i].dmesh,mh=dmI?DI.meshes[dmI].hdr.slice():mesh0.slice();const d2=new DataView(mh.buffer);for(let j=0;j<3;j++)d2.setFloat32(j*4,sc[j],true);d2.setFloat32(12,0,true);d2.setFloat32(16,uvs[0],true);d2.setFloat32(20,uvs[1],true);[dmI?DI.meshes[dmI].h0:1,dmI?DI.meshes[dmI].h1:0,1,i].forEach((v,j)=>d2.setUint16(40+j*2,v,true));out.set(mh,mo+i*48);
   const h=hdr[i],b=to+i*16,fl=DI.fl[h[0]]||[0,1];dv.setUint8(b,fl[0]);dv.setInt8(b+1,fl[1]);dv.setInt16(b+2,h[0],true);dv.setUint32(b+4,h[1],true);dv.setUint32(b+8,h[2],true);dv.setUint32(b+12,h[3],true);}
  out.set(bone,bo);out.set(mats,mt);let o=md;for(const s of segs){out.set(s,o);o+=s.length;}

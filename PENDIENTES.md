@@ -92,3 +92,4 @@
 - ZIP: boton "Descomprimir (ZIP)" saca modelo.obj, bloques originales, texturas PNG, informe, mod.ini. "Importar OBJ / ZIP" lo reempaqueta (obj + textura PNG).
 - Armas pesadas: "Ajustar al hueco" simplifica el modelo (agrupacion de vertices) hasta que quepa en el hueco del donante. El plugin sigue sin aceptar mods mayores que el hueco (la solucion real seria un DATA.BIN virtual con desplazamiento: pendiente, riesgo alto sin pruebas).
 - Capas/tiras: cada tira conserva los 2 bytes de cabecera del donante segun su material (antes siempre 0,1). Tabla de huesos completa. Sufijo _mN en el nombre del objeto = usar la malla N del donante (otros tipos de arma). Sin probar en el juego.
+- Fix materiales (2026-12-12): si el OBJ usa mat1, mat2... y el donante tiene menos materiales, la tabla se amplia clonando el material 0 (antes el juego leia basura y el arma quedaba inservible; ej. diamond.pac). Aplicado en taller_core.js, taller_pac.html y pmotool.py.
