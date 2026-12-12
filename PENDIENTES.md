@@ -93,3 +93,9 @@
 - Armas pesadas: "Ajustar al hueco" simplifica el modelo (agrupacion de vertices) hasta que quepa en el hueco del donante. El plugin sigue sin aceptar mods mayores que el hueco (la solucion real seria un DATA.BIN virtual con desplazamiento: pendiente, riesgo alto sin pruebas).
 - Capas/tiras: cada tira conserva los 2 bytes de cabecera del donante segun su material (antes siempre 0,1). Tabla de huesos completa. Sufijo _mN en el nombre del objeto = usar la malla N del donante (otros tipos de arma). Sin probar en el juego.
 - Fix materiales (2026-12-12): si el OBJ usa mat1, mat2... y el donante tiene menos materiales, la tabla se amplia clonando el material 0 (antes el juego leia basura y el arma quedaba inservible; ej. diamond.pac). Aplicado en taller_core.js, taller_pac.html y pmotool.py.
+
+## Analisis caza6.rec (Alfa) - 2026-12-12
+- Alfa funciona: tipo 42, maxHP 4400 (doble de 2200), tamano 1.4, la ira se mantiene (+0xBC8 baja de 1800 a 300 y se pone a 600 cada ~300 cuadros; sin fin hasta morir: demasiado?). Murio en el cuadro 8416 (~140 s).
+- Medidor de demonio de las dagas CONFIRMADO: 0x0964AD18 (0..100): +3 a +5 por golpe, -2 cada 60 cuadros, tope 100; baja de golpe (70->50) al gastarlo. 0x0964AD10 marca eventos de 1 cuadro (0x20000 / 0x40000).
+- mision.txt: columnas = mis[0..4] (A..E), tipo de monstruo (+0x62), HP, maxHP. D=1 con B=3 y luego B=4 al terminar; capturas se veran con HP>0.
+- Grabadora v2: reg 5 = zona 0x09FAC000..+0x8000 (dinero 0x09FAC8D4, bolsa 0x09FAF7FE, mision 0x09FB2B18..): para ver materiales, cofre y recompensas en la siguiente grabacion.

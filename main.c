@@ -2581,7 +2581,9 @@ static void enviar(unsigned int destino, int ancho, int formato)
 #define REC_AL   0x20000
 #define REC_MON  0xD00
 #define REC_MAX  (24 * 1024 * 1024)
-static unsigned int rec_sa[REC_AL / 4], rec_sm[REC_MON / 4], rec_st[8], rec_mp = 0;
+#define REC_B    0x09FAC000          /* zona de partida guardada: dinero, bolsa, cofre, mision (reg 5) */
+#define REC_BL   0x8000
+static unsigned int rec_sa[REC_AL / 4], rec_sm[REC_MON / 4], rec_st[8], rec_mp = 0, rec_sb[REC_BL / 4];
 static unsigned int rec_buf[3 * 1024];
 static int rec_fd = -1, rec_n = 0, rec_cuadro = 0, rec_auto = -1, rec_bytes = 0;
 static unsigned int rec_pad = 0, rec_pad_ant = 0xFFFFFFFF, rec_ana = 0, rec_ana_ant = 0xFFFFFFFF;
@@ -2634,6 +2636,11 @@ static void rec_iniciar(void)
         rec_sa[i] = w;
         if (w) rec_poner(0, REC_A + i * 4, w);
     }
+    for (i = 0; i < REC_BL / 4; i++) {
+        unsigned int w = *(volatile unsigned int *)(REC_B + i * 4);
+        rec_sb[i] = w;
+        if (w) rec_poner(5, REC_B + i * 4, w);
+    }
     est.grabar = 1;
     msg = "GRABANDO..."; msg_t = 60;
 }
@@ -2658,6 +2665,10 @@ static void grabadora(void)
     for (i = 0; i < REC_AL / 4; i++) {
         unsigned int w = *(volatile unsigned int *)(REC_A + i * 4);
         if (w != rec_sa[i]) { rec_sa[i] = w; rec_poner(0, REC_A + i * 4, w); }
+    }
+    for (i = 0; i < REC_BL / 4; i++) {                 /* reg 5: dinero, bolsa, cofre y mision */
+        unsigned int w = *(volatile unsigned int *)(REC_B + i * 4);
+        if (w != rec_sb[i]) { rec_sb[i] = w; rec_poner(5, REC_B + i * 4, w); }
     }
     {   unsigned int mp = monstruo;                    /* monstruo fijado: si cambia, foto nueva */
         if (mp != rec_mp) {
