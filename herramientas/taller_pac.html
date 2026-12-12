@@ -16,9 +16,9 @@ button.s,label.b.s{background:#3a3a46}input[type=text],input[type=number],select
 <label class="b" for="f1">Elegir archivo…</label><input id="f1" type="file" style="display:none">
 <div id="info" class="sub" style="margin:6px 0 0"></div></div>
 <div class="c"><h3>2. Modelo</h3>
-<button class="s" id="bObj">Exportar OBJ</button><button class="s" id="bRep">Informe (inspector)</button>
-<label class="b s" for="f2">Importar OBJ…</label><input id="f2" type="file" accept=".obj" style="display:none">
-<div style="margin-top:6px">Alinear con el donante <select id="aln" style="width:auto"><option value="1">Centrar (recomendado)</option><option value="2">Centrar y ajustar tamaño</option><option value="0">No tocar</option></select></div><div style="margin-top:6px"><label><input type="checkbox" id="smo" checked> Suavizar normales (recomendado: ahorra tamaño)</label></div><div style="margin-top:6px">Escala <input id="esc" type="number" step="0.1" value="1"> Ejes <input id="swp" type="text" value="xyz" style="width:55px"></div>
+<button class="s" id="bObj">Exportar OBJ</button><button class="s" id="bZip">📦 Descomprimir (ZIP)</button><button class="s" id="bRep">Informe (inspector)</button>
+<label class="b s" for="f2">Importar OBJ / ZIP…</label><input id="f2" type="file" accept=".obj,.zip" style="display:none">
+<div style="margin-top:6px">Alinear con el donante <select id="aln" style="width:auto"><option value="1">Centrar (recomendado)</option><option value="2">Centrar y ajustar tamaño</option><option value="0">No tocar</option></select></div><div style="margin-top:6px"><label><input type="checkbox" id="aju" checked> Ajustar al hueco: si el modelo pesa demasiado, se simplifica solo hasta que quepa</label></div><div style="margin-top:6px"><label><input type="checkbox" id="smo" checked> Suavizar normales (recomendado: ahorra tamaño)</label></div><div style="margin-top:6px">Escala <input id="esc" type="number" step="0.1" value="1"> Ejes <input id="swp" type="text" value="xyz" style="width:55px"></div>
 <div class="sub" style="margin:4px 0 0">Ejes: orden de x,y,z del OBJ hacia el juego (el largo del arma es Z). Blender Y-arriba: <b>xzY</b> o <b>xZy</b>. Los objetos llamados mat0, mat1… eligen el material.</div>
 <div id="partes" class="sub"></div></div>
 <div class="c"><h3>3. Texturas</h3><div id="texs" class="sub">Abre un .pac.</div>
@@ -103,20 +103,27 @@ function unir(obj,smooth){const P=[],T=[],Ns=[],map=new Map(),G={},acc=[];
    const fn=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];for(const k of ids){acc[k][0]+=fn[0];acc[k][1]+=fn[1];acc[k][2]+=fn[2];}}
   G[g].push(ids.map(k=>[k,k,k]));}}
  return{P,T,N:acc,G};}
-function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smooth!==false);const H=parsePMO(donor).H;
- const mesh0=donor.slice(H.mo,H.mo+48),mats=donor.slice(H.mt,H.md),bone=donor.slice(H.bo,H.mt).slice(0,16);
+/* Rasgos del donante que hay que respetar: por material, los dos bytes de cabecera de cada tira (capa/modo de dibujo) y,
+   por malla, su cabecera de 48 bytes (huesos a los que se une). Asi un arma con varias mallas/huesos no se rompe. */
+function donorInfo(donor){const H=parsePMO(donor).H,dv=new DataView(donor.buffer,donor.byteOffset,donor.byteLength);
+ const ns=((H.ro||H.bo)-H.to)/16,fl={},meshes=[];
+ for(let s=0;s<ns;s++){const b=H.to+s*16,mat=dv.getInt16(b+2,true);if(!(mat in fl))fl[mat]=[dv.getUint8(b),dv.getInt8(b+1)];}
+ for(let i=0;i<H.mc;i++){const b=H.mo+i*48;meshes.push({hdr:donor.slice(b,b+48),h0:dv.getUint16(b+40,true),h1:dv.getUint16(b+42,true)});}
+ return{H,fl,meshes};}
+function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smooth!==false);const DI=donorInfo(donor),H=DI.H;
+ const mesh0=donor.slice(H.mo,H.mo+48),mats=donor.slice(H.mt,H.md),bone=donor.slice(H.bo,H.mt);
  const sc=[0,0,0];for(const p of obj.P)for(let k=0;k<3;k++)sc[k]=Math.max(sc[k],Math.abs(p[k]));for(let k=0;k<3;k++)sc[k]=(sc[k]||1)*1.0001;
  /* UV reales (v invertida respecto al OBJ); uvScale = maximo, para usar todo el rango de 16 bits */
  let mu=0,mv=0;for(const t of obj.T){mu=Math.max(mu,t[0]);mv=Math.max(mv,1-t[1]);}
  const uvs=[Math.max(1,mu/1.99),Math.max(1,mv/1.99)];
  const strips=[];
- for(const gname of Object.keys(obj.G)){let cur=new Map(),vl=[],il=[];const mm=/mat(\d+)/.exec(gname),fm=/_f(\d)/.exec(gname);const mat=mm?+mm[1]:0,face=fm?(+fm[1])&1:0;
-  const flush=()=>{if(il.length)strips.push({mat,face,vl,il});cur=new Map();vl=[];il=[];};
+ for(const gname of Object.keys(obj.G)){let cur=new Map(),vl=[],il=[];const mm=/mat(\d+)/.exec(gname),fm=/_f(\d)/.exec(gname),dm_=/_m(\d+)/.exec(gname);const mat=mm?+mm[1]:0,face=fm?(+fm[1])&1:0,dmesh=dm_&&+dm_[1]<DI.meshes.length?+dm_[1]:0;
+  const flush=()=>{if(il.length)strips.push({mat,face,dmesh,vl,il});cur=new Map();vl=[];il=[];};
   for(const tri0 of obj.G[gname]){const tri=face?[tri0[0],tri0[2],tri0[1]]:tri0;const keys=tri.map(v=>v.join(','));const nw=new Set(keys.filter(k=>!cur.has(k)));if(cur.size+nw.size>maxv)flush();
    tri.forEach((v,j)=>{const k=v.join(',');if(!cur.has(k)){cur.set(k,vl.length);vl.push(v);}il.push(cur.get(k));});}
   flush();}
  if(!strips.length)throw new Error('El OBJ no tiene caras');
- const ns=strips.length,mo=0x40,to=al(mo+ns*48,16),bo=to+ns*16,mt=bo+16,md=al(mt+mats.length,16);
+ const ns=strips.length,mo=0x40,to=al(mo+ns*48,16),bo=to+ns*16,mt=bo+bone.length,md=al(mt+mats.length,16);
  const segs=[],hdr=[];let bodyLen=0;
  for(const s of strips){const dlsz=7*4+4+4,vs=al(dlsz,16),is=vs+s.vl.length*16,seg=new Uint8Array(al(is+s.il.length,16)),dv=new DataView(seg.buffer);
   [0x14000000,0x10000000,0x02000000|is,0x01000000|vs,0x12000b22,0x1d000000,0x9b000000|s.face,(0x04000000|(3<<16)|s.il.length),0x0b000000].forEach((w,i)=>dv.setUint32(i*4,w>>>0,true));
@@ -136,8 +143,8 @@ function buildPMO(donor,obj0,maxv,smooth){maxv=maxv||255;const obj=unir(obj0,smo
  else{const m=Math.max(...sc);hs=[m,m,m,m];}
  hs.forEach((v,i)=>dv.setFloat32(12+i*4,v,true));
  dv.setUint16(28,ns,true);dv.setUint16(30,Math.max(H.matc,Math.max(...strips.map(s=>s.mat))+1),true);[mo,to,0,bo,mt,md].forEach((v,i)=>dv.setUint32(32+i*4,v,true));
- for(let i=0;i<ns;i++){const mh=mesh0.slice();const d2=new DataView(mh.buffer);for(let j=0;j<3;j++)d2.setFloat32(j*4,sc[j],true);d2.setFloat32(12,0,true);d2.setFloat32(16,uvs[0],true);d2.setFloat32(20,uvs[1],true);[1,0,1,i].forEach((v,j)=>d2.setUint16(40+j*2,v,true));out.set(mh,mo+i*48);
-  const h=hdr[i],b=to+i*16;dv.setUint8(b,0);dv.setInt8(b+1,1);dv.setInt16(b+2,h[0],true);dv.setUint32(b+4,h[1],true);dv.setUint32(b+8,h[2],true);dv.setUint32(b+12,h[3],true);}
+ for(let i=0;i<ns;i++){const dmI=strips[i].dmesh,mh=dmI?DI.meshes[dmI].hdr.slice():mesh0.slice();const d2=new DataView(mh.buffer);for(let j=0;j<3;j++)d2.setFloat32(j*4,sc[j],true);d2.setFloat32(12,0,true);d2.setFloat32(16,uvs[0],true);d2.setFloat32(20,uvs[1],true);[dmI?DI.meshes[dmI].h0:1,dmI?DI.meshes[dmI].h1:0,1,i].forEach((v,j)=>d2.setUint16(40+j*2,v,true));out.set(mh,mo+i*48);
+  const h=hdr[i],b=to+i*16,fl=DI.fl[h[0]]||[0,1];dv.setUint8(b,fl[0]);dv.setInt8(b+1,fl[1]);dv.setInt16(b+2,h[0],true);dv.setUint32(b+4,h[1],true);dv.setUint32(b+8,h[2],true);dv.setUint32(b+12,h[3],true);}
  out.set(bone,bo);out.set(mats,mt);let o=md;for(const s of segs){out.set(s,o);o+=s.length;}
  return out;}
 /* ---- TMH: bloques de textura. Bloque: 0x20 cabecera, pixeles (swizzle 16x8 bytes, filas de al menos 16 bytes), cabecera de paleta 0x10 (tam,2,formato,ncolores) y paleta ---- */
@@ -169,7 +176,37 @@ function tmhEncode(t,bl,rgba){const bpp=bl.fmt==5?8:4,pal=tmhPal(t,bl),rb=rowByt
   if(best===undefined){let bd=1e18;best=0;for(let i=0;i<pal.length;i++){const q=pal[i],d=(q[0]-r)**2+(q[1]-g)**2+(q[2]-b)**2+((q[3]-a)**2)*.5;if(d<bd){bd=d;best=i;}}cache.set(key,best);}
   if(bpp==8)raw[y*rb+x]=best;else{const o=y*rb+(x>>1);raw[o]=(x&1)?(raw[o]&15)|(best<<4):(raw[o]&0xf0)|best;}}
  const sw=swz(raw,rb,hh),out=t.slice();out.set(sw.slice(0,bl.hp-bl.px),bl.px);return out;}
-void 0;//module.exports={alinear,pacSplit,pacBuild,parsePMO,toOBJ,readOBJ,buildPMO,tmhInfo,tmhDecode,tmhEncode};
+
+/* ---- Simplificar por agrupacion de vertices (rejilla) hasta que quepa en el hueco ---- */
+function simplificar(obj,celda){const key=p=>p.map(x=>Math.floor(x/celda)).join(','),cl=new Map(),rep=new Array(obj.P.length);
+ obj.P.forEach((p,i)=>{const k=key(p);let c=cl.get(k);if(!c){c={s:[0,0,0],n:0,id:cl.size};cl.set(k,c);}c.s[0]+=p[0];c.s[1]+=p[1];c.s[2]+=p[2];c.n++;rep[i]=c;});
+ const P=[...cl.values()].map(c=>c.s.map(x=>x/c.n));const G={};let tris=0;
+ for(const g of Object.keys(obj.G)){G[g]=[];for(const t of obj.G[g]){const a=rep[t[0][0]].id,b=rep[t[1][0]].id,c=rep[t[2][0]].id;if(a==b||b==c||a==c)continue;G[g].push(t.map(v=>[rep[v[0]].id,v[1],v[2]]));tris++;}}
+ return{P,T:obj.T,N:obj.N,G,tris};}
+/* construye y, si pasa de 'presupuesto' bytes, simplifica cada vez mas. Devuelve {pmo,nivel,tris} */
+function buildPMOAjustado(donor,obj,presupuesto,smooth,auto){let pmo=buildPMO(donor,obj,255,smooth),nivel=0;
+ if(!auto||pmo.length<=presupuesto)return{pmo,nivel,tris:null};
+ const b=bboxP(obj.P),diag=Math.hypot(b.mx[0]-b.mn[0],b.mx[1]-b.mn[1],b.mx[2]-b.mn[2]);let res=256,cur=obj;
+ for(let it=0;it<30;it++){res=Math.floor(res*.85);if(res<6)break;cur=simplificar(obj,diag/res);if(!cur.tris)break;
+  nivel++;try{pmo=buildPMO(donor,cur,255,smooth);}catch(e){break;}if(pmo.length<=presupuesto)return{pmo,nivel,tris:cur.tris};}
+ return{pmo,nivel,tris:cur.tris};}
+
+/* ---- ZIP minimo (sin comprimir al crear; al leer admite sin comprimir) ---- */
+const _crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
+function crc32(d){let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=_crcT[(c^d[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0;}
+function zipCrear(files){const enc=new TextEncoder(),chunks=[],cd=[];let off=0;
+ for(const f of files){const nm=enc.encode(f.name),d=f.data instanceof Uint8Array?f.data:enc.encode(f.data),crc=crc32(d);
+  const lh=new Uint8Array(30+nm.length),v=new DataView(lh.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x0800,true);v.setUint32(14,crc,true);v.setUint32(18,d.length,true);v.setUint32(22,d.length,true);v.setUint16(26,nm.length,true);lh.set(nm,30);
+  chunks.push(lh,d);const ch=new Uint8Array(46+nm.length),c=new DataView(ch.buffer);c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);ch.set(nm,46);cd.push(ch);off+=lh.length+d.length;}
+ const cdl=cd.reduce((a,x)=>a+x.length,0),end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cdl,true);e.setUint32(16,off,true);
+ const all=[...chunks,...cd,end],out=new Uint8Array(all.reduce((a,x)=>a+x.length,0));let o=0;for(const x of all){out.set(x,o);o+=x.length;}return out;}
+async function zipLeer(buf){const dv=new DataView(buf.buffer,buf.byteOffset,buf.byteLength),dec=new TextDecoder(),res={};let e=buf.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('ZIP no valido');
+ const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);
+ for(let i=0;i<n;i++){if(dv.getUint32(p,true)!==0x02014b50)break;const met=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),nm=dec.decode(buf.slice(p+46,p+46+nl));p+=46+nl+xl+cl;
+  const ln=dv.getUint16(lo+26,true),lx=dv.getUint16(lo+28,true),ds=lo+30+ln+lx,raw=buf.slice(ds,ds+cs);
+  if(met===0)res[nm]=raw;else if(met===8){const st=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));res[nm]=new Uint8Array(await new Response(st).arrayBuffer());}}
+ return res;}
+void 0;//module.exports
 
 let orig=null,parts=null,pmoParts=null,tmh=null,cap=0,mode='orig',nombre='arma.pac';
 const $=id=>document.getElementById(id),st=m=>$('st').textContent=m;
@@ -215,8 +252,28 @@ function informe(){const ps=pacSplit(orig);let o='Archivo '+nombre+' '+orig.leng
  return o;}
 $('bRep').onclick=()=>{if(!orig)return st('Abre un .pac primero');dl(nombre.replace(/\.\w+$/,'')+'_informe.txt',informe(),'application/octet-stream');};
 $('bObj').onclick=()=>{if(!parts)return st('Abre un .pac primero');dl(nombre.replace(/\.\w+$/,'')+'.obj',toOBJ(parts),'application/octet-stream');};
-$('f2').onchange=async e=>{const f=e.target.files[0];if(!f||!orig)return st('Abre primero un .pac donante');try{const obj=readOBJ(await f.text(),+$('esc').value||1,$('swp').value||'xyz');
- const ps=pacSplit(orig);const dp=parsePMO(ps[0]).parts;const al2=alinear(obj,dp,+$('aln').value);pmoParts=buildPMO(ps[0],obj,255,$('smo').checked);parts=parsePMO(pmoParts).parts;mostrar(parts);$('partes').textContent='Nuevo modelo: '+parts.length+' mallas, '+parts.reduce((a,m)=>a+m.V.length,0)+' vértices';tamano();st('✅ OBJ convertido');}catch(x){st('❌ '+x.message);}};
+async function importarObj(text){const obj=readOBJ(text,+$('esc').value||1,$('swp').value||'xyz');
+ const ps=pacSplit(orig);const dp=parsePMO(ps[0]).parts;alinear(obj,dp,+$('aln').value);
+ const resto=pacBuild([new Uint8Array(0),ps[1],tmhOut||ps[2],...ps.slice(3)]).length,pres=cap-resto;
+ const r=buildPMOAjustado(ps[0],obj,pres,$('smo').checked,$('aju').checked);
+ pmoParts=r.pmo;parts=parsePMO(pmoParts).parts;mostrar(parts);
+ $('partes').textContent='Nuevo modelo: '+parts.length+' mallas, '+parts.reduce((a,m)=>a+m.V.length,0)+' vértices'+(r.nivel?' · simplificado (nivel '+r.nivel+', '+r.tris+' triángulos) para que quepa':'');
+ tamano();}
+$('f2').onchange=async e=>{const f=e.target.files[0];if(!f||!orig)return st('Abre primero un .pac donante');try{
+ if(/\.zip$/i.test(f.name)){const z=await zipLeer(new Uint8Array(await f.arrayBuffer()));const on=Object.keys(z).find(k=>/\.obj$/i.test(k));if(!on)throw new Error('El ZIP no trae .obj');
+  const pn=Object.keys(z).find(k=>/textura\d*\.png$/i.test(k));
+  if(pn&&tmh){const i=+(/textura(\d+)/i.exec(pn)||[0,0])[1],bl=tmhInfo(tmhOut||tmh)[i];if(bl){const im=await createImageBitmap(new Blob([z[pn]],{type:'image/png'}));const c=document.createElement('canvas');c.width=bl.w;c.height=bl.h;const x=c.getContext('2d');x.drawImage(im,0,0,bl.w,bl.h);tmhOut=tmhEncode(tmhOut||tmh,bl,x.getImageData(0,0,bl.w,bl.h).data);tmh=tmhOut;texturas();}}
+  await importarObj(new TextDecoder().decode(z[on]));st('✅ ZIP importado (modelo'+(pn?' + textura':'')+')');}
+ else{await importarObj(await f.text());st('✅ OBJ convertido');}}catch(x){st('❌ '+x.message);}};
+$('bZip').onclick=async()=>{if(!orig)return st('Abre un .pac primero');try{const ps=pacSplit(orig),base=nombre.replace(/\.\w+$/,''),files=[];
+ files.push({name:'modelo.obj',data:toOBJ(parsePMO(ps[0]).parts)});
+ ps.forEach((p,i)=>files.push({name:'bloque'+i+(p[0]==0x70?'.pmo':String.fromCharCode(...p.slice(0,4)).startsWith('.TMH')?'.tmh':'.bin'),data:p}));
+ if(tmh){const info=tmhInfo(tmhOut||tmh);for(let i=0;i<info.length;i++){const rgba=tmhDecode(tmhOut||tmh,info[i]);if(!rgba)continue;const c=document.createElement('canvas');c.width=info[i].w;c.height=info[i].h;c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba),info[i].w,info[i].h),0,0);
+  const bl=await new Promise(r=>c.toBlob(r));files.push({name:'textura'+i+'.png',data:new Uint8Array(await bl.arrayBuffer())});}}
+ files.push({name:'informe.txt',data:informe()});
+ files.push({name:'mod.ini',data:'; copia tu .pac a mods/e<ID>.pac\nType EquipLS\n'});
+ files.push({name:'LEEME.txt',data:'modelo.obj = malla (objetos s<tira>_f<capa>_mat<material>; _mN al final del nombre = usar la malla N del donante)\ntexturaN.png = textura (editala y vuelve a importar este ZIP o el PNG)\nbloqueN.* = bloques originales del .pac\nPara reempaquetar: abre un .pac donante en el Taller, elige Importar OBJ / ZIP con este ZIP.\n'});
+ dl(base+'_desempaquetado.zip',zipCrear(files),'application/zip');st('✅ ZIP creado con '+files.length+' archivos');}catch(x){st('❌ '+x.message);}};
 $('f3').onchange=async e=>{const f=e.target.files[0];if(!f||!tmh)return st('Abre primero un .pac con textura');try{const i=+$('tsel').value,bl=tmhInfo(tmhOut||tmh)[i];
  const im=await createImageBitmap(f);const c=document.createElement('canvas');c.width=bl.w;c.height=bl.h;const x=c.getContext('2d');x.drawImage(im,0,0,bl.w,bl.h);
  const rgba=x.getImageData(0,0,bl.w,bl.h).data;tmhOut=tmhEncode(tmhOut||tmh,bl,rgba);tmh=tmhOut;texturas();mostrar(parts);tamano();st('✅ Textura #'+i+' reemplazada');}catch(x){st('❌ '+x.message);}};

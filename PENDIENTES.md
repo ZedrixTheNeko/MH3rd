@@ -87,3 +87,8 @@
 ## Monstruo Alfa - 2026-12-12
 - DEPURAR > MONSTRUO ALFA (NO / 15% / 100%). El monstruo principal, recien aparecido, se vuelve Alfa: vida x2 (+0x288/+0x246, tope 32000), tamano x1.4 (+0xD0, si MODS no fija otro), ira extendida (+0xBC8 si +0xBCA activo; sin verificar), pega 50% mas (multiplicador del gancho x384/256), etiqueta ALFA en la barra de jefe. Premio al terminar: +8000 z y 400 XP de la clase.
 - No hecho: velocidad del monstruo (direccion desconocida) y mas materiales (tabla de drops no hallada).
+
+## Taller PAC v2 - 2026-12-12
+- ZIP: boton "Descomprimir (ZIP)" saca modelo.obj, bloques originales, texturas PNG, informe, mod.ini. "Importar OBJ / ZIP" lo reempaqueta (obj + textura PNG).
+- Armas pesadas: "Ajustar al hueco" simplifica el modelo (agrupacion de vertices) hasta que quepa en el hueco del donante. El plugin sigue sin aceptar mods mayores que el hueco (la solucion real seria un DATA.BIN virtual con desplazamiento: pendiente, riesgo alto sin pruebas).
+- Capas/tiras: cada tira conserva los 2 bytes de cabecera del donante segun su material (antes siempre 0,1). Tabla de huesos completa. Sufijo _mN en el nombre del objeto = usar la malla N del donante (otros tipos de arma). Sin probar en el juego.
