@@ -381,6 +381,13 @@ static int s_dash_cd = 0, s_dash_f = 0;      /* dash del Samurai: recarga y cuad
 static int en_caceria(void);
 
 /* un solo sitio decide la velocidad; si el juego pone otra, no se toca */
+static int lucky_attr(int tipo);
+static float lucky_vel(void);
+static void lucky_vida(void);
+static void lucky_tick(void);
+static void lucky_hab(int k);
+static int lucky_golpe(int dmg);
+static void lucky_reroll(void);
 static void velocidad(void)
 {
     static float puesto = 1.0f;
@@ -570,13 +577,6 @@ static void cobrar_logro(int i)
     revisar_logros();
 }
 
-static int lucky_attr(int tipo);
-static float lucky_vel(void);
-static void lucky_vida(void);
-static void lucky_tick(void);
-static void lucky_hab(int k);
-static int lucky_golpe(int dmg);
-static void lucky_reroll(void);
 /* vida y aguante maximos: base del juego mas las mejoras del gremio puesto */
 static void aplicar_mejoras(void)
 {
