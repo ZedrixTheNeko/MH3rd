@@ -371,6 +371,8 @@ static int recolectando = 0;        /* manteniendo circulo, quieto */
 #define CAM_YAW   0x09F4E3A0
 #define CAM_YAW2  0x09F4E3A2
 #define CAM_HD    0x09F4E3B8
+#define JUG_DIR_X       (*(volatile float *)0x09649900)   /* direccion a la que MIRA el cazador (verificada con grabacion: coincide con el movimiento) */
+#define JUG_DIR_Z       (*(volatile float *)0x09649908)
 #define JUG_MIRA_X      (*(volatile float *)0x096498E0)   /* vector de direccion a la que mira (sin trig) */
 #define JUG_MIRA_Z      (*(volatile float *)0x096498E8)
 #define VEL_RECOGER     2.0f
@@ -1143,14 +1145,14 @@ static float a_tx = 0, a_tz = 0;
 static int a_tp = 0, a_elec = 0;      /* a_elec: los kunais de este lanzamiento electrocutan (50 % de suerte en Modo Sombra) */
 static void asesino_kawarimi(void)
 {
-    float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
+    float mx = JUG_DIR_X, mz = JUG_DIR_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
     if (mm > 0.01f) { float k = raiz(mm); dx = -mx / k * 85.0f; dz = -mz / k * 85.0f; }   /* hacia atras, aunque el vector no sea unitario */
     else {                                               /* sin vector de mirada: contra tu movimiento; si no, hacia atras fijo */
         float vx = JUG_POSX - s_ult_x, vz = JUG_POSZ - s_ult_z, vv = vx * vx + vz * vz;
         if (vv > 1.0f) { float k = raiz(vv); dx = -vx / k * 85.0f; dz = -vz / k * 85.0f; }
         else dx = 85.0f;
     }
-    if (est.a_danza > 0) { dx *= 1.6f; dz *= 1.6f; est.a_ult = 900; }   /* Modo Sombra: esquive mucho mas largo + 15 s de ultravelocidad */
+    if (est.a_danza > 0) { dx *= 2.5f; dz *= 2.5f; est.a_ult = 900; }   /* Modo Sombra: esquive mucho mas largo + 15 s de ultravelocidad */
     a_tx = JUG_POSX + dx * 3.0f; a_tz = JUG_POSZ + dz * 3.0f;   /* destino: se fija varios cuadros para vencer el retroceso del golpe */
     a_tp = est.a_danza > 0 ? 6 : 14;
     est.a_humo = 24;
@@ -1219,12 +1221,14 @@ static void asesino_hab(int cual)
         if (JUG_AGUANTE < 30 && est.a_danza <= 0) { msg = "FALTA AGUANTE"; msg_t = 30; return; }
         if (n > 4.0f && n < 640000.0f) { k = raiz(n); dx /= k; dz /= k; s_dash_ok = 1; }
         else {
-            float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz;
+            float mx = JUG_DIR_X, mz = JUG_DIR_Z, mm = mx * mx + mz * mz;
             if (mm < 0.01f) { msg = "DASH: SIN DIRECCION"; msg_t = 30; return; }
             k = raiz(mm); dx = mx / k; dz = mz / k; s_dash_ok = 0;
         }
         if (est.a_danza > 0) {                           /* Modo Sombra: teletransporte hacia delante + 5 s de ultravelocidad */
-            a_tx = JUG_POSX + dx * 380.0f; a_tz = JUG_POSZ + dz * 380.0f; a_tp = 3;
+            float fx = JUG_DIR_X, fz = JUG_DIR_Z, ff = fx * fx + fz * fz;
+            if (ff > 0.01f) { k = raiz(ff); dx = fx / k; dz = fz / k; }   /* hacia donde mira el cazador */
+            a_tx = JUG_POSX + dx * 650.0f; a_tz = JUG_POSZ + dz * 650.0f; a_tp = 3;
             est.a_humo = 24; est.a_ult = 300; est.a_cd[2] = 60; est.temblor = 10;
             msg = "SALTO DE SOMBRA!"; msg_t = 35;
             return;
