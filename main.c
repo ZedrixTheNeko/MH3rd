@@ -1137,7 +1137,12 @@ static int a_tp = 0;
 static void asesino_kawarimi(void)
 {
     float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz, dx = 0, dz = 0;
-    if (mm > 0.25f && mm < 4.0f) { dx = -mx * 85.0f; dz = -mz * 85.0f; }
+    if (mm > 0.01f) { float k = raiz(mm); dx = -mx / k * 85.0f; dz = -mz / k * 85.0f; }   /* hacia atras, aunque el vector no sea unitario */
+    else {                                               /* sin vector de mirada: contra tu movimiento; si no, hacia atras fijo */
+        float vx = JUG_POSX - s_ult_x, vz = JUG_POSZ - s_ult_z, vv = vx * vx + vz * vz;
+        if (vv > 1.0f) { float k = raiz(vv); dx = -vx / k * 85.0f; dz = -vz / k * 85.0f; }
+        else dx = 85.0f;
+    }
     a_tx = JUG_POSX + dx * 3.0f; a_tz = JUG_POSZ + dz * 3.0f;   /* destino: se fija varios cuadros para vencer el retroceso del golpe */
     a_tp = 14;
     est.a_humo = 24;
