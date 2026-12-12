@@ -33,7 +33,8 @@ static const char *msg = 0;
 static void guardar_ajustes(void)
 {
     unsigned char a[16] = { est.ver_barra, est.ver_dano, est.ver_combo, est.abajo, est.recoger,
-                            est.gremio, est.zona, est.rapida, est.mod[0], est.mod[1], est.mod[2], est.mod[3], est.mod[4] };
+                            est.gremio, est.zona, est.rapida, est.mod[0], est.mod[1], est.mod[2], est.mod[3], est.mod[4],
+                            est.mod[5], est.mod[6], est.mod[7] };
     int f = sceIoOpen(RUTA "datos/" "ajustes.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, a, 16); sceIoClose(f); }
 }
@@ -49,6 +50,7 @@ static void cargar_ajustes(void)
     est.rapida = a[7] != 0;
     est.mod[0] = a[8] % 3; est.mod[1] = a[9] & 3;
     est.mod[2] = a[10] != 0; est.mod[3] = a[11] != 0; est.mod[4] = a[12] != 0;
+    est.mod[5] = a[13] % 3; est.mod[6] = a[14] % 5; est.mod[7] = a[15] & 7;
 }
 
 static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
@@ -366,6 +368,9 @@ static int recolectando = 0;        /* manteniendo circulo, quieto */
 #define JUG_POSX        (*(volatile float *)0x09649C20)
 #define JUG_POSY         (*(volatile float *)0x09649C24)
 #define JUG_POSZ        (*(volatile float *)0x09649C28)
+#define CAM_YAW   0x09F4E3A0
+#define CAM_YAW2  0x09F4E3A2
+#define CAM_HD    0x09F4E3B8
 #define JUG_MIRA_X      (*(volatile float *)0x096498E0)   /* vector de direccion a la que mira (sin trig) */
 #define JUG_MIRA_Z      (*(volatile float *)0x096498E8)
 #define VEL_RECOGER     2.0f
@@ -2402,6 +2407,14 @@ static void grabadora(void)
         nv[4] = (unsigned int)est.s_ctr; nv[5] = (unsigned int)est.gremio;
         for (i = 0; i < 6; i++) if (nv[i] != dg[i]) { dg[i] = nv[i]; rec_poner(3, i * 4, nv[i]); }
     }
+    {   /* camara (reg 4): objeto de camara 0x09F4E3A0..+0x40 y ojo/objetivo 0x09F4F0E0..+0x20 */
+        static unsigned int cm[24];
+        for (i = 0; i < 24; i++) {
+            unsigned int a = i < 16 ? CAM_YAW + i * 4 : 0x09F4F0E0 + (i - 16) * 4;
+            unsigned int w = *(volatile unsigned int *)a;
+            if (w != cm[i]) { cm[i] = w; rec_poner(4, a, w); }
+        }
+    }
     est.grab_kb = (rec_bytes + rec_n * 4) / 1024;
     if (rec_bytes + rec_n * 4 > REC_MAX) { rec_parar(); msg = "GRABACION LLENA"; msg_t = 120; }
 }
@@ -2773,7 +2786,7 @@ static void botones(SceCtrlData *pad, int num)
                         est.cursor = t < 0 ? 0 : t >= N_LOG ? N_LOG - 1 : t;
                     }
                 } else if (p == 7) {
-                    static const int NM[5] = { 3, 4, 2, 2, 2 };
+                    static const int NM[8] = { 3, 4, 2, 2, 2, 3, 5, 8 };
                     est.mod[c] = (est.mod[c] + NM[c] + paso) % NM[c];
                     guardar_ajustes();
                 } else if (p != 3) { }
@@ -2875,9 +2888,45 @@ static void botones(SceCtrlData *pad, int num)
     }
 }
 
+/* ===== CAMARA (experimental): parametros del objeto de camara del juego (hallados en estados de RAM):
+   0x09F4E3A0/A2 = giro (u16, 65536 por vuelta; ojo = objetivo + (sin, cos)), 0x09F4E3B8 = distancia horizontal (float) ===== */
+static unsigned int cam_atan(float y, float x)       /* atan2 aproximado en 65536 por vuelta */
+{
+    float ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, a, r;
+    int inv;
+    if (ax < 1e-6f && ay < 1e-6f) return 0;
+    inv = ay > ax;
+    a = inv ? ax / ay : ay / ax;
+    r = a * (0.9724f - 0.1919f * a * a);              /* atan(a) en radianes */
+    if (inv) r = 1.5707963f - r;
+    if (x < 0) r = 3.1415927f - r;
+    if (y < 0) r = -r;
+    return (unsigned int)((int)(r * 10430.378f)) & 0xFFFF;
+}
+
+static void camara_mod(void)
+{
+    static const float DM[5] = { 1.0f, 0.5f, 1.5f, 2.0f, 3.0f };
+    volatile float *hd = (volatile float *)CAM_HD;
+    float h0 = *hd;
+    if (!est.en_caza || (!est.mod[5] && !est.mod[6])) return;
+    if (!(h0 > 0.5f && h0 < 3000.0f)) return;         /* el objeto de camara no parece valido */
+    if (est.mod[5]) {
+        float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, mm = mx * mx + mz * mz;
+        if (mm > 0.01f) {
+            unsigned int y = (cam_atan(-mx, -mz) + (unsigned int)est.mod[7] * 8192) & 0xFFFF;
+            *(volatile unsigned short *)CAM_YAW = (unsigned short)y;
+            *(volatile unsigned short *)CAM_YAW2 = (unsigned short)y;
+        }
+    }
+    if (est.mod[5] == 2) *hd = 4.0f;
+    else if (est.mod[6]) *hd = h0 * DM[est.mod[6] % 5];
+}
+
 static int hook_peek(SceCtrlData *pad, int count)
 {
     int r = sceCtrlPeekBufferPositive(pad, count);
+    camara_mod();
     if (r > 0) botones(pad, r);
     return r;
 }
@@ -2885,6 +2934,7 @@ static int hook_peek(SceCtrlData *pad, int count)
 static int hook_read(SceCtrlData *pad, int count)
 {
     int r = sceCtrlReadBufferPositive(pad, count);
+    camara_mod();
     if (r > 0) botones(pad, r);
     return r;
 }

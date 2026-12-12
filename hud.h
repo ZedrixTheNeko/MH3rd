@@ -177,7 +177,7 @@ typedef struct {
     int obj_n, obj_i, obj_t, obj_fijo;     /* cambio de objetivo */
     const char *obj_nombre;
     int d_golpes, d_bloq, d_filo, diff_n;  /* depuracion */
-    int mod[5];                            /* MODS: sexo, tamano, sin viento, sin hambre, sin frio */
+    int mod[8];                            /* MODS: sexo, tamano, sin viento, sin hambre, sin frio, camara modo/dist/giro */
     int grabar, grab_kb;                   /* grabadora de caza: activa y KB escritos */
     int g_med, g_modo, g_barrera, g_bar_max, g_bar_t, g_lleno_t, g_suelta, g_libre, g_cel, g_choque, g_ult;   /* guardian */
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
@@ -839,7 +839,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[8] = { 3, 3, 7, 2, 6, 37, 2, 5 };
+static const int FILAS[8] = { 3, 3, 7, 2, 6, 37, 2, 8 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -1137,17 +1137,24 @@ static void logros_tab(Lienzo *l, Estado *e, int onda)
 /* pestana MODS: ajustes verificados con trucos CWCheat (solo en el pueblo; se aplican en la cacería) */
 static void mods_tab(Lienzo *l, Estado *e, int onda)
 {
-    static const char *const N[5] = { "SEXO DEL PERSONAJE", "TAMANO DEL MONSTRUO", "SIN VIENTO", "SIN HAMBRE", "SIN FRIO" };
+    static const char *const N[8] = { "SEXO DEL PERSONAJE", "TAMANO DEL MONSTRUO", "SIN VIENTO", "SIN HAMBRE", "SIN FRIO",
+        "CAMARA", "CAMARA DISTANCIA", "CAMARA GIRO" };
     static const char *const SX[3] = { "NO TOCAR", "HOMBRE", "MUJER" };
     static const char *const TM[4] = { "NORMAL", "X1.5", "X1.75", "X2" };
-    static const char *const AY[5] = { "CAMBIA EL SEXO (RECARGA EL JUEGO SI NO SE VE)", "EL JEFE CRECE: MAS GRANDE, MAS ESPECTACULAR",
-        "EL AIRE DE LOS MONSTRUOS NO TE EMPUJA", "LA COMIDA NO BAJA CON EL TIEMPO", "SIN FRIO EN LA MONTANA NEVADA" };
-    static const unsigned char IC[5] = { I_OJO, I_ESPADA, I_RUEDA, I_GOTA, I_LLAMA };
+    static const char *const CM[3] = { "NORMAL", "DETRAS FIJA", "1RA PERSONA" };
+    static const char *const CD[5] = { "NORMAL", "X0.5", "X1.5", "X2", "X3" };
+    static const char *const CG[8] = { "0", "45", "90", "135", "180", "225", "270", "315" };
+    static const char *const AY[8] = { "CAMBIA EL SEXO (RECARGA EL JUEGO SI NO SE VE)", "EL JEFE CRECE: MAS GRANDE, MAS ESPECTACULAR",
+        "EL AIRE DE LOS MONSTRUOS NO TE EMPUJA", "LA COMIDA NO BAJA CON EL TIEMPO", "SIN FRIO EN LA MONTANA NEVADA",
+        "EXPERIMENTAL: FIJA LA CAMARA DETRAS O EN 1RA PERSONA", "EXPERIMENTAL: ACERCA O ALEJA LA CAMARA",
+        "EXPERIMENTAL: GIRO RESPECTO A LA ESPALDA (EN DETRAS FIJA)" };
+    static const unsigned char IC[8] = { I_OJO, I_ESPADA, I_RUEDA, I_GOTA, I_LLAMA, I_OJO, I_OJO, I_OJO };
     int i;
-    for (i = 0; i < 5; i++) {
-        int y = 81 + i * 17, sel = i == e->cursor;
+    for (i = 0; i < 8; i++) {
+        int y = 77 + i * 14, sel = i == e->cursor;
         unsigned int c = sel ? RGB(255,255,225) : RGB(180,170,155);
-        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : e->mod[i] ? "SI" : "NO";
+        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : i == 5 ? CM[e->mod[5] % 3] :
+                        i == 6 ? CD[e->mod[6] % 5] : i == 7 ? CG[e->mod[7] & 7] : e->mod[i] ? "SI" : "NO";
         int d = sel ? onda / 6 : 0;
         icono(l, 78, y - 1, IC[i], 1, sel ? RGB(255,220,100) : RGB(180,150,80));
         if (sel) trazo(l, 95, y + 1, N[i], 1, RGB(30,8,6));
@@ -1156,7 +1163,7 @@ static void mods_tab(Lienzo *l, Estado *e, int onda)
         texto(l, 345 - largo(v) * 3, y, v, 1, c);
         texto(l, 386 + d, y, ">", 1, sel ? c : RGB(110,95,70));
     }
-    centrado(l, 196, AY[e->cursor % 5], 1, RGB(255,200,90));
+    centrado(l, 196, AY[e->cursor % 8], 1, RGB(255,200,90));
     centrado(l, 210, "SE GUARDAN SOLOS. NO USES LOS MISMOS TRUCOS EN EL .INI", 1, RGB(160,150,135));
 }
 
