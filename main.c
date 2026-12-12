@@ -2408,9 +2408,10 @@ static void grabadora(void)
         for (i = 0; i < 6; i++) if (nv[i] != dg[i]) { dg[i] = nv[i]; rec_poner(3, i * 4, nv[i]); }
     }
     {   /* camara (reg 4): objeto de camara 0x09F4E3A0..+0x40 y ojo/objetivo 0x09F4F0E0..+0x20 */
-        static unsigned int cm[24];
-        for (i = 0; i < 24; i++) {
-            unsigned int a = i < 16 ? CAM_YAW + i * 4 : 0x09F4F0E0 + (i - 16) * 4;
+        static unsigned int cm[244];
+        for (i = 0; i < 244; i++) {
+            unsigned int a = i < 16 ? CAM_YAW + i * 4 : i < 24 ? 0x09F4F0E0 + (i - 16) * 4 :
+                             i < 116 ? 0x09F4E1D0 + (i - 24) * 4 : 0x09F4E3C0 + (i - 116) * 4;
             unsigned int w = *(volatile unsigned int *)a;
             if (w != cm[i]) { cm[i] = w; rec_poner(4, a, w); }
         }
