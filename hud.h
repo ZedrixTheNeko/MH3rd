@@ -160,6 +160,7 @@ typedef struct {
     int rapida;                 /* recoleccion rapida si/no */
     int menu_caza, pag;         /* menu reducido de caza */
     int s_dash;                                  /* recarga del dash (cuadros) */
+    int alfa, alfa_on;   /* monstruo alfa: opcion de depuracion (0 no, 1 15%, 2 100%) y estado */
     int l_hab[4], l_cd[4], l_act[4], l_at[3], l_av[3], l_bm[2], l_anim, l_re, l_suerte, l_jack, l_oro, l_rolled;   /* lucky */
     int a_ritmo, a_fant, a_danza, a_kuni, a_sang, a_humo, a_bomba, a_expl, a_cd[3], a_ult;   /* asesino: ritmo 0-100 y habilidades (cuadros) */
     int s_aura, s_aura_t, s_aura_dur;            /* aura del Samurai: nivel 0-3 (blanca, amarilla, roja), cuadros restantes y total */
@@ -328,6 +329,7 @@ static void panel_jefe(Lienzo *l, Estado *e)
     texto(l, 84 - largo(t) * 3, y, t, 1, RGB(255,235,210));
 
     texto(l, x + 3, y - 11, e->nombre, 1, RGB(10,8,8));
+    if (e->alfa_on) texto(l, x + w - 30, y - 11, "ALFA", 1, (e->reloj & 8) ? RGB(255,225,90) : RGB(255,140,40));
     texto(l, x + 2, y - 12, e->nombre, 1, RGB(255,225,150));
     p = numero(t, e->hp); *p++ = '/'; numero(p, e->max);
     texto(l, x + w - largo(t) * 6, y - 12, t, 1, RGB(255,255,255));
@@ -853,7 +855,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[8] = { 3, 3, 7, 2, 6, 37, 2, 8 };
+static const int FILAS[8] = { 3, 3, 7, 3, 6, 37, 2, 8 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -1189,13 +1191,13 @@ static void menu(Lienzo *l, Estado *e)
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
         { "GREMIO", "VIDA", "AGUANTE", "DRENAR", "DURACION FURIA", "DANO FURIA",
           "REINICIAR PUNTOS" },
-        { "VER VALORES", "NIVEL PRUEBA" },
+        { "VER VALORES", "NIVEL PRUEBA", "MONSTRUO ALFA" },
         { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO", "FRENESI", "LUNA CARMESI" }, { "" } };
     static const unsigned char ICO[6][7] = {
         { I_VIDA, I_LLAMA, I_ESPADA },
         { I_GOTA, I_RAYO, I_OJO },
         { I_ESCUDO, I_VIDA, I_RAYO, I_GOTA, I_RELOJ, I_LLAMA, I_REINICIO },
-        { I_OJO, I_ESCUDO },
+        { I_OJO, I_ESCUDO, I_LLAMA },
         { I_LLAMA, I_ESPADA, I_GOTA, I_VIDA, I_RAYO, I_OJO }, { 0 } };
     static const char *const BOT[2] = { "SELECT TRIANGULO", "SELECT CIRCULO" };
     static int ult = 0, abre = 0, quieto = 0, antes = -1, sy = 0;
@@ -1339,7 +1341,7 @@ static void menu(Lienzo *l, Estado *e)
         else if (p == 1) v = i == 0 ? (e->recoger ? "SI" : "NO") :
                         i == 1 ? (e->rapida ? "SI" : "NO") :
                         e->zona == 0 ? "NO" : e->zona == 1 ? "A" : "B";
-        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") :
+        else if (p == 3) v = i == 0 ? (e->ver_valores ? "SI" : "NO") : i == 2 ? (e->alfa == 2 ? "100%" : e->alfa == 1 ? "15%" : "NO") :
                  e->prueba == 5 ? "5" : e->prueba == 10 ? "10" : e->prueba == 15 ? "15" :
                  e->prueba == 20 ? "20" : "NO";
         else if (p == 2 && i == 0) v = GREMIOS[e->gremio];

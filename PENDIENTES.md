@@ -83,3 +83,7 @@
 - 12% por hueco de bendicion (triple dano, dano a zenny al final) o maldicion (-7% vida/defensa/dano/velocidad).
 - SELECT+TRI/CIR/CUAD/CRUZ usa las habilidades; SELECT+L repite la tirada (1 vez). Barra de suerte: cada 34 golpes tira un 7% de JACKPOT 777 (dano x7 5 s).
 - Animacion tragaperras 5 s. Sin probar. Falta: karma, habilidad nv20 "Suerte 777", habilidades reales de otras clases (ahora son versiones simples).
+
+## Monstruo Alfa - 2026-12-12
+- DEPURAR > MONSTRUO ALFA (NO / 15% / 100%). El monstruo principal, recien aparecido, se vuelve Alfa: vida x2 (+0x288/+0x246, tope 32000), tamano x1.4 (+0xD0, si MODS no fija otro), ira extendida (+0xBC8 si +0xBCA activo; sin verificar), pega 50% mas (multiplicador del gancho x384/256), etiqueta ALFA en la barra de jefe. Premio al terminar: +8000 z y 400 XP de la clase.
+- No hecho: velocidad del monstruo (direccion desconocida) y mas materiales (tabla de drops no hallada).

@@ -320,8 +320,14 @@ static void suma_s(int k, int n) { if (est.lg.s[k] < 2000000000 - n) est.lg.s[k]
 static void sube_max(int k, int v) { if (v > est.lg.s[k]) { est.lg.s[k] = v; lg_sucio = 1; } }
 
 /* una presa cae (abatida o capturada) */
+static void dar_xp(int gi, int xp);
 static void fin_caza(int captura)
 {
+    if (est.alfa_on) {                                   /* premio del monstruo alfa */
+        if (DINERO >= 0 && DINERO < 9990000) DINERO += 8000;
+        dar_xp(est.gremio, 400);
+        msg = "PREMIO ALFA: +8000 Z"; msg_t = 120;
+    }
     suma_s(S_CAZAS, 1);
     suma_s(captura ? S_CAPTURAS : S_ABATIDAS, 1);
     if (rango_caza(est.tiempo / 30, est.max_combo)[0] == 'S') suma_s(S_RANGOS, 1);
@@ -388,6 +394,7 @@ static void lucky_tick(void);
 static void lucky_hab(int k);
 static int lucky_golpe(int dmg);
 static void lucky_reroll(void);
+static void alfa_tick(void);
 static void velocidad(void)
 {
     static float puesto = 1.0f;
@@ -626,7 +633,7 @@ static volatile unsigned int hp_dat[4] __attribute__((aligned(16))) = { 256, 0, 
 static unsigned int hp_stub[32] __attribute__((aligned(64)));
 static int hp_ok = 0;
 
-static void hp_mult(int m256) { if (hp_ok) hp_dat[0] = m256 < 0 ? 0 : m256; }
+static void hp_mult(int m256) { if (hp_ok) hp_dat[0] = m256 < 0 ? 0 : m256 * (est.alfa_on ? 384 : 256) / 256; }   /* el alfa pega 50% mas */
 static unsigned int hp_hits(void) { return hp_dat[2]; }
 static int hp_last(void) { return (int)hp_dat[1]; }
 
@@ -1475,6 +1482,33 @@ static void lucky_tick(void)
     }
 }
 
+/* ===== MONSTRUO ALFA: mas vida, mas grande, ira larga, pega mas y da mejor premio ===== */
+static void alfa_tick(void)
+{
+    static int decidido = 0;
+    unsigned int t0 = *(volatile unsigned int *)TABLA_MONSTRUOS;
+    int hp, mx;
+    if (!est.en_caza) { decidido = 0; est.alfa_on = 0; return; }
+    if (!valido(t0)) return;
+    hp = leer16(t0 + 0x246); mx = leer16(t0 + 0x288);
+    if (!decidido && mx > 0 && hp * 10 >= mx * 9) {      /* monstruo recien aparecido, entero */
+        decidido = 1;
+        lk_seed ^= sceKernelGetSystemTimeLow() | 1;
+        if (est.alfa == 2 || (est.alfa == 1 && lk_rnd(100) < 15)) {
+            int nm = mx * 2 > 32000 ? 32000 : mx * 2, nh = hp * 2 > nm ? nm : hp * 2;
+            *(volatile short *)(t0 + 0x288) = (short)nm;
+            *(volatile short *)(t0 + 0x246) = (short)nh;
+            est.alfa_on = 1; est.temblor = 24;
+            msg = "MONSTRUO ALFA!"; msg_t = 120;
+        }
+    }
+    if (est.alfa_on && mx > 0) {
+        if (est.mod[1] == 0) *(volatile unsigned int *)(t0 + 0xD0) = 0x3FB33333;   /* 1.4 veces mas grande */
+        if (*(volatile unsigned char *)(t0 + 0xBCA) && *(volatile unsigned short *)(t0 + 0xBC8) < 300)
+            *(volatile unsigned short *)(t0 + 0xBC8) = 600;                          /* la ira dura mucho mas */
+    }
+}
+
 /* tu golpe: devuelve el dano extra (desenfunde, tajo concentrado, sangrado, ki) */
 /* un corte de Sakura: lo cuenta el filo O el dano al monstruo (el que llegue primero; nunca los dos) */
 static unsigned int t_corte = 0;
@@ -1719,6 +1753,7 @@ static void samurai(void)
     samurai_dash_tick();
     asesino_tick();
     lucky_tick();
+    alfa_tick();
     if (est.s_aura > 0 && est.en_caza && --est.s_aura_t <= 0) {      /* se agota: baja un nivel */
         est.s_aura--;
         est.s_aura_dur = est.s_aura_t = AURA_DUR[est.s_aura];
@@ -3042,6 +3077,7 @@ static void botones(SceCtrlData *pad, int num)
                     guardar_ajustes();
                 } else if (p != 3) { }
                 else if (c == 0) est.ver_valores = !est.ver_valores;
+                else if (c == 2) est.alfa = (est.alfa + 3 + paso) % 3;
                 else if (c == 1) {                      /* nivel de prueba: 0 5 10 15 20 */
                     if (!est.combate) est.prueba = (est.prueba + 25 + paso * 5) % 25;
                 }
