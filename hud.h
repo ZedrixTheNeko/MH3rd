@@ -25,6 +25,7 @@ typedef struct { unsigned int color; short x, y, z, relleno; } Vertice;
 static Vertice vert[MAX_VERT] __attribute__((aligned(16)));
 static int n_vert = 0;
 static int dy_menu = 0;      /* deslizamiento al abrir el menu */
+static int dx_menu = 0;      /* desplazamiento horizontal del contenido del menu (deja sitio a la barra lateral) */
 
 static void rect(Lienzo *l, int x, int y, int w, int h, unsigned int c)
 {
@@ -32,8 +33,8 @@ static void rect(Lienzo *l, int x, int y, int w, int h, unsigned int c)
     if (w <= 0 || h <= 0 || n_vert + 2 > MAX_VERT) return;
     v = &vert[n_vert];
     v[0].color = v[1].color = 0xFF000000u | c;
-    v[0].x = x; v[0].y = y + dy_menu; v[0].z = 0;
-    v[1].x = x + w; v[1].y = y + dy_menu + h; v[1].z = 0;
+    v[0].x = x + dx_menu; v[0].y = y + dy_menu; v[0].z = 0;
+    v[1].x = x + dx_menu + w; v[1].y = y + dy_menu + h; v[1].z = 0;
     n_vert += 2;
 }
 
@@ -186,6 +187,8 @@ typedef struct {
     int zenny, ran_id[8], ran_n[8];     /* dinero y bolsa (confirmados en el pueblo) */
     int impacto, golpe_sangre, golpe_dmg;   /* sobrecarga armada y estallido */
     int val[6];                 /* valores del jugador sin confirmar */
+    int mae_xp[12], mae_nv[12], mae_arma;   /* maestria por arma (xp, nivel) y arma detectada (-1 ninguna) */
+    int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -855,7 +858,7 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[8] = { 3, 3, 7, 3, 6, 37, 2, 8 };
+static const int FILAS[9] = { 3, 3, 7, 3, 6, 37, 2, 8, 12 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
@@ -1183,9 +1186,105 @@ static void mods_tab(Lienzo *l, Estado *e, int onda)
     centrado(l, 210, "SE GUARDAN SOLOS. NO USES LOS MISMOS TRUCOS EN EL .INI", 1, RGB(160,150,135));
 }
 
+
+/* ---- Menu Brasa: marco negro y rojo con brasas, barra lateral y maestria de arma ---- */
+#define MAE_MAX 10
+static int xp_mae(int n) { return 600 * n; }                       /* xp para pasar del nivel n al n+1 */
+static int bono_mae(int n) { return n + (n >= MAE_MAX ? 5 : 0); }   /* % de dano: 1% por nivel y +5% al llegar al maximo */
+
+static const char *const NOM_ARMA[12] = { "ESPADA GRANDE", "ESPADA LARGA", "ESPADA Y ESCUDO", "DUALES",
+    "MARTILLO", "CORNETA", "LANZA", "LANZA PISTOLA", "HACHA ESPADA", "BALLESTA LIGERA", "BALLESTA PESADA", "ARCO" };
+
+static void marco_brasa(Lienzo *l, int reloj)
+{
+    int i, ox = dx_menu;
+    dx_menu = 0;
+    for (i = 0; i < 17; i++)                                   /* fondo: negro arriba, rojo oscuro abajo */
+        rect(l, 0, i * 16, 480, 16, RGB(7 + i * 3, 2 + i / 2, 3));
+    for (i = 0; i < 30; i++) {                                 /* brasas que suben */
+        int k = 1 + i % 3, y = 272 - (reloj * k / 2 + i * 37) % 280;
+        int x = 8 + (i * 97) % 462 + ((reloj / 6 + i * 5) % 12 > 6 ? 1 : 0);
+        unsigned int c = i % 3 == 0 ? RGB(255,150,40) : i % 3 == 1 ? RGB(230,70,25) : RGB(255,205,90);
+        rect(l, x, y, 1 + (i & 1), 1 + (i & 1), c);
+    }
+    rect(l, 3, 3, 474, 266, RGB(95,18,12));                    /* marco doble */
+    rect(l, 5, 5, 470, 262, RGB(7,3,3));
+    rect(l, 7, 7, 466, 258, RGB(170,60,25));
+    rect(l, 8, 8, 464, 256, RGB(12,5,5));
+    for (i = 0; i < 4; i++) {                                  /* esquinas */
+        int x = (i & 1) ? 472 : 8, y = (i & 2) ? 264 : 8;
+        rombo(l, x, y, 8, RGB(170,60,25));
+        rombo(l, x, y, 4, RGB(235,60,35));
+    }
+    dx_menu = ox;
+}
+
+/* barra lateral: 7 secciones visibles, la elegida se abre hacia el contenido */
+static void lateral(Lienzo *l, int p, int n, int onda)
+{
+    static const char *const NOM[9] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA" };
+    static const unsigned char IC[9] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA };
+    int ox = dx_menu, i, ini = p - 3;
+    dx_menu = 0;
+    if (ini < 0) ini = 0;
+    if (ini > n - 7) ini = n - 7;
+    rect(l, 12, 52, 94, 180, RGB(20,7,7));
+    rect(l, 12, 52, 94, 1, RGB(120,35,20));
+    rect(l, 12, 231, 94, 1, RGB(120,35,20));
+    for (i = 0; i < 7 && ini + i < n; i++) {
+        int k = ini + i, y = 55 + i * 25, sel = k == p;
+        if (sel) {
+            rect(l, 12, y, 98, 23, RGB(190 + onda * 4,80 + onda * 2,30));      /* se prolonga hasta el panel */
+            rect(l, 14, y + 2, 96, 19, RGB(105 + onda * 2,16,14));
+            rect(l, 14, y + 2, 4, 19, RGB(255,170,60));
+            rombo(l, 104 + onda / 6, y + 11, 4, RGB(255,200,90));
+        } else
+            rect(l, 14, y + 2, 90, 19, RGB(30,11,11));
+        icono(l, 22, y + 8, IC[k], 1, sel ? RGB(255,225,150) : RGB(140,95,80));
+        texto(l, 34, y + 8, NOM[k], 1, sel ? RGB(255,240,200) : RGB(165,125,110));
+    }
+    if (ini > 0) rombo(l, 59, 49, 3, RGB(255,150,50));
+    if (ini + 7 < n) rombo(l, 59, 235, 3, RGB(255,150,50));
+    dx_menu = ox;
+}
+
+static void maestria_tab(Lienzo *l, Estado *e, int onda)
+{
+    int i, c = e->cursor;
+    char t[48], *q;
+    if (e->mae_arma >= 0) {
+        texto(l, 72, 72, "TU ARMA: ", 1, RGB(165,125,110));
+        texto(l, 126, 72, NOM_ARMA[e->mae_arma], 1, RGB(255,200,90));
+    } else
+        texto(l, 72, 72, "ARMA NO DETECTADA: AUN NO SUBE XP", 1, RGB(255,120,100));
+    for (i = 0; i < 12; i++) {
+        int y = 84 + i * 11, nv = e->mae_nv[i], sel = i == c, lleno;
+        unsigned int col = sel ? RGB(255,240,200) : RGB(180,140,120);
+        if (sel) rect(l, 68, y - 1, 344, 11, RGB(90 + onda * 3,16,14));
+        if (i == e->mae_arma) rombo(l, 72, y + 3, 2, RGB(255,200,90));
+        texto(l, 78, y, NOM_ARMA[i], 1, col);
+        lleno = nv >= MAE_MAX ? 100 : e->mae_xp[i] * 100 / xp_mae(nv + 1);
+        rect(l, 200, y + 1, 102, 7, RGB(45,15,12));
+        rect(l, 201, y + 2, lleno, 5, nv >= MAE_MAX ? RGB(255,215,80) : RGB(210,60 + onda * 4,30));
+        q = t; *q++ = 'N'; *q++ = 'V'; *q++ = ' '; q = numero(q, nv); *q = 0;
+        texto(l, 312, y, t, 1, nv >= MAE_MAX ? RGB(255,215,80) : col);
+        q = t; *q++ = '+'; q = numero(q, bono_mae(nv)); *q++ = '%'; *q = 0;
+        texto(l, 362, y, t, 1, nv ? RGB(120,230,120) : RGB(110,90,80));
+    }
+    {
+        int nv = e->mae_nv[c];
+        if (nv >= MAE_MAX) texto(l, 72, 218, "MAESTRIA MAXIMA: +15% DANO", 1, RGB(255,215,80));
+        else {
+            texto(l, 72, 218, "XP ", 1, RGB(165,125,110));
+            q = numero(t, e->mae_xp[c]); *q++ = '/'; q = numero(q, xp_mae(nv + 1)); *q = 0;
+            texto(l, 92, 218, t, 1, RGB(235,200,170));
+        }
+        texto(l, 170, 218, "+1% DANO POR NIVEL", 1, RGB(160,120,100));
+    }
+}
+
 static void menu(Lienzo *l, Estado *e)
 {
-    static const char *const PEST[8] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS" };
     static const char *const OP[6][7] = {
         { "BARRA", "DANO", "COMBO Y DPS" },
         { "AUTO RECOGER", "RECOGIDA RAPIDA", "SOLO MI ZONA" },
@@ -1216,24 +1315,25 @@ static void menu(Lienzo *l, Estado *e)
     dy_menu = abre * abre / 2;
     if (abre) abre--;
 
-    marco_menu(l);
+    marco_brasa(l, e->reloj);
     zarpazo(l, 80, 17, 1);
     zarpazo(l, 400, 17, -1);
-    centrado(l, 16, "MONSTER HUNTER 3RD", 1, RGB(210,200,180));
+    centrado(l, 16, "MONSTER HUNTER 3RD", 1, RGB(235,190,150));
     titulo(l, 27, "INFINITE", 3);
     for (i = 0; i < 6; i++)                          /* brasas junto al titulo */
         rect(l, i < 3 ? 132 + i * 11 : 318 + i * 9 - 9,
              48 - (e->reloj / 2 + i * 13) % 30, 2, 2, RGB(255,120 + i * 15,40));
-
-    for (i = 0; i < 8; i++) {
-        int x = 68 + i * 43;
-        unsigned int c = i == p ? RGB(255,235,170) : RGB(125,115,105);
-        rect(l, x, 54, 42, 19, i == p ? RGB(255,190 + onda * 3,90) : RGB(60,48,38));
-        rect(l, x + 1, 55, 40, 17, i == p ? RGB(115,28,22) : RGB(26,20,18));
-        texto(l, x + 21 - largo(PEST[i]) * 3, 60, PEST[i], 1, c);
+    lateral(l, p, 9, onda);
+    rect(l, 106, 52, 350, 180, RGB(170,60,25));            /* panel de contenido */
+    rect(l, 107, 53, 348, 178, RGB(16,6,6));
+    dx_menu = 40;
+    {
+        static const char *const TIT[9] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA" };
+        centrado(l, 58, TIT[p], 1, RGB(255,170,60));
+        rect(l, 76, 69, 328, 1, RGB(95,30,18));
     }
 
-    if ((p != 4 || vam) && !(p == 6 && e->tl_modo >= 2)) {   /* seleccion que se desliza */
+    if ((p != 4 || vam) && p != 8 && !(p == 6 && e->tl_modo >= 2)) {   /* seleccion que se desliza */
         rect(l, 68, sy - 5, 344, 17, RGB(130 + onda * 5,70 + onda * 3,30));
         rect(l, 69, sy - 4, 342, 15, RGB(66 + onda,28,20));
         rect(l, 68, sy - 4, 4, 15, RGB(255,200,70));
@@ -1243,6 +1343,7 @@ static void menu(Lienzo *l, Estado *e)
     if (p == 5) logros_tab(l, e, onda);
     else if (p == 6) envios_tab(l, e, onda);
     else if (p == 7) mods_tab(l, e, onda);
+    else if (p == 8) maestria_tab(l, e, onda);
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
@@ -1404,10 +1505,10 @@ static void menu(Lienzo *l, Estado *e)
     else if (p == 5) centrado(l, 238, "CIRCULO: COBRAR   IZQ DER: SALTAR", 1, RGB(160,150,135));
     else if (p == 6 && e->tl_modo == 2) centrado(l, 238, "O:LETRA CUAD:BORRAR TRI:ESPACIO START:LISTO X:SALIR", 1, RGB(160,150,135));
     else if (p == 6 && e->tl_modo) centrado(l, 238, "O: ELEGIR   X: VOLVER", 1, RGB(160,150,135));
-    else centrado(l, 238, "L R: PESTANA    CIRCULO: ELEGIR", 1, RGB(160,150,135));
-    centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(120,112,102));
+    else centrado(l, 238, "L R: SECCION    CIRCULO: ELEGIR", 1, RGB(200,150,120));
+    centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,100,85));
 
-    if (quieto > 45 && p != 5 && p != 6 && (p != 4 || vam)) {      /* 1,5 segundos */
+    if (quieto > 45 && p != 5 && p != 6 && p != 8 && (p != 4 || vam)) {      /* 1,5 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };
@@ -1424,6 +1525,7 @@ static void menu(Lienzo *l, Estado *e)
         cartel(l, ysel, quieto - 45, d);
     }
     dy_menu = 0;
+    dx_menu = 0;
 }
 
 /* pestana ENVIOS: TransferLink (solo en el pueblo) */

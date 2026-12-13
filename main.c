@@ -559,6 +559,69 @@ static void dar_xp(int gi, int xp)
 
 static void ganar_xp(int xp) { dar_xp(est.gremio, xp); }
 
+/* ---- maestria por arma: nivel y xp por tipo de arma, guardado en datos/maestria.bin ---- */
+#define ARMA_ID_DIR 0                       /* direccion del ID del arma equipada (por confirmar; 0 = sin detectar) */
+static int mae_sucio = 0;
+
+static void guardar_maestria(void)
+{
+    int f = sceIoOpen(RUTA "datos/" "maestria.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) {
+        sceIoWrite(f, est.mae_xp, sizeof(est.mae_xp));
+        sceIoWrite(f, est.mae_nv, sizeof(est.mae_nv));
+        sceIoClose(f);
+        mae_sucio = 0;
+    }
+}
+
+static void cargar_maestria(void)
+{
+    int i, f = sceIoOpen(RUTA "datos/" "maestria.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) {
+        sceIoRead(f, est.mae_xp, sizeof(est.mae_xp));
+        sceIoRead(f, est.mae_nv, sizeof(est.mae_nv));
+        sceIoClose(f);
+    }
+    for (i = 0; i < 12; i++) {
+        if (est.mae_nv[i] < 0 || est.mae_nv[i] > MAE_MAX) est.mae_nv[i] = 0;
+        if (est.mae_xp[i] < 0) est.mae_xp[i] = 0;
+    }
+    est.mae_arma = -1;
+}
+
+/* tipo de arma (0..11, orden de EQ_CATS) a partir del ID equipado, o -1 */
+static int arma_tipo(void)
+{
+    int c, k, id;
+    if (!ARMA_ID_DIR) return -1;
+    id = *(volatile unsigned short *)(ARMA_ID_DIR);
+    for (c = 0; c < EQ_NCATS; c++)
+        for (k = 0; k < EQ_CATS[c].n; k++)
+            if (EQ_CATS[c].v[k].id == id) return c;
+    return -1;
+}
+
+/* dano al monstruo con el arma actual: da xp y devuelve el dano extra (en puntos) */
+static int maestria_golpe(int dmg)
+{
+    int a = est.mae_arma, extra;
+    if (a < 0 || dmg <= 0) return 0;
+    if (est.mae_nv[a] < MAE_MAX) {
+        est.mae_xp[a] += dmg;
+        mae_sucio = 1;
+        while (est.mae_nv[a] < MAE_MAX && est.mae_xp[a] >= xp_mae(est.mae_nv[a] + 1)) {
+            est.mae_xp[a] -= xp_mae(est.mae_nv[a] + 1);
+            est.mae_nv[a]++;
+            est.mae_sube = 150;
+            msg = "MAESTRIA DE ARMA SUBE!"; msg_t = 90;
+            guardar_maestria();
+        }
+        if (est.mae_nv[a] >= MAE_MAX) est.mae_xp[a] = 0;
+    }
+    extra = dmg * bono_mae(est.mae_nv[a]) / 100;
+    return extra;
+}
+
 /* desbloqueo: se mira cada segundo */
 static void revisar_logros(void)
 {
@@ -1968,6 +2031,7 @@ static void cazador(void)
         }
         if (!(est.reloj % 30)) revisar_logros();
         if (lg_sucio && !est.en_caza && !(est.reloj % 900)) guardar_logros();
+    if (mae_sucio && !est.en_caza && !(est.reloj % 900)) guardar_maestria();
     }
     if (est.espera > 0 && --est.espera == 0) est.cargas++;
     if (est.cargas > max) est.cargas = max;
@@ -2339,6 +2403,8 @@ static void actualizar(void)
     if (espera_danza > 0 && --espera_danza == 0) danza();
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
+    est.mae_arma = arma_tipo();
+    if (est.mae_sube > 0) est.mae_sube--;
     cazador();
     guardian();
     samurai();
@@ -2463,6 +2529,16 @@ static void actualizar(void)
             int dev = dmg * (-pct) / 100;
             if (dev >= dmg) dev = dmg - 1;
             if (dev > 0) { hp += dev; dmg -= dev; *(volatile short *)(m + 0x246) = hp; }
+        }
+    }
+    est.mae_arma = arma_tipo();
+    if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
+        int extra = maestria_golpe(dmg);
+        if (hp > 1 && extra > 0) {
+            if (extra >= hp) extra = hp - 1;
+            hp -= extra;
+            dmg += extra;
+            *(volatile short *)(m + 0x246) = hp;
         }
     }
     if (dmg > 0 && hp > 0 && est.gremio == G_ASESINO && est.en_caza && golpe_propio(ahora)) {
@@ -3068,9 +3144,9 @@ static void botones(SceCtrlData *pad, int num)
             if (est.menu) {                     /* en caceria: menu reducido */
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
-                if (!est.menu_caza && est.pestana > 7) est.pestana = 0;
+                if (!est.menu_caza && est.pestana > 8) est.pestana = 0;
             }
-            if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); }
+            if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); if (mae_sucio) guardar_maestria(); }
         } else if (est.menu && est.menu_caza) {
             int c;
             if (nuevo & PSP_CTRL_LTRIGGER) { est.pag = (est.pag + 4) % 5; est.cursor = 0; est.tienda_msg = 0; }
@@ -3096,8 +3172,8 @@ static void botones(SceCtrlData *pad, int num)
         } else if (est.menu) {
             int p = est.pestana, c;
             int tl = p == 6 && est.tl_modo;
-            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 7) % 8; est.cursor = 0; }
-            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 8; est.cursor = 0; }
+            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 8) % 9; est.cursor = 0; }
+            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 9; est.cursor = 0; }
             p = est.pestana;
             if (p == 6) tl_entrada(tl ? nuevo : 0);
             if (!tl && (nuevo & PSP_CTRL_UP)) est.cursor = (est.cursor + FILAS[p] - 1) % FILAS[p];
@@ -3423,6 +3499,7 @@ int module_start(SceSize args, void *argp)
     cargar_logros();
     cargar_usados();
     cargar_progreso();
+    cargar_maestria();
     instalar();
     return 0;
 }
