@@ -12,7 +12,7 @@
 
 #define HR_DIR RUTA "Tools/"
 #define HR_MAXT 12
-#define HR_NT 13
+#define HR_NT 14
 
 typedef struct { char id[24]; char nom[28]; char desc[60]; unsigned char tipo; char lista[100]; } Herr;
 static Herr hr_h[HR_MAXT];
@@ -21,8 +21,8 @@ static int hr_on = 0, hr_cur = 0, hr_vista = 0, hr_op = 0, hr_msg_t = 0;
 static const char *hr_msg = "";
 static unsigned int hr_marca = 0;                 /* la grabadora v2 la vacia: marca manual (L+R+START o menu) */
 
-static const char *HR_T[HR_NT] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAC", "TXT", "VACIO" };
-static const char *HR_E[HR_NT] = { ".bin", ".bin", ".png", ".gif", ".tmh", ".gim", ".mwo", ".head", ".dbst", ".wav", ".pac", ".txt", ".bin" };
+static const char *HR_T[HR_NT] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAC", "TXT", "CERO16", "PMF" };
+static const char *HR_E[HR_NT] = { ".bin", ".bin", ".png", ".gif", ".tmh", ".gim", ".mwo", ".head", ".dbst", ".wav", ".pac", ".txt", ".bin", ".pmf" };
 
 /* ---------- estado del trabajo ---------- */
 typedef struct {
@@ -38,7 +38,8 @@ static int hr_n = -1, hr_fase = 0;
 static unsigned int hr_pos, hr_len, hr_lo, hr_up, hr_crc, hr_ceros, hr_util, hr_ini;
 static unsigned int hr_hist[256];
 static unsigned char hr_cab[16];
-static int hr_tipo = 0, hr_dmk = 0;
+static int hr_tipo = 0, hr_dmk = 0, hr_plano = 0;
+static unsigned char hr_raw[16];
 static unsigned int hr_crct[256];
 static char hr_base[120];
 static int hr_rg[16][2], hr_nr = 0, hr_ri = 0, hr_rn = -1;
@@ -198,7 +199,7 @@ static int hr_tipo_de(const unsigned char *c)
     if (w0 == 0x38464947u) return 3;
     if (w0 == 0x484D542Eu) return 4;
     if (w0 == 0x2E47494Du) return 5;
-    if (w0 == 0x33774F4Du) return 6;
+    if (w0 == 0x336F574Du) return 6;
     if (w0 == 0x64616548u) return 7;
     if (w0 == 0x54736264u) return 8;
     if (w0 == 0x46464952u) return 9;
@@ -246,11 +247,11 @@ static void hr_descifrado(void)
         "## 3. Deteccion de tipo (primeros 16 bytes ya descifrados)\n"
         "PNG 89 50 4E 47 | GIF 'GIF8' | TMH '.TMH' | GIM '.GIM' | MWO 'MWo3' | HEAD 'Head' | DBST 'dbsT' | WAV 'RIFF'.\n"
         "PAC: u32 cuenta (1..255) y u32 primer_offset == (4 + 8*cuenta + 15) & ~15; despues cuenta pares (offset, tamano) y los datos de cada parte.\n"
-        "TXT: los 16 bytes son ASCII imprimible. VACIO: 16 bytes en cero. BIN: todo lo demas (tablas de datos, modelos sin cabecera, etc.).\n\n"
+        "TXT: los 16 bytes son ASCII imprimible. CERO16: los 16 primeros bytes son cero (NO significa vacio: puede tener datos). PMF: pelicula PSMF, guardada SIN cifrar (se extrae tal cual). BIN: todo lo demas (tablas de datos, modelos sin cabecera, etc.).\n\n"
         "## 4. Columnas de informe.csv\n"
         "num, sector, sectores, bytes (con relleno), util (hasta el ultimo byte distinto de cero), tipo, crc32 (de los bytes descifrados completos), "
         "ceros_pct (porcentaje de bytes cero), distintos (cuantos valores de byte distintos aparecen: cerca de 256 suele indicar datos comprimidos o cifrados de otra forma), "
-        "cab (primeros 16 bytes descifrados en hexadecimal).\n"
+        "cab (primeros 16 bytes descifrados en hexadecimal), cab_cruda (los mismos 16 bytes tal como estan en el disco, sin descifrar).\n"
         "partes.csv (solo PAC): num, indice de parte, offset, tamano, primeros 4 bytes de la parte en hexadecimal ('-' si no se leyeron).\n\n"
         "## 5. Tabla TAB (indice = byte cifrado)\n```\n");
     hr_bn = 0;
@@ -302,7 +303,7 @@ static void hr_md(void)
     hr_bn = 0;
     hr_bs("# Informe del extractor de DATA.BIN\n\nArchivos procesados: "); hr_bd(hr_st.tot);
     hr_bs(" de "); hr_bd(mh_cnt); hr_bs(". Vacios: "); hr_bd(hr_st.vacios);
-    hr_bs(". Con tipo reconocido (sin contar BIN, TXT y VACIO): "); hr_bd(hr_st.rec);
+    hr_bs(". Con tipo reconocido (sin contar BIN, TXT y CERO16): "); hr_bd(hr_st.rec);
     hr_bs("\n\n| tipo | archivos | bytes |\n|---|---|---|\n");
     hr_bflush(f);
     for (i = 1; i < HR_NT; i++) {
@@ -423,7 +424,7 @@ static void hr_empezar(int modo, int continuar, int hi)
     hr_fd = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", PSP_O_RDONLY, 0777);
     if (hr_csv < 0 || hr_pcsv < 0 || hr_fd < 0) { hr_cerrar_todo(); hr_job = 0; hr_msg = "NO SE PUEDE ESCRIBIR O LEER"; hr_msg_t = 150; return; }
     if (!continuar) {
-        hr_bn = 0; hr_bs("num,sector,sectores,bytes,util,tipo,crc32,ceros_pct,distintos,cab\n"); hr_bflush(hr_csv);
+        hr_bn = 0; hr_bs("num,sector,sectores,bytes,util,tipo,crc32,ceros_pct,distintos,cab,cab_cruda\n"); hr_bflush(hr_csv);
         hr_bn = 0; hr_bs("num,parte,offset,tamano,magic\n"); hr_bflush(hr_pcsv);
     }
     hr_n = -1; hr_fase = 0; hr_vis = 0;
@@ -453,12 +454,14 @@ static void hr_fin_archivo(void)
     hr_bd(hr_util); hr_bs(","); hr_bs(HR_T[t]); hr_bs(","); hr_bh(c, 8); hr_bs(",");
     hr_bd(tam ? hr_ceros / (tam / 100 + 1) : 0); hr_bs(","); hr_bd(nz); hr_bs(",");
     for (i = 0; i < 16; i++) hr_bh(hr_cab[i], 2);
+    hr_bs(",");
+    for (i = 0; i < 16; i++) hr_bh(hr_raw[i], 2);
     hr_bs("\n");
     hr_bflush(hr_csv);
     hr_st.tot++;
     hr_st.cnt[t]++; hr_st.byt[t] += tam;
     if (t == 12) hr_st.vacios++;
-    if (t >= 2 && t <= 10) hr_st.rec++;
+    if ((t >= 2 && t <= 10) || t == 13) hr_st.rec++;
     {   /* top 10 por tamano */
         int j, k;
         for (j = 0; j < 10; j++) if (tam > hr_st.tops[j]) {
@@ -478,7 +481,7 @@ static void hr_primera(unsigned int r)
 {
     unsigned int i;
     for (i = 0; i < 16; i++) hr_cab[i] = fb_buf[i];
-    hr_tipo = hr_tipo_de(hr_cab);
+    hr_tipo = hr_plano ? 13 : hr_tipo_de(hr_cab);
     if (hr_tipo == 10) {
         unsigned int cnt = fb_buf[0] | (fb_buf[1] << 8) | (fb_buf[2] << 16) | ((unsigned int)fb_buf[3] << 24);
         int ok = cnt >= 1 && cnt <= 255 && 4 + 8 * cnt <= r;
@@ -535,7 +538,7 @@ static void hr_tick(void)
             ini = (unsigned int)mh_inicio(hr_n); fin = mh_idx[hr_n];
             hr_ini = ini;
             hr_len = fin > ini ? (fin - ini) * 2048u : 0;
-            hr_pos = 0; hr_crc = 0xFFFFFFFFu; hr_ceros = 0; hr_util = 0; hr_tipo = 12;
+            hr_pos = 0; hr_crc = 0xFFFFFFFFu; hr_ceros = 0; hr_util = 0; hr_tipo = 12; hr_plano = 0;
             for (i = 0; i < 256; i++) hr_hist[i] = 0;
             for (i = 0; i < 16; i++) hr_cab[i] = 0;
             hr_lo = ini & 0xFFFF; if (!hr_lo) hr_lo = MH_SA;
@@ -549,7 +552,11 @@ static void hr_tick(void)
         r = (unsigned int)sceIoRead(hr_fd, fb_buf, pide);
         if ((int)r <= 0) { hr_len = hr_pos; hr_fin_archivo(); continue; }
         r &= ~3u;
-        for (i = 0; i + 4 <= r; i += 4) {
+        if (hr_pos == 0) {                                          /* bytes crudos; las peliculas PSMF no estan cifradas */
+            for (i = 0; i < 16; i++) hr_raw[i] = fb_buf[i];
+            hr_plano = hr_raw[0] == 'P' && hr_raw[1] == 'S' && hr_raw[2] == 'M' && hr_raw[3] == 'F';
+        }
+        for (i = 0; !hr_plano && i + 4 <= r; i += 4) {
             unsigned int w, beta;
             w = MH_TAB[fb_buf[i]] | (MH_TAB[fb_buf[i + 1]] << 8) | (MH_TAB[fb_buf[i + 2]] << 16) | ((unsigned int)MH_TAB[fb_buf[i + 3]] << 24);
             hr_lo = hr_lo * MH_SA % MH_MA;
@@ -668,7 +675,7 @@ static void tools_ui(Lienzo *l)
             par(l, 52, 100, "HECHOS ", hechos, "");
         }
         par(l, 52, 156, "RECONOCIDOS ", hr_st.rec, "");
-        par(l, 200, 156, "VACIOS ", hr_st.vacios, "");
+        par(l, 200, 156, "CERO16 ", hr_st.vacios, "");
         centrado(l, 228, "CRUZ: PAUSAR Y GUARDAR PROGRESO", 1, RGB(200,190,175));
         return;
     }
