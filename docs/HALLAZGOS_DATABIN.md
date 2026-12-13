@@ -6,3 +6,9 @@
 - 838 archivos (2848..4058) de 2048 bytes con el MISMO contenido descifrado (`5b03c3aa f0693f3b 2bf86474 e2fd82db`): relleno.
 - 226 BIN (4879..5570, ~420 KB) empiezan por `00000014 00000010`: formato aun sin identificar.
 - caza7.rec (aldea, luego mision): todas las lecturas de DATA.BIN caen en un buffer de paso fijo (0x08B48900), asi que la direccion de RAM de la lectura no dice donde queda el dato final. Para ubicar un archivo en RAM hay que buscar su contenido en un volcado de RAM.
+
+## Segunda pasada (con cab_cruda)
+- Con el extractor corregido: PMF 12 (514 MB), MWO 355, CERO16 702, BIN 1673. Todos los demas tipos se descifran bien (las cabeceras BIN descifradas tienen ceros y numeros pequenos, no ruido).
+- Archivos 18-21: la cabecera cruda empieza por `~SCE` (plano, sin cifrar; 22528 y 2048 bytes). Probablemente modulos de PSP o paquetes SCE.
+- caza1.rec (450 s, aldea y mision de un monstruo de 1520 PV): al empezar la mision se leen 5192-5199 (BIN + el PAC 5196 del monstruo), 4279/4287, 124, 1482/1444 y los bancos HEAD/CERO16/DBST 2404-2408, 2425-2427, 2739-2740.
+- Cada monstruo parece usar un grupo consecutivo de archivos (5192-5199: tablas BIN + un PAC de modelo).
