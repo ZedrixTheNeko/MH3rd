@@ -29,6 +29,7 @@ static const char *msg = 0;
 #include "mods.h"
 #include "io.h"
 #include "archivos.h"
+#include "tools.h"
 
 static void guardar_ajustes(void)
 {
@@ -2585,6 +2586,8 @@ static void enviar(unsigned int destino, int ancho, int formato)
 #define REC_BL   0x8000
 static unsigned int rec_sa[REC_AL / 4], rec_sm[REC_MON / 4], rec_st[8], rec_mp = 0, rec_sb[REC_BL / 4];
 static unsigned int rec_buf[3 * 1024];
+static int rec_caza_ant = 0;
+static unsigned int rec_nmarca = 0;
 static int rec_fd = -1, rec_n = 0, rec_cuadro = 0, rec_auto = -1, rec_bytes = 0;
 static unsigned int rec_pad = 0, rec_pad_ant = 0xFFFFFFFF, rec_ana = 0, rec_ana_ant = 0xFFFFFFFF;
 
@@ -2600,9 +2603,42 @@ static void rec_poner(unsigned int reg, unsigned int dir, unsigned int val)
     rec_buf[rec_n++] = val;
 }
 
+/* v2: apertura/cierre de archivos (reg 9) y su nombre en trozos de 4 letras (reg 8) */
+static void rec_abre(int slot, int dat, unsigned int fd, const char *nom, int abre)
+{
+    int k;
+    rec_poner(9, slot | (dat << 8) | (abre << 9), fd);
+    if (abre && nom) for (k = 0; k < 12; k++) {
+        unsigned int w = 0;
+        int j, fin = 0;
+        for (j = 0; j < 4; j++) {
+            char c = fin ? 0 : nom[k * 4 + j];
+            if (!c) fin = 1;
+            w |= (unsigned int)(unsigned char)c << (8 * j);
+        }
+        rec_poner(8, (slot << 8) | k, w);
+        if (fin) break;
+    }
+}
+
+static void rec_io_volcar(void)
+{
+    while (io_qr != io_qw) {
+        IoQ *e = &io_q[io_qr % IOQ_MAX];
+        io_qr++;
+        if (e->op == 'O') rec_abre(e->slot, e->dat, e->ret, e->nom, 1);
+        else if (e->op == 'C') rec_abre(e->slot, e->dat, 0, 0, 0);
+        else {
+            rec_poner(6, e->pos, e->buf);
+            rec_poner(7, e->size, (e->ret & 0xFFFFFF) | ((unsigned int)(e->slot & 15) << 24) | (e->op == 'A' ? 0x80000000u : 0));
+        }
+    }
+}
+
 static void rec_parar(void)
 {
     if (rec_fd < 0) return;
+    io_rec = 0;
     if (rec_n) sceIoWrite(rec_fd, rec_buf, rec_n * 4);
     rec_bytes += rec_n * 4;
     sceIoClose(rec_fd);
@@ -2641,6 +2677,13 @@ static void rec_iniciar(void)
         rec_sb[i] = w;
         if (w) rec_poner(5, REC_B + i * 4, w);
     }
+    rec_poner(10, 1, 2);                               /* reg 10 = marcas: 1 version del formato (2), 2 gremio, 3 manual, 5 en caza */
+    rec_poner(10, 2, est.gremio);
+    rec_poner(10, 5, est.en_caza);
+    rec_caza_ant = est.en_caza;
+    io_qr = io_qw;
+    io_rec = 1;
+    for (i = 0; i < IO_FD; i++) if (io_nom[i][0]) rec_abre(i, io_dat[i], io_fd[i], io_nom[i], 1);   /* archivos ya abiertos */
     est.grabar = 1;
     msg = "GRABANDO..."; msg_t = 60;
 }
@@ -2662,6 +2705,9 @@ static void grabadora(void)
     if (rec_pad != rec_pad_ant) { rec_pad_ant = rec_pad; rec_poner(15, 0, rec_pad); }
     if (((rec_ana ^ rec_ana_ant) & 0xF8F8) != 0) { rec_ana_ant = rec_ana; rec_poner(14, 0, rec_ana); }
     if (!(rec_cuadro % 30)) rec_poner(13, 0, sceKernelGetSystemTimeLow());
+    rec_io_volcar();
+    if (hr_marca) { rec_poner(10, 3, ++rec_nmarca); hr_marca = 0; }
+    if (est.en_caza != rec_caza_ant) { rec_caza_ant = est.en_caza; rec_poner(10, 5, est.en_caza); }
     for (i = 0; i < REC_AL / 4; i++) {
         unsigned int w = *(volatile unsigned int *)(REC_A + i * 4);
         if (w != rec_sa[i]) { rec_sa[i] = w; rec_poner(0, REC_A + i * 4, w); }
@@ -2726,6 +2772,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (est.grabar && (est.reloj & 16)) { texto(&l, 6, 6, "REC", 1, RGB(255,60,60)); par(&l, 30, 6, "", est.grab_kb, " KB"); }
         if (fb_on) { fb_copiar_tick(); archivos_ui(&l); }
+        if (hr_on) { hr_tick(); tools_ui(&l); }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -3000,6 +3047,15 @@ static void botones(SceCtrlData *pad, int num)
                 recolectando = pad[i].TimeStamp - desde > 400000;
             } else { desde = 0; recolectando = 0; }
         }
+        if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
+            hr_on = !hr_on;
+            if (hr_on) hr_abrir(); else hr_cerrar();
+            pad[i].Buttons = 0; pulsado = 0;
+            continue;
+        }
+        if (hr_on) { hr_entrada(nuevo); if (!hr_on) hr_cerrar(); pad[i].Buttons = 0; pulsado = 0; continue; }
+        if (!est.menu && est.grabar && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)) ==
+            (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START) && (nuevo & PSP_CTRL_START)) hr_marca++;   /* marca manual */
         if (!est.menu && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_DOWN)) {     /* explorador de archivos */
             fb_on = !fb_on;
             if (fb_on) fb_abrir(); else { fb_cancelar(); fb_virt_cerrar(); fb_arm = 0; }

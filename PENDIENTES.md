@@ -99,3 +99,8 @@
 - Medidor de demonio de las dagas CONFIRMADO: 0x0964AD18 (0..100): +3 a +5 por golpe, -2 cada 60 cuadros, tope 100; baja de golpe (70->50) al gastarlo. 0x0964AD10 marca eventos de 1 cuadro (0x20000 / 0x40000).
 - mision.txt: columnas = mis[0..4] (A..E), tipo de monstruo (+0x62), HP, maxHP. D=1 con B=3 y luego B=4 al terminar; capturas se veran con HP>0.
 - Grabadora v2: reg 5 = zona 0x09FAC000..+0x8000 (dinero 0x09FAC8D4, bolsa 0x09FAF7FE, mision 0x09FB2B18..): para ver materiales, cofre y recompensas en la siguiente grabacion.
+
+## Tools + grabadora v2 (dic 2026)
+- tools.h: menu Tools (SELECT+IZQUIERDA), extractor de todo DATA.BIN con informe (salida/subir), herramientas por carpeta con tool.ini.
+- Grabadora v2: reg 6-10 (lecturas de archivos con direccion de RAM, nombres, marcas). Lector: herramientas/analizar_rec.py. Sin probar en el juego.
+- El usuario solo tiene Android: los informes se adjuntan al chat desde el telefono; Claude los analiza.

@@ -22,6 +22,28 @@ static unsigned int io_pos[IO_FD];
 static int io_sig = 0;
 static unsigned char io_dat[IO_FD];      /* 1 si es DATA.BIN */
 
+
+/* cola para la grabadora v2: cada lectura/apertura se anota y grabadora() la vuelca como registros 6..9 */
+#define IOQ_MAX 256
+typedef struct { unsigned char op, slot, dat, fl; unsigned int pos, buf, size, ret; char nom[40]; } IoQ;
+static IoQ io_q[IOQ_MAX];
+static unsigned int io_qw = 0, io_qr = 0;
+static int io_rec = 0;
+
+static void io_qpush(int op, int slot, unsigned int pos, unsigned int buf, unsigned int size, unsigned int ret, const char *nom)
+{
+    IoQ *e;
+    int i;
+    if (!io_rec) return;
+    if (io_qw - io_qr >= IOQ_MAX) io_qr = io_qw - IOQ_MAX + 1;
+    e = &io_q[io_qw % IOQ_MAX];
+    e->op = op; e->slot = slot; e->dat = io_dat[slot]; e->fl = 0;
+    e->pos = pos; e->buf = buf; e->size = size; e->ret = ret;
+    e->nom[0] = 0;
+    if (nom) { for (i = 0; nom[i] && i < 39; i++) e->nom[i] = nom[i]; e->nom[i] = 0; }
+    io_qw++;
+}
+
 static int io_slot(int fd)
 {
     int i;
@@ -53,6 +75,7 @@ static int hook_iopen(const char *p, int fl, int mode)
             if (io_dat[s]) mods_cargar();
         }
         io_log('O', s, fl, 0, fd);
+        io_qpush('O', s, fl, 0, 0, fd, p);
     }
     return fd;
 }
@@ -70,6 +93,7 @@ static int hook_iread(int fd, void *d, unsigned int sz)
 {
     int r = sceIoRead(fd, d, sz), s = io_slot(fd);
     io_log('R', s, io_pos[s], sz, r);
+    io_qpush('R', s, io_pos[s], (unsigned int)d, sz, r, 0);
     if (r > 0 && io_dat[s] && mod_n > 0) mods_aplicar(s, io_pos[s], (unsigned char *)d, r);
     if (r > 0) io_pos[s] += r;
     return r;
@@ -79,6 +103,7 @@ static int hook_ireada(int fd, void *d, unsigned int sz)
 {
     int r = sceIoReadAsync(fd, d, sz), s = io_slot(fd);
     io_log('A', s, io_pos[s], sz, r);
+    io_qpush('A', s, io_pos[s], (unsigned int)d, sz, r, 0);
     io_pos[s] += sz;
     return r;
 }
@@ -96,6 +121,7 @@ static int hook_iclose(int fd)
 {
     int s = io_slot(fd);
     io_log('C', s, 0, 0, 0);
+    io_qpush('C', s, 0, 0, 0, 0, 0);
     io_nom[s][0] = 0;
     return sceIoClose(fd);
 }

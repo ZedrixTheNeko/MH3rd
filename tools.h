@@ -1,0 +1,715 @@
+/* TOOLS: menu de herramientas del plugin (SELECT + IZQUIERDA).
+   Cada herramienta vive en su carpeta: ms0:/PSP/PLUGINS/mhp3hud/Tools/<id>/  con un tool.ini:
+       nombre=TEXTO        (lo que se ve en el menu)
+       desc=TEXTO          (una linea)
+       tipo=lista          (extrae los archivos de DATA.BIN indicados en archivos=)
+       archivos=17,18,100-120
+   Integradas: "extractor" (descifra todo DATA.BIN + informe ultradetallado) y "grabadora" (grabadora v2).
+   Salida del extractor: Tools/extractor/salida/subir/  (informes, listos para subir a GitHub)
+                         Tools/extractor/salida/archivos/<TIPO>/NNNN.ext  (archivos descifrados, NO subir: son de Capcom). */
+#ifndef TOOLS_H
+#define TOOLS_H
+
+#define HR_DIR RUTA "Tools/"
+#define HR_MAXT 12
+#define HR_NT 13
+
+typedef struct { char id[24]; char nom[28]; char desc[60]; unsigned char tipo; char lista[100]; } Herr;
+static Herr hr_h[HR_MAXT];
+static int hr_nh = 0;
+static int hr_on = 0, hr_cur = 0, hr_vista = 0, hr_op = 0, hr_msg_t = 0;
+static const char *hr_msg = "";
+static unsigned int hr_marca = 0;                 /* la grabadora v2 la vacia: marca manual (L+R+START o menu) */
+
+static const char *HR_T[HR_NT] = { "", "BIN", "PNG", "GIF", "TMH", "GIM", "MWO", "HEAD", "DBST", "WAV", "PAC", "TXT", "VACIO" };
+static const char *HR_E[HR_NT] = { ".bin", ".bin", ".png", ".gif", ".tmh", ".gim", ".mwo", ".head", ".dbst", ".wav", ".pac", ".txt", ".bin" };
+
+/* ---------- estado del trabajo ---------- */
+typedef struct {
+    unsigned int modo, sig;                         /* 1 informe, 2 extraer ; siguiente archivo */
+    unsigned int cnt[HR_NT], byt[HR_NT];
+    unsigned int vacios, tot, rec;
+    unsigned int topn[10], tops[10];
+} TlSt;
+static TlSt hr_st;
+static int hr_job = 0;                              /* 0 parado, 1 informe, 2 extraer todo, 3 lista */
+static int hr_fd = -1, hr_out = -1, hr_csv = -1, hr_pcsv = -1;
+static int hr_n = -1, hr_fase = 0;
+static unsigned int hr_pos, hr_len, hr_lo, hr_up, hr_crc, hr_ceros, hr_util, hr_ini;
+static unsigned int hr_hist[256];
+static unsigned char hr_cab[16];
+static int hr_tipo = 0, hr_dmk = 0;
+static unsigned int hr_crct[256];
+static char hr_base[120];
+static int hr_rg[16][2], hr_nr = 0, hr_ri = 0, hr_rn = -1;
+static char hr_b[512];
+static int hr_bn = 0;
+static unsigned int hr_vis = 0;                     /* progreso en mil: archivos hechos en esta pasada */
+
+static void hr_bs(const char *s) { while (*s && hr_bn < (int)sizeof(hr_b) - 1) hr_b[hr_bn++] = *s++; }
+static void hr_bd(unsigned int v)
+{
+    char t[12]; int n = 0;
+    if (!v) t[n++] = '0';
+    while (v) { t[n++] = '0' + v % 10; v /= 10; }
+    while (n && hr_bn < (int)sizeof(hr_b) - 1) hr_b[hr_bn++] = t[--n];
+}
+static void hr_bh(unsigned int v, int dig)
+{
+    int i;
+    for (i = (dig - 1) * 4; i >= 0; i -= 4) if (hr_bn < (int)sizeof(hr_b) - 1) hr_b[hr_bn++] = "0123456789abcdef"[(v >> i) & 15];
+}
+static void hr_bflush(int fd) { if (fd >= 0 && hr_bn) sceIoWrite(fd, hr_b, hr_bn); hr_bn = 0; }
+
+static void hr_crc_init(void)
+{
+    unsigned int i, j, c;
+    for (i = 0; i < 256; i++) { c = i; for (j = 0; j < 8; j++) c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1; hr_crct[i] = c; }
+}
+
+static int hr_existe(const char *p)
+{
+    int f = sceIoOpen(p, PSP_O_RDONLY, 0777);
+    if (f < 0) return 0;
+    sceIoClose(f);
+    return 1;
+}
+
+static int hr_slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
+
+/* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
+static void hr_texto(const char *p, const char *t, int overwrite)
+{
+    int f;
+    if (!overwrite && hr_existe(p)) return;
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    sceIoWrite(f, t, hr_slen(t));
+    sceIoClose(f);
+}
+
+static void hr_crear(void)
+{
+    sceIoMkdir(RUTA "Tools", 0777);
+    sceIoMkdir(RUTA "Tools/extractor", 0777);
+    sceIoMkdir(RUTA "Tools/grabadora", 0777);
+    sceIoMkdir(RUTA "Tools/ejemplo_lista", 0777);
+    hr_texto(HR_DIR "extractor/tool.ini",
+        "nombre=EXTRACTOR DE DATA.BIN\ndesc=DESCIFRA TODO DATA.BIN Y HACE EL INFORME\n", 0);
+    hr_texto(HR_DIR "extractor/LEEME.txt",
+        "EXTRACTOR DE DATA.BIN\n\n"
+        "salida/subir/      -> informes (indice.csv, informe.csv, partes.csv, informe.md, descifrado.md). Subir esto a GitHub.\n"
+        "salida/archivos/   -> archivos descifrados por tipo. Son de Capcom: NO subir.\n"
+        "salida/progreso.bin-> para continuar si se corta.\n", 0);
+    hr_texto(HR_DIR "grabadora/tool.ini",
+        "nombre=GRABADORA V2\ndesc=GRABA BOTONES, MEMORIA Y LECTURAS DE DATA.BIN\n", 0);
+    hr_texto(HR_DIR "grabadora/LEEME.txt",
+        "GRABADORA V2\n\nLas grabaciones siguen en grabaciones/cajaN.rec (L+R+SELECT inicia/para, L+R+START pone una marca).\n"
+        "Formato y lector: herramientas/analizar_rec.py y docs/GRABADORA.md del repositorio.\n", 0);
+    hr_texto(HR_DIR "ejemplo_lista/tool.ini",
+        "nombre=EJEMPLO: LISTA DE ARCHIVOS\ndesc=EXTRAE LOS ARCHIVOS DE archivos= A SU salida/\ntipo=lista\narchivos=1716,1736\n", 0);
+}
+
+/* ---------- registro de herramientas ---------- */
+static void hr_valor(const char *ln, const char *clave, char *d, int max)
+{
+    int k = 0;
+    while (clave[k] && ln[k] == clave[k]) k++;
+    if (clave[k] || ln[k] != '=') return;
+    fb_cadena(d, ln + k + 1, max);
+}
+
+static void hr_leer_ini(Herr *h)
+{
+    char p[100], buf[600], ln[120];
+    int f, r, i, j = 0;
+    p[0] = 0; fb_anade(p, HR_DIR, sizeof(p)); fb_anade(p, h->id, sizeof(p)); fb_anade(p, "/tool.ini", sizeof(p));
+    f = sceIoOpen(p, PSP_O_RDONLY, 0777);
+    if (f < 0) return;
+    r = sceIoRead(f, buf, sizeof(buf) - 1);
+    sceIoClose(f);
+    if (r <= 0) return;
+    buf[r] = 0;
+    for (i = 0; i <= r; i++) {
+        if (buf[i] == '\n' || buf[i] == '\r' || buf[i] == 0) {
+            ln[j] = 0;
+            if (j) {
+                char t[8];
+                t[0] = 0;
+                hr_valor(ln, "nombre", h->nom, sizeof(h->nom));
+                hr_valor(ln, "desc", h->desc, sizeof(h->desc));
+                hr_valor(ln, "archivos", h->lista, sizeof(h->lista));
+                hr_valor(ln, "tipo", t, sizeof(t));
+                if (t[0] == 'l') h->tipo = 2;
+            }
+            j = 0;
+        } else if (j < (int)sizeof(ln) - 1) ln[j++] = buf[i];
+    }
+}
+
+static void hr_escanear(void)
+{
+    int d, k;
+    SceIoDirent e;
+    hr_nh = 0;
+    fb_cadena(hr_h[0].id, "extractor", 24); fb_cadena(hr_h[0].nom, "EXTRACTOR DE DATA.BIN", 28);
+    fb_cadena(hr_h[0].desc, "DESCIFRA TODO DATA.BIN E INFORME", 60); hr_h[0].tipo = 0; hr_h[0].lista[0] = 0;
+    fb_cadena(hr_h[1].id, "grabadora", 24); fb_cadena(hr_h[1].nom, "GRABADORA V2", 28);
+    fb_cadena(hr_h[1].desc, "BOTONES, MEMORIA Y LECTURAS", 60); hr_h[1].tipo = 1; hr_h[1].lista[0] = 0;
+    hr_nh = 2;
+    hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1;
+    d = sceIoDopen(RUTA "Tools");
+    if (d < 0) return;
+    for (;;) {
+        char *p;
+        { char *z = (char *)&e; int j; for (j = 0; j < (int)sizeof(e); j++) z[j] = 0; }
+        if (sceIoDread(d, &e) <= 0) break;
+        p = e.d_name;
+        if (!(e.d_stat.st_mode & 0x1000)) continue;
+        if (p[0] == '.') continue;
+        if (hr_nh >= HR_MAXT) break;
+        for (k = 0; p[k]; k++) ;
+        if (k >= 24) continue;
+        { const char *a = "extractor", *b = "grabadora"; int i1 = 0, i2 = 0;
+          while (a[i1] && a[i1] == p[i1]) i1++; while (b[i2] && b[i2] == p[i2]) i2++;
+          if (!a[i1] && !p[i1]) continue; if (!b[i2] && !p[i2]) continue; }
+        fb_cadena(hr_h[hr_nh].id, p, 24);
+        fb_cadena(hr_h[hr_nh].nom, p, 28);
+        hr_h[hr_nh].desc[0] = 0; hr_h[hr_nh].lista[0] = 0; hr_h[hr_nh].tipo = 3;
+        hr_leer_ini(&hr_h[hr_nh]);
+        hr_nh++;
+    }
+    sceIoDclose(d);
+}
+
+/* ---------- tipo de archivo (con los 16 primeros bytes ya descifrados) ---------- */
+static int hr_tipo_de(const unsigned char *c)
+{
+    unsigned int w0 = c[0] | (c[1] << 8) | (c[2] << 16) | ((unsigned int)c[3] << 24);
+    unsigned int w1 = c[4] | (c[5] << 8) | (c[6] << 16) | ((unsigned int)c[7] << 24);
+    int i, cero = 1, txt = 1;
+    for (i = 0; i < 16; i++) {
+        if (c[i]) cero = 0;
+        if (!(c[i] == 9 || c[i] == 10 || c[i] == 13 || (c[i] >= 32 && c[i] < 127))) txt = 0;
+    }
+    if (cero) return 12;
+    if (w0 == 0x474E5089u) return 2;
+    if (w0 == 0x38464947u) return 3;
+    if (w0 == 0x484D542Eu) return 4;
+    if (w0 == 0x2E47494Du) return 5;
+    if (w0 == 0x33774F4Du) return 6;
+    if (w0 == 0x64616548u) return 7;
+    if (w0 == 0x54736264u) return 8;
+    if (w0 == 0x46464952u) return 9;
+    if (w0 >= 1 && w0 <= 255 && w1 == ((4 + 8 * w0 + 15) & ~15u)) return 10;
+    if (txt) return 11;
+    return 1;
+}
+
+/* ---------- textos de los informes ---------- */
+static void hr_w(int fd, const char *s) { sceIoWrite(fd, s, hr_slen(s)); }
+
+static void hr_descifrado(void)
+{
+    int f, i;
+    char p[140];
+    p[0] = 0; fb_anade(p, hr_base, sizeof(p)); fb_anade(p, "subir/descifrado.md", sizeof(p));
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    hr_w(f, "# DATA.BIN de Monster Hunter Portable 3rd HD: como se lee y se descifra\n\n"
+        "Generado por el plugin (Tools > Extractor). Todo lo de aqui sale del codigo que ya usa el plugin (mods.h) y se puede reproducir en PC.\n\n"
+        "## 1. Estructura\n"
+        "- Archivo: disc0:/PSP_GAME/USRDIR/DATA.BIN. Se lee en sectores de 2048 bytes.\n"
+        "- Al principio hay un INDICE: lista de enteros u32 little-endian, cada uno cifrado. El valor descifrado numero N es el sector FINAL (exclusivo) del archivo N.\n"
+        "- El archivo N empieza en el sector final del N-1 (el archivo 0 empieza en el sector 0). Tamano = (final - inicio) * 2048 (con relleno de ceros).\n"
+        "- El indice termina cuando, despues de haber visto valores > 0xFF, aparece un valor <= 0xFF (relleno). El plugin guarda hasta 8192 entradas; este DATA.BIN tiene unas 6044.\n"
+        "- indice.csv de esta carpeta lista todos: numero, sector inicial, sector final, sectores, bytes.\n\n"
+        "## 2. Cifrado (flujo por palabras de 4 bytes)\n"
+        "Constantes publicas (herramientas mhtools): SA=0x7F8D, SB=0x2345, MA=0xFFF1, MB=0xFFD9 y una tabla de sustitucion TAB de 256 bytes (abajo).\n\n"
+        "```\n"
+        "estado inicial:\n"
+        "  indice:        lo = SA, up = SB\n"
+        "  archivo N:     s = sector inicial de N\n"
+        "                 lo = s & 0xFFFF ; si 0 -> SA\n"
+        "                 up = (s >> 16) & 0xFFFF ; si 0 -> SB\n"
+        "por cada palabra (4 bytes b0..b3 del archivo cifrado):\n"
+        "  w    = TAB[b0] | TAB[b1]<<8 | TAB[b2]<<16 | TAB[b3]<<24\n"
+        "  lo   = lo * SA % MA\n"
+        "  up   = up * SB % MB\n"
+        "  beta = lo + (up << 16)\n"
+        "  claro = w ^ beta            (u32 little-endian)\n"
+        "```\n"
+        "Para cifrar (lo que hace el cargador de mods): w = claro ^ beta y cada byte de w pasa por la tabla inversa INV[TAB[i]] = i.\n"
+        "Si se salta a la palabra j de un archivo: lo = lo0 * SA^j % MA y up = up0 * SB^j % MB (potencia modular).\n"
+        "No hay compresion ni clave del sistema (KIRK) en este nivel.\n\n"
+        "## 3. Deteccion de tipo (primeros 16 bytes ya descifrados)\n"
+        "PNG 89 50 4E 47 | GIF 'GIF8' | TMH '.TMH' | GIM '.GIM' | MWO 'MWo3' | HEAD 'Head' | DBST 'dbsT' | WAV 'RIFF'.\n"
+        "PAC: u32 cuenta (1..255) y u32 primer_offset == (4 + 8*cuenta + 15) & ~15; despues cuenta pares (offset, tamano) y los datos de cada parte.\n"
+        "TXT: los 16 bytes son ASCII imprimible. VACIO: 16 bytes en cero. BIN: todo lo demas (tablas de datos, modelos sin cabecera, etc.).\n\n"
+        "## 4. Columnas de informe.csv\n"
+        "num, sector, sectores, bytes (con relleno), util (hasta el ultimo byte distinto de cero), tipo, crc32 (de los bytes descifrados completos), "
+        "ceros_pct (porcentaje de bytes cero), distintos (cuantos valores de byte distintos aparecen: cerca de 256 suele indicar datos comprimidos o cifrados de otra forma), "
+        "cab (primeros 16 bytes descifrados en hexadecimal).\n"
+        "partes.csv (solo PAC): num, indice de parte, offset, tamano, primeros 4 bytes de la parte en hexadecimal ('-' si no se leyeron).\n\n"
+        "## 5. Tabla TAB (indice = byte cifrado)\n```\n");
+    hr_bn = 0;
+    for (i = 0; i < 256; i++) {
+        hr_bh(MH_TAB[i], 2); hr_b[hr_bn++] = (i & 15) == 15 ? '\n' : ' ';
+        if ((i & 15) == 15) hr_bflush(f);
+    }
+    hr_bflush(f);
+    hr_w(f, "```\n\n## 6. Reproducir en Python (resumen)\n```python\n"
+        "def descifrar(datos, sector):\n"
+        "    lo = (sector & 0xFFFF) or 0x7F8D; up = ((sector >> 16) & 0xFFFF) or 0x2345\n"
+        "    out = bytearray()\n"
+        "    for i in range(0, len(datos) - 3, 4):\n"
+        "        w = TAB[datos[i]] | TAB[datos[i+1]] << 8 | TAB[datos[i+2]] << 16 | TAB[datos[i+3]] << 24\n"
+        "        lo = lo * 0x7F8D % 0xFFF1; up = up * 0x2345 % 0xFFD9\n"
+        "        out += (w ^ (lo + (up << 16))).to_bytes(4, 'little')\n"
+        "    return bytes(out)\n```\n");
+    sceIoClose(f);
+}
+
+static void hr_indice(void)
+{
+    int f, i;
+    char p[140];
+    p[0] = 0; fb_anade(p, hr_base, sizeof(p)); fb_anade(p, "subir/indice.csv", sizeof(p));
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) {
+        hr_bn = 0; hr_bs("num,sector_ini,sector_fin,sectores,bytes\n");
+        for (i = 0; i < mh_cnt; i++) {
+            unsigned int a = (unsigned int)mh_inicio(i), z = mh_idx[i];
+            hr_bd(i); hr_bs(","); hr_bd(a); hr_bs(","); hr_bd(z); hr_bs(","); hr_bd(z - a); hr_bs(","); hr_bd((z - a) * 2048u); hr_bs("\n");
+            if (hr_bn > 400) hr_bflush(f);
+        }
+        hr_bflush(f);
+        sceIoClose(f);
+    }
+    p[0] = 0; fb_anade(p, hr_base, sizeof(p)); fb_anade(p, "subir/indice_raw.bin", sizeof(p));
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, mh_idx, mh_cnt * 4); sceIoClose(f); }
+}
+
+static void hr_md(void)
+{
+    int f, i, j;
+    char p[140];
+    p[0] = 0; fb_anade(p, hr_base, sizeof(p)); fb_anade(p, "subir/informe.md", sizeof(p));
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    hr_bn = 0;
+    hr_bs("# Informe del extractor de DATA.BIN\n\nArchivos procesados: "); hr_bd(hr_st.tot);
+    hr_bs(" de "); hr_bd(mh_cnt); hr_bs(". Vacios: "); hr_bd(hr_st.vacios);
+    hr_bs(". Con tipo reconocido (sin contar BIN, TXT y VACIO): "); hr_bd(hr_st.rec);
+    hr_bs("\n\n| tipo | archivos | bytes |\n|---|---|---|\n");
+    hr_bflush(f);
+    for (i = 1; i < HR_NT; i++) {
+        if (!hr_st.cnt[i]) continue;
+        hr_bs("| "); hr_bs(HR_T[i]); hr_bs(" | "); hr_bd(hr_st.cnt[i]); hr_bs(" | "); hr_bd(hr_st.byt[i]); hr_bs(" |\n");
+        hr_bflush(f);
+    }
+    hr_bs("\n## Los 10 mas grandes\n\n| num | bytes |\n|---|---|\n");
+    hr_bflush(f);
+    for (j = 0; j < 10; j++) {
+        if (!hr_st.tops[j]) break;
+        hr_bs("| "); hr_bd(hr_st.topn[j]); hr_bs(" | "); hr_bd(hr_st.tops[j]); hr_bs(" |\n");
+        hr_bflush(f);
+    }
+    hr_bs("\nVer descifrado.md (metodo), indice.csv (indice), informe.csv (un renglon por archivo) y partes.csv (partes de los PAC).\n");
+    hr_bflush(f);
+    sceIoClose(f);
+}
+
+/* ---------- motor ---------- */
+static void hr_ruta_sub(char *d, int max, const char *sub, const char *nom)
+{
+    d[0] = 0; fb_anade(d, hr_base, max); fb_anade(d, sub, max); fb_anade(d, nom, max);
+}
+
+static void hr_guardar_prog(void)
+{
+    char p[140];
+    int f;
+    if (hr_job == 3) return;
+    hr_ruta_sub(p, sizeof(p), "", "progreso.bin");
+    f = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    sceIoWrite(f, &hr_st, sizeof(hr_st));
+    sceIoClose(f);
+}
+
+static void hr_cerrar_todo(void)
+{
+    if (hr_out >= 0) { sceIoClose(hr_out); hr_out = -1; }
+    if (hr_csv >= 0) { sceIoClose(hr_csv); hr_csv = -1; }
+    if (hr_pcsv >= 0) { sceIoClose(hr_pcsv); hr_pcsv = -1; }
+    if (hr_fd >= 0) { sceIoClose(hr_fd); hr_fd = -1; }
+    hr_fase = 0;
+}
+
+static void hr_parar(const char *m)
+{
+    if (hr_job) hr_guardar_prog();
+    hr_cerrar_todo();
+    hr_job = 0;
+    hr_msg = m; hr_msg_t = 150;
+}
+
+static void hr_rangos(const char *s)
+{
+    int v = 0, a = -1, ok = 0;
+    hr_nr = 0; hr_ri = 0; hr_rn = -1;
+    for (;; s++) {
+        char c = *s;
+        if (c >= '0' && c <= '9') { v = v * 10 + c - '0'; ok = 1; }
+        else if (c == '-') { a = v; v = 0; ok = 0; }
+        else {
+            if (ok && hr_nr < 16) {
+                hr_rg[hr_nr][0] = a >= 0 ? a : v;
+                hr_rg[hr_nr][1] = v;
+                hr_nr++;
+            }
+            v = 0; a = -1; ok = 0;
+            if (!c) break;
+        }
+    }
+}
+
+static void hr_mk(const char *rel)
+{
+    char p[140];
+    hr_ruta_sub(p, sizeof(p), "", rel);
+    sceIoMkdir(p, 0777);
+}
+
+/* empieza un trabajo: modo 1 informe, 2 extraer todo, 3 lista (carpeta de la herramienta hi) */
+static void hr_empezar(int modo, int continuar, int hi)
+{
+    char p[140];
+    if (hr_job) return;
+    if (!mh_cnt) mods_cargar();
+    if (!mh_cnt) { hr_msg = "SIN INDICE DE DATA.BIN"; hr_msg_t = 120; return; }
+    hr_crc_init();
+    sceIoMkdir(RUTA "Tools", 0777);
+    hr_base[0] = 0; fb_anade(hr_base, HR_DIR, sizeof(hr_base)); fb_anade(hr_base, hr_h[hi].id, sizeof(hr_base)); fb_anade(hr_base, "/", sizeof(hr_base));
+    hr_mk("");
+    fb_anade(hr_base, "salida/", sizeof(hr_base));
+    hr_mk(""); hr_mk("subir"); hr_mk("archivos");
+    hr_dmk = 0;
+    {   int k; char *z = (char *)&hr_st; for (k = 0; k < (int)sizeof(hr_st); k++) z[k] = 0; }
+    hr_st.modo = modo == 3 ? 2 : modo;
+    if (modo == 3) hr_rangos(hr_h[hi].lista);
+    if (continuar && modo != 3) {
+        int f;
+        TlSt t;
+        hr_ruta_sub(p, sizeof(p), "", "progreso.bin");
+        f = sceIoOpen(p, PSP_O_RDONLY, 0777);
+        if (f >= 0) {
+            if (sceIoRead(f, &t, sizeof(t)) == (int)sizeof(t) && t.sig < (unsigned int)mh_cnt && t.modo >= 1 && t.modo <= 2) {
+                hr_st = t; modo = (int)t.modo;
+            } else continuar = 0;
+            sceIoClose(f);
+        } else continuar = 0;
+    }
+    if (modo != 3) { hr_st.modo = modo; }
+    hr_job = modo;
+    if (modo != 3) { hr_descifrado(); hr_indice(); }
+    hr_ruta_sub(p, sizeof(p), "subir/", "informe.csv");
+    hr_csv = sceIoOpen(p, continuar ? (PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND) : (PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC), 0777);
+    hr_ruta_sub(p, sizeof(p), "subir/", "partes.csv");
+    hr_pcsv = sceIoOpen(p, continuar ? (PSP_O_WRONLY | PSP_O_CREAT | PSP_O_APPEND) : (PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC), 0777);
+    hr_fd = sceIoOpen("disc0:/PSP_GAME/USRDIR/DATA.BIN", PSP_O_RDONLY, 0777);
+    if (hr_csv < 0 || hr_pcsv < 0 || hr_fd < 0) { hr_cerrar_todo(); hr_job = 0; hr_msg = "NO SE PUEDE ESCRIBIR O LEER"; hr_msg_t = 150; return; }
+    if (!continuar) {
+        hr_bn = 0; hr_bs("num,sector,sectores,bytes,util,tipo,crc32,ceros_pct,distintos,cab\n"); hr_bflush(hr_csv);
+        hr_bn = 0; hr_bs("num,parte,offset,tamano,magic\n"); hr_bflush(hr_pcsv);
+    }
+    hr_n = -1; hr_fase = 0; hr_vis = 0;
+}
+
+static int hr_siguiente(void)
+{
+    if (hr_job == 3) {
+        while (hr_ri < hr_nr) {
+            if (hr_rn < 0) hr_rn = hr_rg[hr_ri][0];
+            if (hr_rn <= hr_rg[hr_ri][1]) { int n = hr_rn++; if (n < mh_cnt) return n; }
+            else { hr_ri++; hr_rn = -1; }
+        }
+        return -1;
+    }
+    return hr_st.sig < (unsigned int)mh_cnt ? (int)hr_st.sig : -1;
+}
+
+static void hr_fin_archivo(void)
+{
+    unsigned int c = ~hr_crc, nz = 0, i, sec = (unsigned int)mh_inicio(hr_n), tam = hr_pos;
+    int t = hr_tipo;
+    if (hr_out >= 0) { sceIoClose(hr_out); hr_out = -1; }
+    for (i = 0; i < 256; i++) if (hr_hist[i]) nz++;
+    hr_bn = 0;
+    hr_bd(hr_n); hr_bs(","); hr_bd(sec); hr_bs(","); hr_bd(mh_idx[hr_n] - sec); hr_bs(","); hr_bd(tam); hr_bs(",");
+    hr_bd(hr_util); hr_bs(","); hr_bs(HR_T[t]); hr_bs(","); hr_bh(c, 8); hr_bs(",");
+    hr_bd(tam ? hr_ceros / (tam / 100 + 1) : 0); hr_bs(","); hr_bd(nz); hr_bs(",");
+    for (i = 0; i < 16; i++) hr_bh(hr_cab[i], 2);
+    hr_bs("\n");
+    hr_bflush(hr_csv);
+    hr_st.tot++;
+    hr_st.cnt[t]++; hr_st.byt[t] += tam;
+    if (t == 12) hr_st.vacios++;
+    if (t >= 2 && t <= 10) hr_st.rec++;
+    {   /* top 10 por tamano */
+        int j, k;
+        for (j = 0; j < 10; j++) if (tam > hr_st.tops[j]) {
+            for (k = 9; k > j; k--) { hr_st.tops[k] = hr_st.tops[k - 1]; hr_st.topn[k] = hr_st.topn[k - 1]; }
+            hr_st.tops[j] = tam; hr_st.topn[j] = hr_n;
+            break;
+        }
+    }
+    if (hr_job != 3) hr_st.sig = hr_n + 1;
+    hr_vis++;
+    if (!(hr_vis & 7)) hr_guardar_prog();
+    hr_fase = 0;
+}
+
+/* la primera tanda de un archivo ya esta descifrada en fb_buf: tipo, partes de PAC y archivo de salida */
+static void hr_primera(unsigned int r)
+{
+    unsigned int i;
+    for (i = 0; i < 16; i++) hr_cab[i] = fb_buf[i];
+    hr_tipo = hr_tipo_de(hr_cab);
+    if (hr_tipo == 10) {
+        unsigned int cnt = fb_buf[0] | (fb_buf[1] << 8) | (fb_buf[2] << 16) | ((unsigned int)fb_buf[3] << 24);
+        int ok = cnt >= 1 && cnt <= 255 && 4 + 8 * cnt <= r;
+        for (i = 0; ok && i < cnt; i++) {
+            unsigned int o = fb_buf[4 + i * 8] | (fb_buf[5 + i * 8] << 8) | (fb_buf[6 + i * 8] << 16) | ((unsigned int)fb_buf[7 + i * 8] << 24);
+            if (o > hr_len) ok = 0;
+        }
+        for (i = 0; ok && i < cnt; i++) {
+            unsigned int o = fb_buf[4 + i * 8] | (fb_buf[5 + i * 8] << 8) | (fb_buf[6 + i * 8] << 16) | ((unsigned int)fb_buf[7 + i * 8] << 24);
+            unsigned int s = fb_buf[8 + i * 8] | (fb_buf[9 + i * 8] << 8) | (fb_buf[10 + i * 8] << 16) | ((unsigned int)fb_buf[11 + i * 8] << 24);
+            hr_bn = 0;
+            hr_bd(hr_n); hr_bs(","); hr_bd(i); hr_bs(","); hr_bd(o); hr_bs(","); hr_bd(s); hr_bs(",");
+            if (o + 4 <= r) { int k; for (k = 0; k < 4; k++) hr_bh(fb_buf[o + k], 2); } else hr_bs("-");
+            hr_bs("\n");
+            hr_bflush(hr_pcsv);
+        }
+    }
+    if (hr_job != 1) {
+        char p[140], nom[16];
+        int k;
+        const char *T = HR_T[hr_tipo];
+        if (!(hr_dmk & (1 << hr_tipo))) {
+            char rel[40];
+            rel[0] = 0; fb_anade(rel, "archivos/", sizeof(rel)); fb_anade(rel, T, sizeof(rel));
+            hr_mk(rel);
+            hr_dmk |= 1 << hr_tipo;
+        }
+        p[0] = 0; fb_anade(p, hr_base, sizeof(p)); fb_anade(p, "archivos/", sizeof(p)); fb_anade(p, T, sizeof(p)); fb_anade(p, "/", sizeof(p));
+        k = 0;
+        nom[k++] = '0' + hr_n / 1000 % 10; nom[k++] = '0' + hr_n / 100 % 10; nom[k++] = '0' + hr_n / 10 % 10; nom[k++] = '0' + hr_n % 10;
+        nom[k] = 0;
+        fb_anade(p, nom, sizeof(p)); fb_anade(p, HR_E[hr_tipo], sizeof(p));
+        hr_out = sceIoOpen(p, PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    }
+}
+
+static void hr_tick(void)
+{
+    int it;
+    if (!hr_job) return;
+    for (it = 0; it < 4 && hr_job; it++) {
+        unsigned int pide, r, i;
+        if (!hr_fase) {
+            unsigned int ini, fin;
+            hr_n = hr_siguiente();
+            if (hr_n < 0) {                                           /* terminado */
+                hr_md();
+                hr_guardar_prog();
+                hr_cerrar_todo();
+                if (hr_job == 3) hr_msg = "LISTA EXTRAIDA"; else hr_msg = "TERMINADO: VER salida/subir";
+                hr_msg_t = 300; hr_job = 0;
+                return;
+            }
+            ini = (unsigned int)mh_inicio(hr_n); fin = mh_idx[hr_n];
+            hr_ini = ini;
+            hr_len = fin > ini ? (fin - ini) * 2048u : 0;
+            hr_pos = 0; hr_crc = 0xFFFFFFFFu; hr_ceros = 0; hr_util = 0; hr_tipo = 12;
+            for (i = 0; i < 256; i++) hr_hist[i] = 0;
+            for (i = 0; i < 16; i++) hr_cab[i] = 0;
+            hr_lo = ini & 0xFFFF; if (!hr_lo) hr_lo = MH_SA;
+            hr_up = (ini >> 16) & 0xFFFF; if (!hr_up) hr_up = MH_SB;
+            if (!hr_len) { hr_fin_archivo(); continue; }
+            sceIoLseek(hr_fd, (SceOff)ini * 2048, 0);
+            hr_fase = 1;
+        }
+        pide = hr_len - hr_pos;
+        if (pide > sizeof(fb_buf)) pide = sizeof(fb_buf);
+        r = (unsigned int)sceIoRead(hr_fd, fb_buf, pide);
+        if ((int)r <= 0) { hr_len = hr_pos; hr_fin_archivo(); continue; }
+        r &= ~3u;
+        for (i = 0; i + 4 <= r; i += 4) {
+            unsigned int w, beta;
+            w = MH_TAB[fb_buf[i]] | (MH_TAB[fb_buf[i + 1]] << 8) | (MH_TAB[fb_buf[i + 2]] << 16) | ((unsigned int)MH_TAB[fb_buf[i + 3]] << 24);
+            hr_lo = hr_lo * MH_SA % MH_MA;
+            hr_up = hr_up * MH_SB % MH_MB;
+            beta = hr_lo + (hr_up << 16);
+            w ^= beta;
+            fb_buf[i] = (unsigned char)w; fb_buf[i + 1] = (unsigned char)(w >> 8);
+            fb_buf[i + 2] = (unsigned char)(w >> 16); fb_buf[i + 3] = (unsigned char)(w >> 24);
+        }
+        if (hr_pos == 0) hr_primera(r);
+        {
+            unsigned int c = hr_crc, z = 0, u = hr_util;
+            for (i = 0; i < r; i++) {
+                unsigned char b = fb_buf[i];
+                c = hr_crct[(c ^ b) & 255] ^ (c >> 8);
+                hr_hist[b]++;
+                if (!b) z++; else u = hr_pos + i + 1;
+            }
+            hr_crc = c; hr_ceros += z; hr_util = u;
+        }
+        if (hr_out >= 0) sceIoWrite(hr_out, fb_buf, r);
+        hr_pos += r;
+        if (hr_pos >= hr_len || r < pide) { hr_len = hr_pos; hr_fin_archivo(); }
+    }
+}
+
+/* ---------- menu ---------- */
+static void hr_abrir(void)
+{
+    hr_crear();
+    hr_escanear();
+    hr_cur = 0; hr_vista = 0; hr_op = 0;
+    if (!mh_cnt) mods_cargar();
+}
+static void hr_cerrar(void) { if (hr_job) hr_parar("PAUSADO: PUEDES CONTINUAR"); }
+
+static void hr_entrada(unsigned int nuevo)
+{
+    if (hr_job) {
+        if (nuevo & PSP_CTRL_CROSS) hr_parar("PAUSADO: PUEDES CONTINUAR");
+        return;
+    }
+    if (hr_vista == 0) {
+        if (nuevo & PSP_CTRL_UP) { if (hr_cur > 0) hr_cur--; }
+        if (nuevo & PSP_CTRL_DOWN) { if (hr_cur + 1 < hr_nh) hr_cur++; }
+        if (nuevo & PSP_CTRL_CIRCLE) { hr_vista = 1; hr_op = 0; }
+        if (nuevo & PSP_CTRL_CROSS) { hr_on = 0; }
+        return;
+    }
+    {
+        Herr *h = &hr_h[hr_cur];
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : 2;
+        if (nuevo & PSP_CTRL_UP) { if (hr_op > 0) hr_op--; }
+        if (nuevo & PSP_CTRL_DOWN) { if (hr_op + 1 < nop) hr_op++; }
+        if (nuevo & PSP_CTRL_CROSS) { hr_vista = 0; return; }
+        if (!(nuevo & PSP_CTRL_CIRCLE)) return;
+        if (h->tipo == 0) {
+            if (hr_op == 0) hr_empezar(1, 0, hr_cur);
+            else if (hr_op == 1) hr_empezar(2, 0, hr_cur);
+            else if (hr_op == 2) hr_empezar(2, 1, hr_cur);
+            else if (hr_op == 3) {
+                if (!mh_cnt) mods_cargar();
+                hr_crc_init();
+                hr_base[0] = 0; fb_anade(hr_base, HR_DIR "extractor/salida/", sizeof(hr_base));
+                sceIoMkdir(HR_DIR "extractor/salida", 0777); sceIoMkdir(HR_DIR "extractor/salida/subir", 0777);
+                hr_descifrado(); hr_indice();
+                hr_msg = "INDICE Y METODO GUARDADOS"; hr_msg_t = 150;
+            } else hr_vista = 0;
+        } else if (h->tipo == 1) {
+            if (hr_op == 0) { est.grabar = !est.grabar; hr_msg = est.grabar ? "GRABANDO" : "GRABACION GUARDADA"; hr_msg_t = 90; }
+            else if (hr_op == 1) { hr_marca++; hr_msg = "MARCA PUESTA"; hr_msg_t = 60; }
+            else hr_vista = 0;
+        } else if (h->tipo == 2) {
+            if (hr_op == 0) hr_empezar(3, 0, hr_cur);
+            else hr_vista = 0;
+        } else hr_vista = 0;
+    }
+}
+
+static void hr_mb(char *t, unsigned int b)
+{
+    int n = 0, k;
+    char r[12];
+    unsigned int v = b >> 20;
+    if (!v) v = 0;
+    k = 0; if (!v) r[k++] = '0';
+    while (v) { r[k++] = '0' + v % 10; v /= 10; }
+    while (k) t[n++] = r[--k];
+    t[n++] = ' '; t[n++] = 'M'; t[n++] = 'B'; t[n] = 0;
+}
+
+static void tools_ui(Lienzo *l)
+{
+    int i;
+    rect(l, 0, 0, 480, 272, RGB(10,8,14));
+    rect(l, 40, 18, 400, 236, RGB(30,20,22));
+    rect(l, 42, 20, 396, 232, RGB(18,14,18));
+    rect(l, 40, 18, 400, 3, RGB(110,200,255));
+    centrado(l, 26, "TOOLS", 2, RGB(110,200,255));
+    if (hr_job) {
+        char t[20];
+        unsigned int hechos = hr_job == 3 ? hr_vis : hr_st.sig;
+        unsigned int total = hr_job == 3 ? 1 : (unsigned int)mh_cnt;
+        int w;
+        texto(l, 52, 56, hr_job == 1 ? "INFORME COMPLETO (SIN GUARDAR ARCHIVOS)" : hr_job == 2 ? "EXTRAYENDO TODO + INFORME" : "EXTRAYENDO LISTA", 1, RGB(255,200,70));
+        par(l, 52, 78, "ARCHIVO ", hr_n < 0 ? 0 : hr_n, "");
+        texto(l, 200, 78, HR_T[hr_tipo], 1, RGB(255,215,120));
+        hr_mb(t, hr_pos); texto(l, 280, 78, t, 1, RGB(150,200,150));
+        if (hr_job != 3) {
+            w = (int)(hechos * 360u / (total ? total : 1u));
+            par(l, 52, 100, "HECHOS ", hechos, "");
+            par(l, 200, 100, "DE ", total, "");
+            rect(l, 60, 130, 360, 10, RGB(50,42,46));
+            rect(l, 60, 130, w > 360 ? 360 : w, 10, RGB(110,230,110));
+        } else {
+            par(l, 52, 100, "HECHOS ", hechos, "");
+        }
+        par(l, 52, 156, "RECONOCIDOS ", hr_st.rec, "");
+        par(l, 200, 156, "VACIOS ", hr_st.vacios, "");
+        centrado(l, 228, "CRUZ: PAUSAR Y GUARDAR PROGRESO", 1, RGB(200,190,175));
+        return;
+    }
+    if (hr_vista == 0) {
+        texto(l, 52, 44, "ELIGE UNA HERRAMIENTA (CARPETA Tools/)", 1, RGB(255,170,100));
+        for (i = 0; i < hr_nh && i < 9; i++) {
+            int y = 62 + i * 16, sel = i == hr_cur;
+            if (sel) { rect(l, 50, y - 3, 380, 14, RGB(30,70,110)); rect(l, 50, y - 3, 4, 14, RGB(110,200,255)); }
+            texto(l, 60, y, hr_h[i].nom, 1, sel ? RGB(255,255,255) : RGB(190,180,165));
+        }
+        if (hr_cur < hr_nh) texto(l, 52, 214, hr_h[hr_cur].desc, 1, RGB(150,200,150));
+        if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        centrado(l, 240, "CIRCULO ABRIR  CRUZ CERRAR", 1, RGB(200,190,175));
+        return;
+    }
+    {
+        Herr *h = &hr_h[hr_cur];
+        static const char *OPE[5] = { "INFORME COMPLETO (SIN GUARDAR ARCHIVOS)", "EXTRAER TODO + INFORME", "CONTINUAR LO PENDIENTE", "SOLO INDICE Y METODO", "ATRAS" };
+        static const char *OPG[3] = { "INICIAR / PARAR GRABACION", "PONER MARCA EN LA GRABACION", "ATRAS" };
+        static const char *OPL[2] = { "EXTRAER LA LISTA", "ATRAS" };
+        static const char *OPI[1] = { "ATRAS" };
+        const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : OPI;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : 1;
+        texto(l, 52, 40, h->nom, 1, RGB(255,200,70));
+        texto(l, 52, 54, h->desc, 1, RGB(150,200,150));
+        if (h->tipo == 2) texto(l, 52, 68, h->lista, 1, RGB(255,215,120));
+        if (h->tipo == 1) {
+            par(l, 52, 68, est.grabar ? "GRABANDO  KB " : "PARADA  KB ", est.grab_kb, "");
+        }
+        if (h->tipo == 0) {
+            par(l, 52, 68, "ARCHIVOS EN DATA.BIN ", mh_cnt, "");
+            texto(l, 52, 82, "SALIDA: Tools/extractor/salida/subir", 1, RGB(255,170,100));
+        }
+        for (i = 0; i < nop; i++) {
+            int y = 104 + i * 18;
+            if (i == hr_op) rect(l, 50, y - 3, 380, 15, RGB(30,70,110));
+            texto(l, 60, y, op[i], 1, i == hr_op ? RGB(255,255,255) : RGB(200,190,175));
+        }
+        if (hr_msg_t > 0) { centrado(l, 214, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        centrado(l, 240, "CIRCULO ELEGIR  CRUZ ATRAS", 1, RGB(200,190,175));
+    }
+}
+
+#endif

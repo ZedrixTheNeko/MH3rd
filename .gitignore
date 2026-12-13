@@ -1,0 +1,5 @@
+*.rec
+exportados/
+Tools/*/salida/archivos/
+Tools/*/salida/progreso.bin
+__pycache__/
