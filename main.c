@@ -1,5 +1,4 @@
 #include <pspkernel.h>
-#include <psputils.h>
 #include <pspctrl.h>
 #include <pspdisplay.h>
 #include <pspge.h>
@@ -415,9 +414,18 @@ static int bono_mon(unsigned int m)               /* % de dano extra contra este
     int id = *(volatile unsigned char *)(m + 0x62);
     return caz_nivel(caz_n[id]) * 3 + (ven_n[id] > 10 ? 10 : ven_n[id]) * 4;
 }
+static int hoy(void)                               /* fecha de hoy (sin libreria de reloj): la fecha de un archivo recien escrito */
+{
+    SceIoStat st;
+    int f = sceIoOpen(RUTA "datos/" "dia.tmp", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, "x", 1); sceIoClose(f); }
+    if (sceIoGetstat(RUTA "datos/" "dia.tmp", &st) < 0) return 0;
+    return st.st_mtime.year * 372 + st.st_mtime.month * 31 + st.st_mtime.day;
+}
+static int dia_hoy = 0;
 static int diaria_id(void)                         /* un monstruo ya cazado, distinto cada dia */
 {
-    int i, n = 0, k, dia = (int)(sceKernelLibcTime(0) / 86400);
+    int i, n = 0, k, dia = dia_hoy;
     for (i = 0; i < 256; i++) if (caz_n[i]) n++;
     if (!n) return -1;
     k = dia % n;
@@ -428,7 +436,7 @@ static int dia_cumplido = -1;
 static void ganar_xp(int xp);
 static void caceria_fin(unsigned int m)           /* al cazar o capturar */
 {
-    int id = *(volatile unsigned char *)(m + 0x62), dia = (int)(sceKernelLibcTime(0) / 86400);
+    int id = *(volatile unsigned char *)(m + 0x62), dia = hoy();
     if (est.diaria == id && dia_cumplido != dia) { dia_cumplido = dia; ganar_xp(est.max / 3); msg = "CAZA DIARIA CUMPLIDA!"; msg_t = 90; }
     if (caz_n[id] < 60000) caz_n[id]++;
     ven_n[id] = 0;                                 /* te vengaste */
@@ -446,8 +454,8 @@ static void caceria_tick(void)
         est.caz_lv = caz_nivel(caz_n[id]); est.ven_lv = ven_n[id] > 10 ? 10 : ven_n[id];
         if (!vv_ini) {
             char *q = buf; const char *s;
-            vv_ini = 1; est.diaria = diaria_id();
-            if (est.diaria == id && dia_cumplido != (int)(sceKernelLibcTime(0) / 86400)) { msg = "CAZA DIARIA! XP EXTRA"; msg_t = 90; }
+            vv_ini = 1; dia_hoy = hoy(); est.diaria = diaria_id();
+            if (est.diaria == id && dia_cumplido != dia_hoy) { msg = "CAZA DIARIA! XP EXTRA"; msg_t = 90; }
             else if (est.ven_lv) { s = "VENGANZA NIVEL "; while (*s) *q++ = *s++; q = numero(q, est.ven_lv); *q = 0; msg = buf; msg_t = 90; }
             else if (est.caz_lv) { s = "CAZERIA NIVEL "; while (*s) *q++ = *s++; q = numero(q, est.caz_lv); *q = 0; msg = buf; msg_t = 70; }
         }
