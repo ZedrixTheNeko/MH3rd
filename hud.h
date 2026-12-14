@@ -189,7 +189,7 @@ typedef struct {
     int val[6];                 /* valores del jugador sin confirmar */
     int mae_xp[12], mae_nv[12], mae_arma;   /* maestria por arma (xp, nivel) y arma detectada (-1 ninguna) */
     int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
-    int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev;   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
+    int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev, fauces, fauces_on;   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -1915,6 +1915,13 @@ static void barra_carga(Lienzo *l, Estado *e)
     int lleno = c >= 5, vivo = c >= 3 || (pico >= 4 && c >= 1);
     char t[16], *q;
     if (e->mae_arma != 0 || !e->en_caza) return;
+    if (e->fauces > 0 || e->fauces_on) {             /* Fauces: 3 golpes cargados la llenan */
+        for (i = 0; i < 3; i++)
+            rombo(l, x + 6 + i * 8, 70, 3, e->fauces_on ? ((e->reloj & 4) ? RGB(255,230,120) : RGB(255,60,40)) :
+                  i < e->fauces ? RGB(255,70,40) : RGB(60,24,20));
+        if (e->fauces_on) texto(l, x - 4, 78, "FAUCES", 1, (e->reloj & 4) ? RGB(255,230,120) : RGB(255,70,50));
+        else if (e->fauces >= 3) texto(l, x - 8, 78, "SEL+DER", 1, (e->reloj & 8) ? RGB(255,230,120) : RGB(215,150,110));
+    }
     if (!vivo && e->carga_bono <= 0) return;
     if (vivo) {
         int sub = e->reloj & 4;

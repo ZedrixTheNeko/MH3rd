@@ -2437,13 +2437,14 @@ static void actualizar(void)
     if (est.en_caza && est.mae_arma == 0) {                     /* Espada grande: nivel de carga */
         int c = *(volatile unsigned short *)0x09649EB0; if (c > 5) c = 0;
         if (c == 4 && est.carga_prev == 5) est.carga_pico = 4;     /* el juego lo solto solo: pierdes el nivel 5 */
+        if (est.fauces_on && c >= 3 && c < 5) { *(volatile unsigned short *)0x09649EB0 = 5; c = 5; }   /* Fauces: sube a 5 */
         est.carga_prev = c;
         est.carga = c;
         est.carga_t5 = c == 5 ? est.carga_t5 + 1 : 0;
         if (c >= 4 && c > est.carga_pico) est.carga_pico = c;
         if (c >= 4) est.carga_t = 0;
         else if (est.carga_pico && ++est.carga_t > 150) est.carga_pico = 0;
-    } else est.carga = est.carga_pico = est.carga_t = est.carga_t5 = est.carga_prev = 0;
+    } else est.carga = est.carga_pico = est.carga_t = est.carga_t5 = est.carga_prev = est.fauces_on = 0;
     cazador();
     guardian();
     samurai();
@@ -2583,6 +2584,8 @@ static void actualizar(void)
     if (dmg > 0 && hp > 1 && est.en_caza && est.mae_arma == 0 && est.carga_pico >= 4 && est.carga < 4 &&
         golpe_propio(ahora)) {                               /* Espada grande: golpe cargado en 4 o 5 */
         int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;
+        if (est.fauces_on) { extra = dmg * 2; est.fauces_on = 0; est.fauces = 0; }   /* Fauces: x3 en total */
+        else if (est.fauces < 3) est.fauces++;
         est.carga_pico = 0;
         est.carga_bono = 45;
         if (extra >= hp) extra = hp - 1;
@@ -3170,6 +3173,8 @@ static void botones(SceCtrlData *pad, int num)
                 recolectando = pad[i].TimeStamp - desde > 400000;
             } else { desde = 0; recolectando = 0; }
         }
+        if (!est.menu && est.en_caza && est.mae_arma == 0 && est.fauces >= 3 && !est.fauces_on &&
+            (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
         if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
             hr_on = !hr_on;
             if (hr_on) hr_abrir(); else hr_cerrar();
