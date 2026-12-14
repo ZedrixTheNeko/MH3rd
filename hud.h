@@ -189,7 +189,7 @@ typedef struct {
     int val[6];                 /* valores del jugador sin confirmar */
     int mae_xp[12], mae_nv[12], mae_arma;   /* maestria por arma (xp, nivel) y arma detectada (-1 ninguna) */
     int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
-    int carga, carga_pico, carga_t, carga_bono;   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
+    int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev;   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -1510,7 +1510,7 @@ static void menu(Lienzo *l, Estado *e)
     else centrado(l, 238, "L R: SECCION    CIRCULO: ELEGIR", 1, RGB(200,150,120));
     centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,100,85));
 
-    if (quieto > 45 && p != 5 && p != 6 && p != 8 && (p != 4 || vam)) {      /* 1,5 segundos */
+    if (quieto > 45 && p != 5 && p != 6 && p != 7 && p != 8 && (p != 4 || vam)) {      /* 1,5 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };
@@ -1908,29 +1908,36 @@ static void dibujar(Lienzo *l, Estado *e)
     if (e->aviso) centrado(l, 92, e->aviso, 2, RGB(255,215,80));
 }
 
-/* barra de carga de la Espada grande: sale con cualquier clase mientras cargas */
+/* barra de carga de la Espada grande: vertical, lateral derecho, con cualquier clase */
 static void barra_carga(Lienzo *l, Estado *e)
 {
-    int i, x = 14, y = e->abajo ? 200 : 214, c = e->carga, pico = e->carga_pico;
-    int lleno = c >= 5, vivo = c >= 2 || pico >= 4;
+    int i, x = 448, y0 = 92, c = e->carga, pico = e->carga_pico;
+    int lleno = c >= 5, vivo = c >= 3 || (pico >= 4 && c >= 1);
     char t[16], *q;
     if (e->mae_arma != 0 || !e->en_caza) return;
     if (!vivo && e->carga_bono <= 0) return;
     if (vivo) {
-        rect(l, x - 2, y - 11, 5 * 24 + 4, 22, RGB(10,4,4));
-        rect(l, x - 2, y - 11, 5 * 24 + 4, 1, lleno ? RGB(255,90,50) : RGB(150,50,25));
-        texto(l, x, y - 9, "CARGA", 1, lleno && (e->reloj & 4) ? RGB(255,230,160) : RGB(215,165,120));
-        for (i = 0; i < 5; i++) {
-            int on = i < c - 0 && c > 0 ? i + 1 <= c : 0;
+        int sub = e->reloj & 4;
+        rect(l, x - 8, y0 - 14, 38, 134, RGB(10,4,4));
+        rect(l, x - 8, y0 - 14, 38, 1, lleno ? RGB(255,90,50) : RGB(150,50,25));
+        rect(l, x - 8, y0 + 119, 38, 1, lleno ? RGB(255,90,50) : RGB(150,50,25));
+        texto(l, x - 4, y0 - 10, "CARGA", 1, lleno && sub ? RGB(255,230,160) : RGB(215,165,120));
+        for (i = 0; i < 5; i++) {                     /* de abajo hacia arriba */
+            int on = i + 1 <= c, sy = y0 + (4 - i) * 22;
             unsigned int col = i < 2 ? RGB(235,150,40) : i == 2 ? RGB(240,110,30) : i == 3 ? RGB(235,60,30) : RGB(255,35,35);
-            if (i >= 3 && on && (e->reloj & 4)) col = RGB(255,210,120);
-            rect(l, x + i * 24, y + 1, 22, 8, RGB(45,16,12));
-            if (on) rect(l, x + i * 24 + 1, y + 2, 20, 6, col);
+            if (i >= 3 && on && sub) col = RGB(255,210,120);
+            rect(l, x + 6, sy, 18, 20, RGB(45,16,12));
+            if (on) rect(l, x + 7, sy + 1, 16, 18, col);
         }
-        if (c >= 4) {
-            q = t; *q++ = '+'; q = numero(q, c >= 5 ? 25 : 12); *q++ = '%'; *q = 0;
-            texto(l, x + 5 * 24 - 24, y - 9, t, 1, RGB(255,230,120));
+        if (lleno) {                                  /* tiempo para soltar en el nivel 5 (1 s) */
+            int rest = 60 - e->carga_t5; if (rest < 0) rest = 0;
+            rect(l, x - 4, y0, 6, 108, RGB(45,16,12));
+            rect(l, x - 3, y0 + 108 - rest * 108 / 60, 4, rest * 108 / 60, rest < 20 ? RGB(255,60,50) : RGB(255,215,80));
+            if (sub) texto(l, x - 5, y0 + 123, "YA!", 1, RGB(255,230,120));
+        } else if (c >= 4) {
+            texto(l, x - 2, y0 + 123, "+12%", 1, RGB(255,230,120));
         }
+        if (lleno) { q = t; *q++ = '+'; q = numero(q, 25); *q++ = '%'; *q = 0; texto(l, x - 2, y0 + 112, t, 1, RGB(255,230,120)); }
     }
     if (e->carga_bono > 0) centrado(l, 150, "CARGA MAXIMA!", 2, (e->reloj & 4) ? RGB(255,230,150) : RGB(255,90,60));
 }

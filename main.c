@@ -2435,13 +2435,15 @@ static void actualizar(void)
     if (est.mae_sube > 0) est.mae_sube--;
     if (est.carga_bono > 0) est.carga_bono--;
     if (est.en_caza && est.mae_arma == 0) {                     /* Espada grande: nivel de carga */
-        int c = *(volatile unsigned short *)0x09649EB0;
-        if (c > 5) c = 0;
+        int c = *(volatile unsigned short *)0x09649EB0; if (c > 5) c = 0;
+        if (c == 4 && est.carga_prev == 5) est.carga_pico = 4;     /* el juego lo solto solo: pierdes el nivel 5 */
+        est.carga_prev = c;
         est.carga = c;
+        est.carga_t5 = c == 5 ? est.carga_t5 + 1 : 0;
         if (c >= 4 && c > est.carga_pico) est.carga_pico = c;
         if (c >= 4) est.carga_t = 0;
         else if (est.carga_pico && ++est.carga_t > 150) est.carga_pico = 0;
-    } else est.carga = est.carga_pico = est.carga_t = 0;
+    } else est.carga = est.carga_pico = est.carga_t = est.carga_t5 = est.carga_prev = 0;
     cazador();
     guardian();
     samurai();
