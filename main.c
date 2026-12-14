@@ -420,7 +420,7 @@ static int hoy(void)                               /* fecha de hoy (sin libreria
     int f = sceIoOpen(RUTA "datos/" "dia.tmp", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, "x", 1); sceIoClose(f); }
     if (sceIoGetstat(RUTA "datos/" "dia.tmp", &st) < 0) return 0;
-    return st.st_mtime.year * 372 + st.st_mtime.month * 31 + st.st_mtime.day;
+    return st.sce_st_mtime.year * 372 + st.sce_st_mtime.month * 31 + st.sce_st_mtime.day;
 }
 static int dia_hoy = 0;
 static int diaria_id(void)                         /* un monstruo ya cazado, distinto cada dia */
