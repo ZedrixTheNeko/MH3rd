@@ -1258,9 +1258,9 @@ static void maestria_tab(Lienzo *l, Estado *e, int onda)
     } else
         texto(l, 72, 72, "ARMA NO DETECTADA: AUN NO SUBE XP", 1, RGB(255,120,100));
     for (i = 0; i < 12; i++) {
-        int y = 84 + i * 11, nv = e->mae_nv[i], sel = i == c, lleno;
+        int y = 82 + i * 10, nv = e->mae_nv[i], sel = i == c, lleno;
         unsigned int col = sel ? RGB(255,240,200) : RGB(180,140,120);
-        if (sel) rect(l, 68, y - 1, 344, 11, RGB(90 + onda * 3,16,14));
+        if (sel) rect(l, 68, y - 1, 344, 10, RGB(90 + onda * 3,16,14));
         if (i == e->mae_arma) rombo(l, 72, y + 3, 2, RGB(255,200,90));
         texto(l, 78, y, NOM_ARMA[i], 1, col);
         lleno = nv >= MAE_MAX ? 100 : e->mae_xp[i] * 100 / xp_mae(nv + 1);
@@ -1273,14 +1273,14 @@ static void maestria_tab(Lienzo *l, Estado *e, int onda)
     }
     {
         int nv = e->mae_nv[c];
-        if (nv >= MAE_MAX) texto(l, 72, 218, "MAESTRIA MAXIMA: +15% DANO", 1, RGB(255,215,80));
+        if (nv >= MAE_MAX) texto(l, 72, 206, "MAESTRIA MAXIMA: +15% DANO", 1, RGB(255,215,80));
         else {
-            texto(l, 72, 218, "XP ", 1, RGB(165,125,110));
+            texto(l, 72, 206, "XP ", 1, RGB(165,125,110));
             q = numero(t, e->mae_xp[c]); *q++ = '/'; q = numero(q, xp_mae(nv + 1)); *q = 0;
-            texto(l, 92, 218, t, 1, RGB(235,200,170));
+            texto(l, 92, 206, t, 1, RGB(235,200,170));
         }
-        texto(l, 170, 218, "+1% DANO POR NIVEL", 1, RGB(160,120,100));
-        texto(l, 72, 226, "TRIANGULO: DETECTAR ARMA DE NUEVO", 1, RGB(200,130,90));
+        texto(l, 170, 206, "+1% DANO POR NIVEL", 1, RGB(160,120,100));
+        texto(l, 72, 217, "TRIANGULO: DETECTAR ARMA DE NUEVO", 1, RGB(200,130,90));
     }
 }
 
