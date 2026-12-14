@@ -608,15 +608,25 @@ static int arma_tipo(void)
 {
     static unsigned int reint = 0;
     if (!mh_cnt && reint++ % 120 == 0) mh_init();         /* el indice se lee en cuanto se pueda */
-    if (io_dn - arma_vistos > 32) arma_vistos = io_dn - 32;
+    if (io_dn - arma_vistos > 256) arma_vistos = io_dn - 256;
     for (; arma_vistos != io_dn; arma_vistos++) {
-        int n = archivo_de(io_dpos[arma_vistos & 31] / 2048u), c, k;
+        int n = archivo_de(io_dpos[arma_vistos & 255] / 2048u), c, k;
         if (n < 1) continue;
         for (c = 0; c < EQ_NCATS; c++)
             for (k = 0; k < EQ_CATS[c].n; k++)
                 if (EQ_CATS[c].v[k].id == n - 1) arma_det = c;
     }
     return arma_det;
+}
+
+/* vuelve a mirar las ultimas lecturas (se usa al abrir el menu y con triangulo en Maestria) */
+static void arma_reescanear(void)
+{
+    int antes = arma_det;
+    if (!mh_cnt) mh_init();
+    arma_vistos = io_dn > 256 ? io_dn - 256 : 0;
+    arma_tipo();
+    if (arma_det < 0) arma_det = antes;
 }
 
 /* dano al monstruo con el arma actual: da xp y devuelve el dano extra (en puntos) */
@@ -3162,6 +3172,7 @@ static void botones(SceCtrlData *pad, int num)
             if (est.menu) {                     /* en caceria: menu reducido */
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
+                arma_reescanear();
                 if (!est.menu_caza && est.pestana > 8) est.pestana = 0;
             }
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); if (mae_sucio) guardar_maestria(); }
@@ -3231,6 +3242,8 @@ static void botones(SceCtrlData *pad, int num)
                         int t = est.cursor + paso * 6;
                         est.cursor = t < 0 ? 0 : t >= N_LOG ? N_LOG - 1 : t;
                     }
+                } else if (p == 8) {
+                    if (nuevo & PSP_CTRL_TRIANGLE) arma_reescanear();
                 } else if (p == 7) {
                     static const int NM[8] = { 3, 4, 2, 2, 2, 2, 5, 8 };
                     est.mod[c] = (est.mod[c] + NM[c] + paso) % NM[c];

@@ -1280,6 +1280,7 @@ static void maestria_tab(Lienzo *l, Estado *e, int onda)
             texto(l, 92, 218, t, 1, RGB(235,200,170));
         }
         texto(l, 170, 218, "+1% DANO POR NIVEL", 1, RGB(160,120,100));
+        texto(l, 72, 226, "TRIANGULO: DETECTAR ARMA DE NUEVO", 1, RGB(200,130,90));
     }
 }
 
