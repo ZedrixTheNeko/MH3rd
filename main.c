@@ -2433,6 +2433,15 @@ static void actualizar(void)
     if (est.furia > 0) est.furia--;
     est.mae_arma = arma_tipo();
     if (est.mae_sube > 0) est.mae_sube--;
+    if (est.carga_bono > 0) est.carga_bono--;
+    if (est.en_caza && est.mae_arma == 0) {                     /* Espada grande: nivel de carga */
+        int c = *(volatile unsigned short *)0x09649EB0;
+        if (c > 5) c = 0;
+        est.carga = c;
+        if (c >= 4 && c > est.carga_pico) est.carga_pico = c;
+        if (c >= 4) est.carga_t = 0;
+        else if (est.carga_pico && ++est.carga_t > 150) est.carga_pico = 0;
+    } else est.carga = est.carga_pico = est.carga_t = 0;
     cazador();
     guardian();
     samurai();
@@ -2568,6 +2577,14 @@ static void actualizar(void)
             dmg += extra;
             *(volatile short *)(m + 0x246) = hp;
         }
+    }
+    if (dmg > 0 && hp > 1 && est.en_caza && est.mae_arma == 0 && est.carga_pico >= 4 && est.carga < 4 &&
+        golpe_propio(ahora)) {                               /* Espada grande: golpe cargado en 4 o 5 */
+        int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;
+        est.carga_pico = 0;
+        est.carga_bono = 45;
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) { hp -= extra; dmg += extra; *(volatile short *)(m + 0x246) = hp; }
     }
     if (dmg > 0 && hp > 0 && est.gremio == G_ASESINO && est.en_caza && golpe_propio(ahora)) {
         int dev = asesino_golpe(dmg);
