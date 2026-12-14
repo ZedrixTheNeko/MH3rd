@@ -190,7 +190,7 @@ typedef struct {
     int mae_xp[12], mae_nv[12], mae_arma;   /* maestria por arma (xp, nivel) y arma detectada (-1 ninguna) */
     int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
     int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev, fauces, fauces_on;
-    int imp, bz, bz_pct;                          /* Impetu 0-100, Berserker (cuadros restantes), % de vida actual */   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
+    int imp, bz, bz_pct, fur_cd[2];                          /* Impetu 0-100, Berserker (cuadros restantes), % de vida actual */   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -1380,7 +1380,8 @@ static void menu(Lienzo *l, Estado *e)
             centrado(l, 160, "SELECT+CIRCULO: BERSERKER (50 DE IMPETU, 20 S)", 1, RGB(255,120,80));
             centrado(l, 172, "VIDA MINIMA 10%. MENOS VIDA: MAS DANO Y VELOCIDAD", 1, RGB(215,208,195));
             centrado(l, 184, "TUS GOLPES RELLENAN LA VIDA ROJA. MONSTRUO X2", 1, RGB(215,208,195));
-            centrado(l, 202, "SELECT+CUADRADO Y SELECT+CRUZ: PROXIMAMENTE", 1, RGB(160,150,135));
+            centrado(l, 198, "SELECT+CUADRADO: ALIENTO (30). VIDA ROJA A VIDA REAL", 1, RGB(255,200,90));
+            centrado(l, 210, "SELECT+CRUZ: PASO DE BRASA (20). DASH SIN DANO", 1, RGB(255,200,90));
         }
         if (e->gremio == G_ASESINO) {
             static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
@@ -1982,6 +1983,8 @@ static void barra_impetu(Lienzo *l, Estado *e)
     rect(l, x + 4, y + h - IMP_COSTE * h / 100, 14, 1, RGB(255,230,120));     /* marca del costo */
     q = t; q = numero(q, bz ? e->bz / 30 : e->imp); *q++ = bz ? 'S' : '%'; *q = 0;
     texto(l, x + 20, y + h - 8, t, 1, RGB(235,215,190));
+    texto(l, x + 2, y + h + 18, "CUA30", 1, e->imp >= 30 && e->fur_cd[0] <= 0 ? RGB(235,215,190) : RGB(90,60,50));
+    texto(l, x + 2, y + h + 27, "CRU20", 1, e->imp >= 20 && e->fur_cd[1] <= 0 ? RGB(235,215,190) : RGB(90,60,50));
     if (listo) texto(l, x + 3, y + h + 4, "SEL+O", 1, (e->reloj & 8) ? RGB(255,230,120) : RGB(255,150,60));
     if (bz) {
         f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);

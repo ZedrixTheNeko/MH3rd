@@ -405,6 +405,9 @@ static void berserker(void)
     if (est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = 0; bz_prev = 0; return; }
     est.bz_pct = v * 100 / mx;
     d = bz_prev - v;
+    if (s_dash_f > 0 && bz_prev > 0 && d >= 2 && d < 400) { JUG_VIDA = v = bz_prev; d = 0; }   /* Paso de brasa: sin dano */
+    if (est.fur_cd[0] > 0) est.fur_cd[0]--;
+    if (est.fur_cd[1] > 0) est.fur_cd[1]--;
     if (bz_prev > 0 && d >= 2 && d < 400) {                 /* te golpearon */
         if (est.bz > 0) {
             int nueva = v - d;                                /* el monstruo hace el doble */
@@ -452,6 +455,7 @@ static void velocidad(void)
     else if (ase && est.a_ult > 0) quiero = 2.6f;            /* ultravelocidad tras dash/kawarimi del Modo Sombra */
     else if (ase && est.a_danza > 0) quiero = 1.8f;
     else if (ase) quiero = 1.10f + est.prog[G_ASESINO].p[2] * 0.004f + est.a_ritmo * (0.0035f + est.prog[G_ASESINO].p[2] * 0.0002f);    /* hasta 1.45 con el ritmo lleno */
+    else if (est.gremio == G_FURIBUNDO && s_dash_f > 0) quiero = 2.6f;
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
@@ -1271,6 +1275,38 @@ static void samurai_dash_tick(void)
         s_dash_f--;
     }
     s_ult_x = JUG_POSX; s_ult_z = JUG_POSZ;              /* para saber hacia donde te mueves */
+}
+
+/* FURIBUNDO: Aliento (SELECT+CUADRADO) y Paso de brasa (SELECT+CRUZ) */
+static void furibundo_aliento(void)
+{
+    int mx = JUG_VIDA_MAX, v = JUG_VIDA;
+    if (est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0) return;
+    if (est.fur_cd[0] > 0) { msg = "ALIENTO EN RECARGA"; msg_t = 30; return; }
+    if (est.imp < 30) { msg = "FALTA IMPETU"; msg_t = 30; return; }
+    est.imp -= 30; est.fur_cd[0] = 150;
+    v = JUG_ROJA > v ? JUG_ROJA : v;
+    v += mx / 20;
+    if (v > mx) v = mx;
+    JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
+    est.temblor = 8; msg = "ALIENTO!"; msg_t = 40;
+}
+
+static void furibundo_paso(void)
+{
+    float dx = JUG_POSX - s_ult_x, dz = JUG_POSZ - s_ult_z, n = dx * dx + dz * dz, k;
+    if (est.gremio != G_FURIBUNDO || !est.en_caza) return;
+    if (est.fur_cd[1] > 0) { msg = "PASO EN RECARGA"; msg_t = 30; return; }
+    if (est.imp < 20) { msg = "FALTA IMPETU"; msg_t = 30; return; }
+    if (n > 4.0f && n < 90000.0f) { k = raiz(n); dx /= k; dz /= k; k = 4.0f; }
+    else {
+        float mx = JUG_MIRA_X, mz = JUG_MIRA_Z, m = mx * mx + mz * mz;
+        if (m < 0.25f || m > 4.0f) { msg = "PASO: SIN DIRECCION"; msg_t = 30; return; }
+        dx = mx; dz = mz; k = 14.0f;
+    }
+    s_dash_dx = dx * k; s_dash_dz = dz * k; s_dash_f = 16;
+    est.imp -= 20; est.fur_cd[1] = 60;
+    est.temblor = 10; msg = "PASO DE BRASA!"; msg_t = 35;
 }
 
 /* ===== ASESINO: ritmo ===== */
@@ -3212,9 +3248,19 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && est.en_caza && est.mae_arma == 0 && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
-        if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_CIRCLE)) {   /* BERSERKER */
-            pad[i].Buttons &= ~PSP_CTRL_CIRCLE;
-            if (est.gremio == G_FURIBUNDO && est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+        if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) &&
+            (b & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {       /* BERSERKER / ALIENTO / PASO DE BRASA */
+            if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS)) {
+                if (b & PSP_CTRL_CIRCLE) {
+                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+                    else { msg = est.bz > 0 ? "YA EN BERSERKER" : "FALTA IMPETU"; msg_t = 30; }
+                } else if (b & PSP_CTRL_SQUARE) furibundo_aliento();
+                else furibundo_paso();
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
+            pulsado = 0;
+            continue;
         }
         if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
             hr_on = !hr_on;
