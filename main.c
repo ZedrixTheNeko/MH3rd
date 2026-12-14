@@ -2646,6 +2646,7 @@ static void actualizar(void)
         if (est.bz > 0) {
             extra += dmg * (100 - est.bz_pct) / 150;          /* hasta +60% con 10% de vida */
             JUG_ROJA = JUG_ROJA + dmg / 8 > JUG_VIDA_MAX ? JUG_VIDA_MAX : JUG_ROJA + dmg / 8;
+            { short *st = (short *)(m + 0xBC2); *st = *st > 30 ? *st - 30 : 0; }      /* cada golpe gasta su aguante (maximo 500) */
         } else if (est.gremio == G_FURIBUNDO && est.imp < 100) { est.imp += 6; if (est.imp > 100) est.imp = 100; }
         if (hp > 1 && extra > 0) {
             if (extra >= hp) extra = hp - 1;
@@ -2659,6 +2660,7 @@ static void actualizar(void)
         int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;
         if (est.fauces_on) { extra = dmg * 2; est.fauces_on = 0; est.fauces = 0; }   /* Fauces: x3 en total */
         else if (est.fauces < 3) est.fauces++;
+        if (est.gremio == G_FURIBUNDO) { short *st = (short *)(m + 0xBC2); *st = *st > 100 ? *st - 100 : 0; }   /* golpe cargado: -100 de aguante */
         est.carga_pico = 0;
         est.carga_bono = 45;
         if (extra >= hp) extra = hp - 1;
@@ -3252,7 +3254,7 @@ static void botones(SceCtrlData *pad, int num)
             (b & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {       /* BERSERKER / ALIENTO / PASO DE BRASA */
             if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS)) {
                 if (b & PSP_CTRL_CIRCLE) {
-                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; msg = "BERSERKER!"; msg_t = 60; }
                     else { msg = est.bz > 0 ? "YA EN BERSERKER" : "FALTA IMPETU"; msg_t = 30; }
                 } else if (b & PSP_CTRL_SQUARE) furibundo_aliento();
                 else furibundo_paso();
