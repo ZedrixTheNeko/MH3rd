@@ -402,7 +402,7 @@ static int bz_prev = 0;
 static void berserker(void)
 {
     int v = JUG_VIDA, mx = JUG_VIDA_MAX, piso, d;
-    if (!est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = 0; bz_prev = 0; return; }
+    if (est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = 0; bz_prev = 0; return; }
     est.bz_pct = v * 100 / mx;
     d = bz_prev - v;
     if (bz_prev > 0 && d >= 2 && d < 400) {                 /* te golpearon */
@@ -411,7 +411,7 @@ static void berserker(void)
             piso = mx / 10;
             if (nueva < piso) nueva = piso;
             if (nueva < v) { JUG_VIDA = nueva; v = nueva; }
-        } else if (est.imp < 100) { est.imp += d * 200 / mx; if (est.imp > 100) est.imp = 100; }
+        } else if (est.imp < 100) { est.imp += d * 400 / mx; if (est.imp > 100) est.imp = 100; }
     }
     if (est.bz > 0) {
         piso = mx / 10;
@@ -2608,9 +2608,9 @@ static void actualizar(void)
     if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
         int extra = maestria_golpe(dmg);
         if (est.bz > 0) {
-            extra += dmg * (100 - est.bz_pct) / 200;          /* hasta +45% con 10% de vida */
+            extra += dmg * (100 - est.bz_pct) / 150;          /* hasta +60% con 10% de vida */
             JUG_ROJA = JUG_ROJA + dmg / 8 > JUG_VIDA_MAX ? JUG_VIDA_MAX : JUG_ROJA + dmg / 8;
-        } else if (est.imp < 100) { est.imp += 3; if (est.imp > 100) est.imp = 100; }
+        } else if (est.gremio == G_FURIBUNDO && est.imp < 100) { est.imp += 6; if (est.imp > 100) est.imp = 100; }
         if (hp > 1 && extra > 0) {
             if (extra >= hp) extra = hp - 1;
             hp -= extra;
@@ -3212,9 +3212,9 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && est.en_caza && est.mae_arma == 0 && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
-        if (!est.menu && est.en_caza && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_CIRCLE)) {   /* BERSERKER */
+        if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_CIRCLE)) {   /* BERSERKER */
             pad[i].Buttons &= ~PSP_CTRL_CIRCLE;
-            if (est.imp >= 75 && est.bz <= 0) { est.imp -= 75; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+            if (est.gremio == G_FURIBUNDO && est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
         }
         if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
             hr_on = !hr_on;

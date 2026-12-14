@@ -341,8 +341,10 @@ static void panel_jefe(Lienzo *l, Estado *e)
 }
 
 static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "SAMURAI",
-                                        "ASESINO", "LUCKY", "VAMPIRO", "ODIN" };
+                                        "ASESINO", "LUCKY", "VAMPIRO", "FURIBUNDO" };
 #define G_VAMPIRO 7
+#define G_FURIBUNDO 8
+#define IMP_COSTE 50
 #define G_CAZADOR 1
 #define G_GUARDIAN 2
 #define G_SAMURAI 4
@@ -557,6 +559,7 @@ static void habilidades(Lienzo *l, Estado *e)
     case G_SAMURAI:  col = RGB(255,110,160); luz = RGB(255,232,240); break;
     case G_ASESINO:  col = RGB(60,170,240);  luz = RGB(210,240,255); break;
     case G_LUCKY:    col = RGB(255,200,50);  luz = RGB(255,245,170); break;
+    case G_FURIBUNDO: col = RGB(235,60,30);  luz = RGB(255,190,90);  break;
     default:         col = RGB(200,170,90); luz = RGB(255,235,170); break;
     }
     for (k = 0; k < 3; k++) {
@@ -1352,7 +1355,8 @@ static void menu(Lienzo *l, Estado *e)
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
                  e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" :
                  e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" :
-                 e->gremio == G_LUCKY ? "LUCKY: EL 7 ES TU NUMERO" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
+                 e->gremio == G_LUCKY ? "LUCKY: EL 7 ES TU NUMERO" :
+                 e->gremio == G_FURIBUNDO ? "FURIBUNDO: LA FURIA ES TU ARMA" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
         if (e->gremio == G_LUCKY) {
             centrado(l, 146, "AL EMPEZAR LA CAZA: 4 HABILIDADES Y 3 ATRIBUTOS AL AZAR", 1, RGB(255,200,90));
@@ -1370,6 +1374,13 @@ static void menu(Lienzo *l, Estado *e)
                 }
             }
             centrado(l, 218, "NIVEL ALTO = HABILIDADES MAS POTENTES (77% A 100%)", 1, RGB(160,150,135));
+        }
+        if (e->gremio == G_FURIBUNDO) {
+            centrado(l, 146, "IMPETU: SE LLENA GOLPEANDO Y RECIBIENDO (X2)", 1, RGB(255,200,90));
+            centrado(l, 160, "SELECT+CIRCULO: BERSERKER (50 DE IMPETU, 20 S)", 1, RGB(255,120,80));
+            centrado(l, 172, "VIDA MINIMA 10%. MENOS VIDA: MAS DANO Y VELOCIDAD", 1, RGB(215,208,195));
+            centrado(l, 184, "TUS GOLPES RELLENAN LA VIDA ROJA. MONSTRUO X2", 1, RGB(215,208,195));
+            centrado(l, 202, "SELECT+CUADRADO Y SELECT+CRUZ: PROXIMAMENTE", 1, RGB(160,150,135));
         }
         if (e->gremio == G_ASESINO) {
             static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
@@ -1912,7 +1923,7 @@ static void dibujar(Lienzo *l, Estado *e)
 /* barra de carga de la Espada grande: vertical, lateral derecho, con cualquier clase */
 static void barra_carga(Lienzo *l, Estado *e)
 {
-    int i, x = 448, y0 = 92, c = e->carga, pico = e->carga_pico;
+    int i, x = 448, y0 = 122, c = e->carga, pico = e->carga_pico;
     int lleno = c >= 5, vivo = c >= 3 || (pico >= 4 && c >= 1);
     char t[16], *q;
     if (e->mae_arma != 0 || !e->en_caza) return;
@@ -1950,19 +1961,29 @@ static void barra_carga(Lienzo *l, Estado *e)
     if (e->carga_bono > 0) centrado(l, 150, "CARGA MAXIMA!", 2, (e->reloj & 4) ? RGB(255,230,150) : RGB(255,90,60));
 }
 
-/* Impetu (barra) y efecto Berserker: marco rojo que late, mas grueso con menos vida */
+/* Impetu (solo Furibundo): panel vertical con llama a la izquierda y marco rojo que late en Berserker */
 static void barra_impetu(Lienzo *l, Estado *e)
 {
-    int w = 100, x = 14, y = 252, lleno, f, g;
-    if (!e->en_caza) return;
-    lleno = e->bz > 0 ? e->bz * w / 600 : e->imp * w / 100;
-    texto(l, x, y - 9, e->bz > 0 ? "BERSERKER" : "IMPETU", 1, e->bz > 0 ? RGB(255,70,50) : e->imp >= 75 ? ((e->reloj & 8) ? RGB(255,230,120) : RGB(255,150,60)) : RGB(215,165,120));
-    rect(l, x - 1, y - 1, w + 2, 7, RGB(10,4,4));
-    rect(l, x, y, w, 5, RGB(45,16,12));
-    rect(l, x, y, lleno, 5, e->bz > 0 ? ((e->reloj & 4) ? RGB(255,200,90) : RGB(255,40,30)) : e->imp >= 75 ? RGB(255,150,40) : RGB(190,80,30));
-    rect(l, x + 75 * w / 100, y - 2, 1, 9, RGB(255,230,120));      /* costo: 75 */
-    if (e->imp >= 75 && e->bz <= 0 && (e->reloj & 8)) texto(l, x + w + 6, y - 1, "SEL+O", 1, RGB(255,230,120));
-    if (e->bz > 0) {
+    int i, x = 4, y = 120, h = 80, lleno, f, g, listo, bz = e->bz > 0;
+    char t[12], *q;
+    if (!e->en_caza || e->gremio != G_FURIBUNDO) return;
+    listo = e->imp >= IMP_COSTE && !bz;
+    lleno = bz ? e->bz * h / 600 : e->imp * h / 100;
+    rect(l, x, y - 14, 34, h + 30, RGB(8,3,3));
+    rect(l, x, y - 14, 34, 1, bz || listo ? RGB(255,90,50) : RGB(150,50,25));
+    rect(l, x, y + h + 15, 34, 1, bz || listo ? RGB(255,90,50) : RGB(150,50,25));
+    icono(l, x + 3, y - 12, I_LLAMA, 1, bz ? ((e->reloj & 4) ? RGB(255,220,100) : RGB(255,60,40)) : listo ? RGB(255,170,60) : RGB(200,90,40));
+    texto(l, x + 13, y - 10, bz ? "BZK" : "IMP", 1, bz ? RGB(255,70,50) : RGB(215,165,120));
+    rect(l, x + 6, y, 10, h, RGB(45,16,12));
+    for (i = 0; i < lleno; i++) {                         /* llama: de rojo oscuro a amarillo hacia arriba */
+        int k = i * 255 / h;
+        rect(l, x + 7, y + h - 1 - i, 8, 1, RGB(200 + k / 5, 40 + k * 3 / 4, 20 + (bz && (e->reloj & 4) ? 60 : 0)));
+    }
+    rect(l, x + 4, y + h - IMP_COSTE * h / 100, 14, 1, RGB(255,230,120));     /* marca del costo */
+    q = t; q = numero(q, bz ? e->bz / 30 : e->imp); *q++ = bz ? 'S' : '%'; *q = 0;
+    texto(l, x + 20, y + h - 8, t, 1, RGB(235,215,190));
+    if (listo) texto(l, x + 3, y + h + 4, "SEL+O", 1, (e->reloj & 8) ? RGB(255,230,120) : RGB(255,150,60));
+    if (bz) {
         f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
         rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
         rect(l, 0, 0, f, 272, g); rect(l, 480 - f, 0, f, 272, g);
