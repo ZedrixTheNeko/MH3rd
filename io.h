@@ -21,6 +21,8 @@ static char io_nom[IO_FD][56];
 static unsigned int io_pos[IO_FD];
 static int io_sig = 0;
 static unsigned char io_dat[IO_FD];      /* 1 si es DATA.BIN */
+static unsigned int io_dpos[32];         /* ultimas posiciones leidas de DATA.BIN (para saber que arma carga el juego) */
+static unsigned int io_dn = 0;
 
 
 /* cola para la grabadora v2: cada lectura/apertura se anota y grabadora() la vuelca como registros 6..9 */
@@ -94,6 +96,7 @@ static int hook_iread(int fd, void *d, unsigned int sz)
     int r = sceIoRead(fd, d, sz), s = io_slot(fd);
     io_log('R', s, io_pos[s], sz, r);
     io_qpush('R', s, io_pos[s], (unsigned int)d, sz, r, 0);
+    if (io_dat[s]) io_dpos[io_dn++ & 31] = io_pos[s];
     if (r > 0 && io_dat[s] && mod_n > 0) mods_aplicar(s, io_pos[s], (unsigned char *)d, r);
     if (r > 0) io_pos[s] += r;
     return r;
@@ -104,6 +107,7 @@ static int hook_ireada(int fd, void *d, unsigned int sz)
     int r = sceIoReadAsync(fd, d, sz), s = io_slot(fd);
     io_log('A', s, io_pos[s], sz, r);
     io_qpush('A', s, io_pos[s], (unsigned int)d, sz, r, 0);
+    if (io_dat[s]) io_dpos[io_dn++ & 31] = io_pos[s];
     io_pos[s] += sz;
     return r;
 }

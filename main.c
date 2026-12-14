@@ -560,7 +560,6 @@ static void dar_xp(int gi, int xp)
 static void ganar_xp(int xp) { dar_xp(est.gremio, xp); }
 
 /* ---- maestria por arma: nivel y xp por tipo de arma, guardado en datos/maestria.bin ---- */
-#define ARMA_ID_DIR 0                       /* direccion del ID del arma equipada (por confirmar; 0 = sin detectar) */
 static int mae_sucio = 0;
 
 static void guardar_maestria(void)
@@ -589,16 +588,35 @@ static void cargar_maestria(void)
     est.mae_arma = -1;
 }
 
-/* tipo de arma (0..11, orden de EQ_CATS) a partir del ID equipado, o -1 */
+/* tipo de arma (0..11, orden de EQ_CATS): se deduce del modelo de arma que el juego lee de DATA.BIN
+   (archivo n = ID + 1). La ultima arma cargada es la que llevas equipada */
+static unsigned int arma_vistos = 0;
+static int arma_det = -1;
+
+static int archivo_de(unsigned int sec)
+{
+    int lo = 0, hi = mh_cnt - 1;
+    if (mh_cnt <= 0) return -1;
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        if (mh_idx[mid] > sec) hi = mid; else lo = mid + 1;
+    }
+    return (sec >= (unsigned int)mh_inicio(lo) && sec < mh_idx[lo]) ? lo : -1;
+}
+
 static int arma_tipo(void)
 {
-    int c, k, id;
-    if (!ARMA_ID_DIR) return -1;
-    id = *(volatile unsigned short *)(ARMA_ID_DIR);
-    for (c = 0; c < EQ_NCATS; c++)
-        for (k = 0; k < EQ_CATS[c].n; k++)
-            if (EQ_CATS[c].v[k].id == id) return c;
-    return -1;
+    static unsigned int reint = 0;
+    if (!mh_cnt && reint++ % 120 == 0) mh_init();         /* el indice se lee en cuanto se pueda */
+    if (io_dn - arma_vistos > 32) arma_vistos = io_dn - 32;
+    for (; arma_vistos != io_dn; arma_vistos++) {
+        int n = archivo_de(io_dpos[arma_vistos & 31] / 2048u), c, k;
+        if (n < 1) continue;
+        for (c = 0; c < EQ_NCATS; c++)
+            for (k = 0; k < EQ_CATS[c].n; k++)
+                if (EQ_CATS[c].v[k].id == n - 1) arma_det = c;
+    }
+    return arma_det;
 }
 
 /* dano al monstruo con el arma actual: da xp y devuelve el dano extra (en puntos) */
