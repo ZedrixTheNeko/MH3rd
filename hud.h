@@ -189,7 +189,8 @@ typedef struct {
     int val[6];                 /* valores del jugador sin confirmar */
     int mae_xp[12], mae_nv[12], mae_arma;   /* maestria por arma (xp, nivel) y arma detectada (-1 ninguna) */
     int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
-    int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev, fauces, fauces_on;   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
+    int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev, fauces, fauces_on;
+    int imp, bz, bz_pct;                          /* Impetu 0-100, Berserker (cuadros restantes), % de vida actual */   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -1949,12 +1950,33 @@ static void barra_carga(Lienzo *l, Estado *e)
     if (e->carga_bono > 0) centrado(l, 150, "CARGA MAXIMA!", 2, (e->reloj & 4) ? RGB(255,230,150) : RGB(255,90,60));
 }
 
+/* Impetu (barra) y efecto Berserker: marco rojo que late, mas grueso con menos vida */
+static void barra_impetu(Lienzo *l, Estado *e)
+{
+    int w = 100, x = 14, y = 252, lleno, f, g;
+    if (!e->en_caza) return;
+    lleno = e->bz > 0 ? e->bz * w / 600 : e->imp * w / 100;
+    texto(l, x, y - 9, e->bz > 0 ? "BERSERKER" : "IMPETU", 1, e->bz > 0 ? RGB(255,70,50) : e->imp >= 75 ? ((e->reloj & 8) ? RGB(255,230,120) : RGB(255,150,60)) : RGB(215,165,120));
+    rect(l, x - 1, y - 1, w + 2, 7, RGB(10,4,4));
+    rect(l, x, y, w, 5, RGB(45,16,12));
+    rect(l, x, y, lleno, 5, e->bz > 0 ? ((e->reloj & 4) ? RGB(255,200,90) : RGB(255,40,30)) : e->imp >= 75 ? RGB(255,150,40) : RGB(190,80,30));
+    rect(l, x + 75 * w / 100, y - 2, 1, 9, RGB(255,230,120));      /* costo: 75 */
+    if (e->imp >= 75 && e->bz <= 0 && (e->reloj & 8)) texto(l, x + w + 6, y - 1, "SEL+O", 1, RGB(255,230,120));
+    if (e->bz > 0) {
+        f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
+        rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
+        rect(l, 0, 0, f, 272, g); rect(l, 480 - f, 0, f, 272, g);
+        if (e->bz > 570) centrado(l, 120, "BERSERKER!", 3, (e->reloj & 2) ? RGB(255,230,150) : RGB(255,60,40));
+    }
+}
+
 /* furia, numeros de dano y combo: funcionan con cualquier monstruo */
 static void globales(Lienzo *l, Estado *e)
 {
     char t[32];
     int i;
     barra_carga(l, e);
+    barra_impetu(l, e);
     selector_objetivo(l, e);
     if (e->gremio == G_LUCKY && e->l_anim > 0) {           /* tragaperras de inicio de caza */
         int t = 150 - e->l_anim, k;

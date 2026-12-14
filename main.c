@@ -396,6 +396,37 @@ static void lucky_hab(int k);
 static int lucky_golpe(int dmg);
 static void lucky_reroll(void);
 static void alfa_tick(void);
+/* IMPETU y BERSERKER (SELECT+CIRCULO): monstruo x2 de dano, tu vida no baja del 10%, mas dano y velocidad con menos vida,
+   tus golpes rellenan la vida roja. Cualquier clase */
+static int bz_prev = 0;
+static void berserker(void)
+{
+    int v = JUG_VIDA, mx = JUG_VIDA_MAX, piso, d;
+    if (!est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = 0; bz_prev = 0; return; }
+    est.bz_pct = v * 100 / mx;
+    d = bz_prev - v;
+    if (bz_prev > 0 && d >= 2 && d < 400) {                 /* te golpearon */
+        if (est.bz > 0) {
+            int nueva = v - d;                                /* el monstruo hace el doble */
+            piso = mx / 10;
+            if (nueva < piso) nueva = piso;
+            if (nueva < v) { JUG_VIDA = nueva; v = nueva; }
+        } else if (est.imp < 100) { est.imp += d * 200 / mx; if (est.imp > 100) est.imp = 100; }
+    }
+    if (est.bz > 0) {
+        piso = mx / 10;
+        if (v < piso) { JUG_VIDA = v = piso; }              /* nunca bajas del 10% */
+        if (JUG_ROJA > mx) JUG_ROJA = mx;
+        est.bz--;
+        if (monstruo) {                                     /* el monstruo siempre enfurecido */
+            *(volatile unsigned char *)(monstruo + 0xBCA) = 1;
+            if (*(volatile unsigned short *)(monstruo + 0xBC8) < 300) *(volatile unsigned short *)(monstruo + 0xBC8) = 600;
+        }
+        est.bz_pct = v * 100 / mx;
+    }
+    bz_prev = v;
+}
+
 static void velocidad(void)
 {
     static float puesto = 1.0f;
@@ -424,6 +455,7 @@ static void velocidad(void)
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
+    if (est.bz > 0) quiero *= 1.0f + (100 - est.bz_pct) / 300.0f;      /* Berserker: hasta x1.3 */
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
         static unsigned int t_her = 0;
         unsigned int ahora = sceKernelGetSystemTimeLow();
@@ -2432,6 +2464,7 @@ static void actualizar(void)
     est.zona_m = m ? *(volatile unsigned char *)(m + 0xD6) : 0;
     if (est.furia > 0) est.furia--;
     est.mae_arma = arma_tipo();
+    berserker();
     if (est.mae_sube > 0) est.mae_sube--;
     if (est.carga_bono > 0) est.carga_bono--;
     if (est.en_caza && est.mae_arma == 0) {                     /* Espada grande: nivel de carga */
@@ -2574,6 +2607,10 @@ static void actualizar(void)
     est.mae_arma = arma_tipo();
     if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
         int extra = maestria_golpe(dmg);
+        if (est.bz > 0) {
+            extra += dmg * (100 - est.bz_pct) / 200;          /* hasta +45% con 10% de vida */
+            JUG_ROJA = JUG_ROJA + dmg / 8 > JUG_VIDA_MAX ? JUG_VIDA_MAX : JUG_ROJA + dmg / 8;
+        } else if (est.imp < 100) { est.imp += 3; if (est.imp > 100) est.imp = 100; }
         if (hp > 1 && extra > 0) {
             if (extra >= hp) extra = hp - 1;
             hp -= extra;
@@ -3175,6 +3212,10 @@ static void botones(SceCtrlData *pad, int num)
         }
         if (!est.menu && est.en_caza && est.mae_arma == 0 && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
+        if (!est.menu && est.en_caza && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_CIRCLE)) {   /* BERSERKER */
+            pad[i].Buttons &= ~PSP_CTRL_CIRCLE;
+            if (est.imp >= 75 && est.bz <= 0) { est.imp -= 75; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+        }
         if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
             hr_on = !hr_on;
             if (hr_on) hr_abrir(); else hr_cerrar();
