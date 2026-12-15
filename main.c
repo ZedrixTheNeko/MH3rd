@@ -401,12 +401,27 @@ static int mec_furia = 1, mec_fauces = 1, mec_carga = 1, mec_caz = 0, mec_ven = 
 static const char MEC_BASE[] =
     "# MECANICAS: 1 = activa, 0 = apagada. Si el juego no abre, apaga las ultimas que probaste.\n"
     "furia=1\nfauces=1\ncarga=1\ncazeria=0\nvenganza=0\ndiaria=0\n";
+static void cargar_caceria(void);
+static void guardar_mecanicas(void)
+{
+    char t[160]; char *q = t; int f;
+    const char *s = "# MECANICAS: 1 = activa, 0 = apagada (tambien se cambian desde MODS)\nfuria=1\n";
+    while (*s) *q++ = *s++;
+    s = mec_fauces ? "fauces=1\n" : "fauces=0\n"; while (*s) *q++ = *s++;
+    s = mec_carga ? "carga=1\n" : "carga=0\n"; while (*s) *q++ = *s++;
+    s = mec_caz ? "cazeria=1\n" : "cazeria=0\n"; while (*s) *q++ = *s++;
+    s = mec_ven ? "venganza=1\n" : "venganza=0\n"; while (*s) *q++ = *s++;
+    s = "diaria=0\n"; while (*s) *q++ = *s++;
+    f = sceIoOpen(RUTA "datos/" "mecanicas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, t, q - t); sceIoClose(f); }
+}
 static void cargar_mecanicas(void)
 {
     char t[400]; int n = 0, i = 0, f = sceIoOpen(RUTA "datos/" "mecanicas.txt", PSP_O_RDONLY, 0777);
     if (f < 0) {
         f = sceIoOpen(RUTA "datos/" "mecanicas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
         if (f >= 0) { sceIoWrite(f, MEC_BASE, sizeof(MEC_BASE) - 1); sceIoClose(f); }
+        est.mec[0] = mec_fauces; est.mec[1] = mec_carga;
         return;
     }
     n = sceIoRead(f, t, sizeof(t) - 1); sceIoClose(f);
@@ -431,6 +446,7 @@ static void cargar_mecanicas(void)
         else if (c[0] == 'v') mec_ven = v;
         else if (c[0] == 'd') mec_dia = v;
     }
+    est.mec[0] = mec_fauces; est.mec[1] = mec_carga; est.mec[2] = mec_caz; est.mec[3] = mec_ven;
     mec_dia = 0;                                         /* caza diaria apagada: era la que dejaba la pantalla en negro */
 }
 
@@ -3527,9 +3543,17 @@ static void botones(SceCtrlData *pad, int num)
                     if (nuevo & PSP_CTRL_TRIANGLE) arma_reescanear();
                 } else if (p == 7) {
                     static const int NM[8] = { 3, 4, 2, 2, 2, 2, 5, 8 };
+                    if (c >= 8) {
+                        if (c == 8) mec_fauces = !mec_fauces; else if (c == 9) mec_carga = !mec_carga;
+                        else if (c == 10) { mec_caz = !mec_caz; if (mec_caz) cargar_caceria(); }
+                        else { mec_ven = !mec_ven; if (mec_ven) cargar_caceria(); }
+                        est.mec[0] = mec_fauces; est.mec[1] = mec_carga; est.mec[2] = mec_caz; est.mec[3] = mec_ven;
+                        guardar_mecanicas();
+                    } else {
                     est.mod[c] = (est.mod[c] + NM[c] + paso) % NM[c];
                     if (c == 7) est.cam_pend += paso;
                     guardar_ajustes();
+                    }
                 } else if (p != 3) { }
                 else if (c == 0) est.ver_valores = !est.ver_valores;
                 else if (c == 2) est.alfa = (est.alfa + 3 + paso) % 3;
