@@ -530,7 +530,7 @@ static void berserker(void)
     if (est.fur_cd[1] > 0) est.fur_cd[1]--;
     if (est.bz <= 0) {                                       /* racha: baja sola si dejas de golpear; al llegar a S entra el Berserker */
         if (++est.rg_t > 120 && est.rg > 0 && !(est.rg_t % 6)) est.rg--;
-        if (est.rg >= 80) { est.bz = 450; est.temblor = 24; est.imp += 0; msg = "RANGO S: BERSERKER!"; msg_t = 60; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; }
+        if (est.rg >= 80) { est.bz = 450; est.temblor = 24; est.imp += 0; msg = "RANGO S: FRENESI!"; msg_t = 60; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; }
     } else if (est.rg < 100) est.rg = 100;
     if (bz_prev > 0 && d >= 2 && d < 400) {                 /* te golpearon */
         if (est.bz <= 0) { est.rg -= 25; if (est.rg < 0) est.rg = 0; }
@@ -3433,8 +3433,8 @@ static void botones(SceCtrlData *pad, int num)
             if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS)) {
                 if (b & PSP_CTRL_TRIANGLE) furibundo_ejecucion();
                 else if (b & PSP_CTRL_CIRCLE) {
-                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.rg = 100; est.temblor = 24; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; msg = "BERSERKER!"; msg_t = 60; }
-                    else { msg = est.bz > 0 ? "YA EN BERSERKER" : "FALTA IMPETU"; msg_t = 30; }
+                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.rg = 100; est.temblor = 24; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; msg = "FRENESI!"; msg_t = 60; }
+                    else { msg = est.bz > 0 ? "YA EN FRENESI" : "FALTA IMPETU"; msg_t = 30; }
                 } else if (b & PSP_CTRL_SQUARE) {
                     if (mec_fauces && est.fauces >= 3 && !est.fauces_on) { est.fauces_on = 1; msg = "FAUCES! SUELTA UN CARGADO"; msg_t = 50; }
                     else { msg = "FALTAN GOLPES CARGADOS"; msg_t = 30; }

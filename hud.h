@@ -343,7 +343,7 @@ static void panel_jefe(Lienzo *l, Estado *e)
 }
 
 static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANADOR", "SAMURAI",
-                                        "ASESINO", "LUCKY", "VAMPIRO", "FURIBUNDO" };
+                                        "ASESINO", "LUCKY", "VAMPIRO", "BERSERKER" };
 #define G_VAMPIRO 7
 #define G_FURIBUNDO 8
 #define IMP_COSTE 50
@@ -370,7 +370,7 @@ static const char *const EMBLEMA[9][18] = {
  { "................","..............##","...........#####",".......#########","....############","..##############",".#########......","################",".###########....","..###...........","..##########....","...########.....","....##..........","....######......",".....###........",".....##.........","................","................" },
  { "................","..####....####..",".######..######.",".######..######.","..#####..#####..","....#######.....","....#######.....","..#####..#####..",".######..######.",".######..######.","..####....####..","......####......",".......##.......","......##........",".....##.........","....##..........","................","................" },
  { ".......##.......",".......##.......","......####......","......####......",".....######.....",".....######.....","....########....","...##########...","...##########...","..############..",".##############.",".##############.",".##############.",".##############.","..############..","...##########...",".....######.....","................" },
- { "##...##..##...##","###..##..##..###",".##############.","################","################","################","######....######","#####......#####","#####......#####","######....######","################",".##############.",".##############.","..############..","...##########...",".....######.....",".......##.......","................" },
+ { "#..#...##...#..#","##.##.####.##.##",".##############.","################","####.######.####","###..######..###","################","#######..#######",".######..######.","..####.##.####..","..###.####.###..","...##.####.##...","...#..#..#..#...","...#..#..#..#...","....#.#..#.#....","................","................","................" },
 };
 
 /* emblema que se llena como un liquido segun pct */
@@ -463,7 +463,7 @@ static void hud_jugador(Lienzo *l, Estado *e)
         int rk = e->rg / 20 > 4 ? 4 : e->rg / 20;
         n = e->bz > 0 ? 100 : e->rg;
         c = RGB(235,60,30); luz = RGB(255,190,90);
-        txt = e->bz > 0 ? "BERSERKER" : RKT[rk];
+        txt = e->bz > 0 ? "FRENESI" : RKT[rk];
     } else {
         c = RGB(200,170,90); luz = RGB(255,235,170);
         txt = "PRONTO";
@@ -496,6 +496,28 @@ static void hud_jugador(Lienzo *l, Estado *e)
         }
     if (vam && (listo || activo)) rect(l, 220 + n, 36 + e->reloj % 18 / 3, 2, 3, c);
 
+    if (e->gremio == G_FURIBUNDO) {                       /* colmillos de leon que se encienden con el rango + aura de fuego */
+        int rk = e->rg / 20 > 4 ? 4 : e->rg / 20, fr = e->bz > 0;
+        for (i = 0; i < 5; i++) {
+            int fx = 236 + i * 20, r;
+            unsigned int k = fr ? ((e->reloj + i * 3) & 4 ? RGB(255,235,150) : RGB(255,90,40)) :
+                             i <= rk && e->rg > 0 ? (i == 4 ? RGB(255,120,50) : RGB(245,230,195)) : RGB(70,58,48);
+            for (r = 0; r < 6; r++) rect(l, fx - (6 - r) / 2, 18 + r, (6 - r) / 2 * 2 + 1, 1, r == 0 ? sombra : k);
+            rect(l, fx - 4, 17, 9, 1, sombra);
+        }
+        if (fr || rk >= 4)                                /* llamas que suben */
+            for (i = 0; i < 10; i++) {
+                int fh = 4 + (e->reloj / 2 + i * 5) % 7, fx = 222 + i * 10 + (e->reloj / 3 + i * 7) % 4;
+                rect(l, fx, 16 - fh, 2, fh, (i + e->reloj / 4) & 1 ? RGB(255,90,30) : RGB(255,190,70));
+                rect(l, fx, 16 - fh, 2, 1, RGB(255,245,200));
+            }
+        if (fr)                                           /* halo rojo alrededor del emblema */
+            for (i = 0; i < 8; i++) {
+                int ang = (e->reloj / 2 + i) & 7;
+                static const signed char H[8][2] = { {0,-12},{9,-9},{12,0},{9,9},{0,12},{-9,9},{-12,0},{-9,-9} };
+                rect(l, 207 + H[ang][0], 28 + H[ang][1], 3, 3, (i & 1) ? RGB(255,120,40) : RGB(200,30,20));
+            }
+    }
     if (caz) {                                            /* colmillos, escudo y cargas */
         for (i = 0; i < 3; i++) {
             unsigned int k = e->nv_racha > i ? (e->subio_racha & 2 ? RGB(255,255,255) : luz) : RGB(70,60,48);
@@ -1399,7 +1421,7 @@ static void menu(Lienzo *l, Estado *e)
                  e->gremio == G_SAMURAI ? "SAMURAI: CAMINO DEL BUSHIDO" :
                  e->gremio == G_ASESINO ? "ASESINO: REY DEL RITMO" :
                  e->gremio == G_LUCKY ? "LUCKY: EL 7 ES TU NUMERO" :
-                 e->gremio == G_FURIBUNDO ? "FURIBUNDO: LA FURIA ES TU ARMA" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
+                 e->gremio == G_FURIBUNDO ? "BERSERKER: LA FURIA ES TU ARMA" : "ELIGE VAMPIRO, CAZADOR O GUARDIAN",
                  1, RGB(215,208,195));
         if (e->gremio == G_LUCKY) {
             centrado(l, 146, "AL EMPEZAR LA CAZA: 4 HABILIDADES Y 3 ATRIBUTOS AL AZAR", 1, RGB(255,200,90));
@@ -1420,11 +1442,11 @@ static void menu(Lienzo *l, Estado *e)
         }
         if (e->gremio == G_FURIBUNDO) {
             centrado(l, 142, "RANGO D A S: GOLPEA SIN QUE TE GOLPEEN (+DANO Y VELOCIDAD)", 1, RGB(255,200,90));
-            centrado(l, 154, "RANGO S: BERSERKER SOLO. MONSTRUO X2, VIDA MINIMA 10%", 1, RGB(255,120,80));
-            centrado(l, 166, "SELECT+TRIANGULO: EJECUCION (40) SI ESTA AGOTADO", 1, RGB(255,200,90));
-            centrado(l, 178, "SELECT+CIRCULO: BERSERKER YA (50)", 1, RGB(215,208,195));
-            centrado(l, 198, "SELECT+CUADRADO: ALIENTO (30). VIDA ROJA A REAL", 1, RGB(255,200,90));
-            centrado(l, 210, "SELECT+CRUZ: PASO DE BRASA (20). DASH SIN DANO", 1, RGB(255,200,90));
+            centrado(l, 154, "RANGO S: FRENESI SOLO. MONSTRUO X2, VIDA MINIMA 10%", 1, RGB(255,120,80));
+            centrado(l, 166, "SELECT+TRI: EJECUCION (40). EL MONSTRUO DEBE ESTAR AGOTADO", 1, RGB(255,200,90));
+            centrado(l, 178, "SELECT+CIR: FRENESI YA (50)", 1, RGB(215,208,195));
+            centrado(l, 198, "SELECT+CUA: FAUCES. 3 CARGADOS Y EL SIGUIENTE X3 Y CURA", 1, RGB(255,200,90));
+            centrado(l, 210, "SELECT+CRUZ: DESCARGA (30). 60 S PARA PARALIZAR", 1, RGB(255,200,90));
         }
         if (e->gremio == G_ASESINO) {
             static const char *const HAB_ASE[4] = { "NV5 TRI KUNAIS: RAFAGA A DISTANCIA", "NV10 CUAD KAWARIMI: SUSTITUCION",
@@ -2015,7 +2037,7 @@ static void barra_impetu(Lienzo *l, Estado *e)
     f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
     rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
     rect(l, 0, 0, f, 272, g); rect(l, 480 - f, 0, f, 272, g);
-    if (e->bz > 420) centrado(l, 120, "BERSERKER!", 3, (e->reloj & 2) ? RGB(255,230,150) : RGB(255,60,40));
+    if (e->bz > 420) centrado(l, 120, "FRENESI!", 3, (e->reloj & 2) ? RGB(255,230,150) : RGB(255,60,40));
 }
 
 /* furia, numeros de dano y combo: funcionan con cualquier monstruo */
