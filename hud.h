@@ -1204,21 +1204,34 @@ static void mods_tab(Lienzo *l, Estado *e, int onda)
         "MAS DANO CONTRA EL MONSTRUO QUE TE MATO" };
     static const unsigned char IC[12] = { I_OJO, I_ESPADA, I_RUEDA, I_GOTA, I_LLAMA, I_OJO, I_OJO, I_OJO, I_RAYO, I_ESPADA, I_RELOJ, I_LLAMA };
     int i;
-    for (i = 0; i < 12; i++) {
-        int y = 70 + i * 10, sel = i == e->cursor;
-        unsigned int c = sel ? RGB(255,255,225) : RGB(180,170,155);
-        const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : i == 5 ? CM[e->mod[5] & 1] :
-                        i == 6 ? CD[e->mod[6] % 5] : i == 7 ? CG[e->mod[7] & 7] : i >= 8 ? (e->mec[i - 8] ? "SI" : "NO") : e->mod[i] ? "SI" : "NO";
-        int d = sel ? onda / 6 : 0;
-        icono(l, 78, y - 1, IC[i], 1, sel ? RGB(255,220,100) : RGB(180,150,80));
-        if (sel) trazo(l, 95, y + 1, N[i], 1, RGB(30,8,6));
-        texto(l, 94, y, N[i], 1, c);
-        texto(l, 300 - d, y, "<", 1, sel ? c : RGB(110,95,70));
-        texto(l, 345 - largo(v) * 3, y, v, 1, c);
-        texto(l, 386 + d, y, ">", 1, sel ? c : RGB(110,95,70));
+    {
+        int top = e->cursor - 3; if (top < 0) top = 0; if (top > 4) top = 4;
+        for (i = top; i < top + 8; i++) {
+            int y = 78 + (i - top) * 14, sel = i == e->cursor;
+            unsigned int c = sel ? RGB(255,255,225) : RGB(180,170,155), vc;
+            const char *v = i == 0 ? SX[e->mod[0] % 3] : i == 1 ? TM[e->mod[1] & 3] : i == 5 ? CM[e->mod[5] & 1] :
+                            i == 6 ? CD[e->mod[6] % 5] : i == 7 ? CG[e->mod[7] & 7] : i >= 8 ? (e->mec[i - 8] ? "SI" : "NO") : e->mod[i] ? "SI" : "NO";
+            int d = sel ? onda / 6 : 0, on = v[0] == 'S' && v[1] == 'I';
+            vc = (v[0] == 'S' && v[1] == 'I') ? RGB(120,235,120) : (v[0] == 'N' && v[1] == 'O' && !v[2]) ? RGB(235,90,70) : c;
+            if (sel) {                                         /* franja de la fila elegida */
+                rect(l, 74, y - 3, 318, 13, RGB(60,14,10));
+                rect(l, 74, y - 3, 3, 13, RGB(255,150,40));
+            }
+            icono(l, 80, y - 1, IC[i], 1, sel ? RGB(255,220,100) : RGB(150,125,70));
+            if (sel) trazo(l, 95, y + 1, N[i], 1, RGB(30,8,6));
+            texto(l, 94, y, N[i], 1, c);
+            texto(l, 300 - d, y, "<", 1, sel ? c : RGB(90,76,56));
+            if (on || (v[0] == 'N' && v[1] == 'O' && !v[2])) rect(l, 322, y - 2, 46, 11, on ? RGB(22,64,26) : RGB(64,22,18));
+            texto(l, 345 - largo(v) * 3, y, v, 1, vc);
+            texto(l, 386 + d, y, ">", 1, sel ? c : RGB(90,76,56));
+        }
+        rect(l, 396, 78, 3, 108, RGB(50,40,34));              /* barra de desplazamiento */
+        rect(l, 396, 78 + top * 108 / 12, 3, 72, RGB(220,170,70));
+        if (top > 0) texto(l, 392, 70, "^", 1, RGB(255,200,90));
+        if (top < 4) texto(l, 392, 188, "v", 1, RGB(255,200,90));
     }
-    centrado(l, 196, AY[e->cursor % 12], 1, RGB(255,200,90));
-    centrado(l, 210, "SE GUARDAN SOLOS. NO USES LOS MISMOS TRUCOS EN EL .INI", 1, RGB(160,150,135));
+    centrado(l, 198, AY[e->cursor % 12], 1, RGB(255,200,90));
+    centrado(l, 212, "SE GUARDAN SOLOS. SI EL JUEGO SE ROMPE, APAGA LO ULTIMO", 1, RGB(160,150,135));
 }
 
 
