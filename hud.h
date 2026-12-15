@@ -191,7 +191,7 @@ typedef struct {
     int mae_sube;               /* cuadros de aviso al subir de nivel una maestria */
     int carga, carga_pico, carga_t, carga_bono, carga_t5, carga_prev, fauces, fauces_on;
     int imp, bz, bz_pct, fur_cd[2];
-    int rg, rg_t, flash, caz_lv, ven_lv, diaria;      /* Furibundo: puntos de furia 0-100; efecto blanco; Cazeria y Venganza del monstruo */                          /* Impetu 0-100, Berserker (cuadros restantes), % de vida actual */   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
+    int rg, rg_t, flash, caz_lv, ven_lv, diaria, dsc, dsc_n, dsc_ok;      /* Furibundo: puntos de furia 0-100; efecto blanco; Cazeria y Venganza del monstruo */                          /* Impetu 0-100, Berserker (cuadros restantes), % de vida actual */   /* Espada grande: nivel de carga (0-5), pico alcanzado, cuadros desde que bajo, aviso de bono */
 } Estado;
 
 /* nivel que cuenta para las habilidades (el de prueba no toca el progreso) */
@@ -457,13 +457,19 @@ static void hud_jugador(Lienzo *l, Estado *e)
             c = RGB(70,140,230); luz = RGB(185,225,255);
             txt = n >= 100 && nv >= 5 ? "SEL TRI O CIR" : n >= 50 && nv >= 10 ? "SEL CIR" : "GUARDIA";
         }
+    } else if (e->gremio == G_FURIBUNDO) {
+        static const char *const RKT[5] = { "RANGO D", "RANGO C", "RANGO B", "RANGO A", "RANGO S" };
+        int rk = e->rg / 20 > 4 ? 4 : e->rg / 20;
+        n = e->bz > 0 ? 100 : e->rg;
+        c = RGB(235,60,30); luz = RGB(255,190,90);
+        txt = e->bz > 0 ? "BERSERKER" : RKT[rk];
     } else {
         c = RGB(200,170,90); luz = RGB(255,235,170);
         txt = "PRONTO";
     }
     if (n > 100) n = 100;
     if (n < 0) n = 0;
-    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr)) || (ase && (e->a_danza || e->a_fant)) || (luc && e->l_jack > 0);
+    activo = (vam && (e->furia || e->impacto)) || (caz && e->danza) || (gua && e->g_modo) || (sam && (e->s_modo || e->s_conc || e->s_ctr)) || (ase && (e->a_danza || e->a_fant)) || (luc && e->l_jack > 0) || (e->gremio == G_FURIBUNDO && e->bz > 0);
     listo = !activo && n >= 100;
 
     /* marco: contorno oscuro, filete dorado y puntas como las barras del juego */
@@ -526,6 +532,22 @@ static void hud_jugador(Lienzo *l, Estado *e)
     }
     if (gua && e->g_modo == 2 && e->g_barrera > 0) par(l, 330, 47, "", e->g_barrera, "");
     if (ase && e->a_sang > 0) texto(l, 224, 49, "SANGRADO", 1, RGB(255,90,90));
+    if (e->gremio == G_FURIBUNDO) {                       /* Descarga (si esta activa) o Impetu, bajo la barra */
+        int dsc = e->dsc > 0 || e->dsc_ok;
+        rect(l, 218, 47, 108, 7, sombra);
+        if (dsc) {
+            int w = e->dsc_ok ? 104 : e->dsc_n * 104 / 3;
+            rect(l, 220, 49, w, 3, e->dsc_ok && (e->reloj & 4) ? RGB(255,255,255) : RGB(140,190,255));
+            rect(l, 220, 49, w, 1, RGB(225,242,255));
+            if (e->dsc_ok) texto(l, 224, 56, "DESCARGA LISTA", 1, RGB(200,230,255));
+            else par(l, 330, 47, "", e->dsc / 30 + 1, "S");
+        } else {
+            rect(l, 220, 49, e->imp * 104 / 100, 3, e->imp >= 50 ? RGB(255,170,50) : RGB(190,80,30));
+            rect(l, 220, 49, e->imp * 104 / 100, 1, RGB(255,225,160));
+            rect(l, 220 + 52, 48, 1, 5, RGB(255,230,120));
+            par(l, 330, 47, "", e->imp, "");
+        }
+    }
     par(l, 300, 38, "NV", vam ? nivel_vampiro(e) : caz ? nivel_cazador(e) : gua ? nivel_guardian(e) : sam ? nivel_samurai(e) : e->prog[e->gremio].nivel, "");
     habilidades(l, e);
 }
@@ -606,6 +628,10 @@ static void habilidades(Lienzo *l, Estado *e)
             flash[k]--;
         }
     }
+    if (e->gremio == G_FURIBUNDO && !e->mis[3]) {                        /* Fauces: 3 golpes cargados */
+        for (i = 0; i < 3; i++)
+            rect(l, 281 + i * 8, 100, 5, 5, e->fauces_on ? ((e->reloj & 4) ? RGB(255,230,150) : RGB(255,60,40)) : i < e->fauces ? RGB(255,90,40) : RGB(60,26,22));
+    }
     if (e->gremio == G_SAMURAI && nivel_samurai(e) >= 10) {              /* aura: blanca / amarilla / roja */
         static const unsigned int AC[4] = { RGB(70,66,78), RGB(240,240,245), RGB(255,215,60), RGB(235,40,40) };
         int cx = 376, cy = 62, rr = 10, a = e->s_aura;
@@ -614,8 +640,8 @@ static void habilidades(Lienzo *l, Estado *e)
         if (a) anillo(l, cx, cy, rr, 3, e->s_aura_dur > 0 ? e->s_aura_t * 100 / e->s_aura_dur : 0, AC[a], RGB(52,48,58));
         else anillo(l, cx, cy, rr, 3, 100, RGB(52,48,58), RGB(52,48,58));
     }
-    if ((e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) || (e->gremio == G_ASESINO && nivel_asesino(e) >= 15) || e->gremio == G_LUCKY) {   /* Dash (SELECT + X) */
-        int ase = e->gremio == G_ASESINO, lk = e->gremio == G_LUCKY, cd = lk ? e->l_cd[3] : ase ? e->a_cd[2] : e->s_dash, tot = lk ? LK_CD[e->l_hab[3] & 7] : ase ? 60 : 90;
+    if ((e->gremio == G_SAMURAI && nivel_samurai(e) >= 20) || (e->gremio == G_ASESINO && nivel_asesino(e) >= 15) || e->gremio == G_LUCKY || e->gremio == G_FURIBUNDO) {   /* Dash (SELECT + X) */
+        int ase = e->gremio == G_ASESINO, lk = e->gremio == G_LUCKY, fu = e->gremio == G_FURIBUNDO, cd = fu ? (e->dsc > 0 || e->dsc_ok || e->imp >= 30 ? 0 : 30 - e->imp) : lk ? e->l_cd[3] : ase ? e->a_cd[2] : e->s_dash, tot = fu ? 30 : lk ? LK_CD[e->l_hab[3] & 7] : ase ? 60 : 90;
         int cx = 352, cy = 62, rr = 10, lista = cd <= 0;
         disco(l, cx, cy, rr + 1, RGB(6,4,8));
         disco(l, cx, cy, rr - 1, RGB(16,12,22));
@@ -1967,32 +1993,13 @@ static void barra_carga(Lienzo *l, Estado *e)
 /* Furibundo: rango de furia D..S, barra de racha, Impetu y habilidades en una franja sobre la barra del monstruo */
 static void barra_impetu(Lienzo *l, Estado *e)
 {
-    int rk, x = 2, y = 124, f, g, bz = e->bz > 0, i, ok[4];
-    static const char *const RK[5] = { "D", "C", "B", "A", "S" };
-    static const char *const HB[4] = { "T40", "C30", "X20", "O50" };
+    int f, g;
     if (e->flash > 9) rect(l, 0, 0, 480, 272, RGB(255,255,255));
-    if (!e->en_caza || e->gremio != G_FURIBUNDO) return;
-    rk = e->rg / 20; if (rk > 4) rk = 4;
-    g = bz || rk >= 4 ? RGB(255,90,50) : RGB(150,50,25);
-    rect(l, x, y, 40, 108, RGB(8,3,3));
-    rect(l, x, y, 40, 1, g); rect(l, x, y + 107, 40, 1, g);
-    texto(l, x + 5, y + 4, RK[rk], 3, bz ? ((e->reloj & 2) ? RGB(255,230,150) : RGB(255,50,40)) :
-          rk == 4 ? RGB(255,200,70) : rk == 3 ? RGB(255,120,40) : rk == 2 ? RGB(235,80,40) : RGB(190,70,40));
-    rect(l, x + 25, y + 4, 8, 72, RGB(45,16,12));
-    f = bz ? 70 : e->rg * 70 / 100;
-    rect(l, x + 26, y + 75 - f, 6, f, bz ? ((e->reloj & 4) ? RGB(255,200,90) : RGB(255,40,30)) : RGB(230,90 + rk * 30,30));
-    rect(l, x + 34, y + 4, 4, 72, RGB(45,16,12));
-    rect(l, x + 35, y + 75 - e->imp * 70 / 100, 2, e->imp * 70 / 100, e->imp >= 50 ? RGB(255,170,50) : RGB(190,80,30));
-    rect(l, x + 33, y + 75 - 35, 6, 1, RGB(255,230,120));
-    if (bz) texto(l, x + 3, y + 28, "BZK", 1, RGB(255,70,50));
-    ok[0] = e->imp >= 40; ok[1] = e->imp >= 30 && e->fur_cd[0] <= 0; ok[2] = e->imp >= 20 && e->fur_cd[1] <= 0; ok[3] = e->imp >= 50 && !bz;
-    for (i = 0; i < 4; i++) texto(l, x + 4, y + 80 + i * 6 + (i ? 0 : 0), HB[i], 1, ok[i] ? RGB(240,220,190) : RGB(90,60,50));
-    if (bz) {
-        f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
-        rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
-        rect(l, 0, 0, f, 272, g); rect(l, 480 - f, 0, f, 272, g);
-        if (e->bz > 420) centrado(l, 120, "BERSERKER!", 3, (e->reloj & 2) ? RGB(255,230,150) : RGB(255,60,40));
-    }
+    if (!e->en_caza || e->gremio != G_FURIBUNDO || e->bz <= 0) return;
+    f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
+    rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
+    rect(l, 0, 0, f, 272, g); rect(l, 480 - f, 0, f, 272, g);
+    if (e->bz > 420) centrado(l, 120, "BERSERKER!", 3, (e->reloj & 2) ? RGB(255,230,150) : RGB(255,60,40));
 }
 
 /* furia, numeros de dano y combo: funcionan con cualquier monstruo */

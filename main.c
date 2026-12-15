@@ -496,14 +496,15 @@ static void caceria_tick(void)
 
 /* IMPETU y BERSERKER (SELECT+CIRCULO): monstruo x2 de dano, tu vida no baja del 10%, mas dano y velocidad con menos vida,
    tus golpes rellenan la vida roja. Cualquier clase */
-static int bz_prev = 0;
+static int bz_prev = 0, dsc_h = 0;
 static void berserker(void)
 {
     int v = JUG_VIDA, mx = JUG_VIDA_MAX, piso, d;
-    if (!mec_furia || est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = est.rg = 0; bz_prev = 0; return; }
+    if (!mec_furia || est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = est.rg = est.dsc = est.dsc_n = est.dsc_ok = 0; bz_prev = 0; return; }
     est.bz_pct = v * 100 / mx;
     d = bz_prev - v;
     if (s_dash_f > 0 && bz_prev > 0 && d >= 2 && d < 400) { JUG_VIDA = v = bz_prev; d = 0; }   /* Paso de brasa: sin dano */
+    if (est.dsc > 0 && --est.dsc == 0 && !est.dsc_ok) { est.dsc_n = 0; msg = "DESCARGA PERDIDA"; msg_t = 40; }
     if (est.fur_cd[0] > 0) est.fur_cd[0]--;
     if (est.fur_cd[1] > 0) est.fur_cd[1]--;
     if (est.bz <= 0) {                                       /* racha: baja sola si dejas de golpear; al llegar a S entra el Berserker */
@@ -562,8 +563,8 @@ static void velocidad(void)
     else if (sam && s_dash_f > 0) quiero = 3.2f;            /* Dash */
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
-    if (est.bz > 0) quiero *= 1.0f + (100 - est.bz_pct) / 300.0f;      /* Berserker: hasta x1.3 */
-    if (est.gremio == G_FURIBUNDO && est.en_caza && est.rg >= 20) quiero *= 1.0f + (est.rg / 20 > 4 ? 4 : est.rg / 20) * 0.03f;
+    if (est.bz > 0) quiero *= 1.0f + (100 - est.bz_pct) / 225.0f;      /* Berserker: hasta x1.4 */
+    if (mec_furia && est.gremio == G_FURIBUNDO && est.en_caza) quiero *= 1.08f + (est.rg / 20 > 4 ? 4 : est.rg / 20) * 0.04f;
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
         static unsigned int t_her = 0;
         unsigned int ahora = sceKernelGetSystemTimeLow();
@@ -2169,6 +2170,15 @@ static void habilidades_est(void)
             else if (est.l_cd[k] > 0) hab(k, 2, 100 - est.l_cd[k] * 100 / LK_CD[id], est.l_cd[k] / 30 + 1);
             else hab(k, 3, 100, 0);
         }
+    } else if (est.gremio == G_FURIBUNDO) {
+        if (est.imp < 40 || !monstruo || *(volatile short *)(monstruo + 0xBC2) > 0) hab(0, 2, est.imp >= 40 ? 100 : est.imp * 100 / 40, est.imp >= 40 ? 0 : 40 - est.imp);
+        else hab(0, 3, 100, 0);
+        if (est.bz > 0) hab(1, 4, est.bz * 100 / 600, est.bz / 30 + 1);
+        else if (est.imp >= IMP_COSTE) hab(1, 3, 100, 0);
+        else hab(1, 2, est.imp * 100 / IMP_COSTE, IMP_COSTE - est.imp);
+        if (est.fauces_on) hab(2, 4, 100, 0);
+        else if (est.fauces >= 3) hab(2, 3, 100, 0);
+        else hab(2, 2, est.fauces * 100 / 3, 3 - est.fauces);
     } else if (est.gremio == G_ASESINO) {
         lv = nivel_asesino(&est);
         if (lv < 5) hab(0, 1, 0, 5);
@@ -2772,6 +2782,16 @@ static void actualizar(void)
             if (est.bz <= 0) { est.rg += 5; if (est.rg > 100) est.rg = 100; est.rg_t = 0; }
         }
         if (pb > 0) extra += dmg * pb / 100;
+        if (est.gremio == G_FURIBUNDO && est.dsc > 0 && !est.dsc_ok && est.mae_arma != 0 && ++dsc_h >= 6) {     /* otras armas: cada 6 golpes */
+            dsc_h = 0;
+            if (++est.dsc_n >= 3) { est.dsc_ok = 1; est.dsc = 0; msg = "DESCARGA LISTA!"; msg_t = 50; }
+        }
+        if (est.dsc_ok) {                                       /* DESCARGA: x2, deja al monstruo paralizado (agotado) */
+            extra += dmg;
+            *(volatile short *)(m + 0xBC2) = 0;
+            est.dsc_ok = 0; est.dsc_n = 0; est.temblor = 24; est.flash = 12;
+            msg = "DESCARGA!"; msg_t = 50;
+        }
         if (est.bz > 0) {
             extra += dmg * (100 - est.bz_pct) / 150;          /* hasta +60% con 10% de vida */
             JUG_ROJA = JUG_ROJA + dmg / 8 > JUG_VIDA_MAX ? JUG_VIDA_MAX : JUG_ROJA + dmg / 8;
@@ -2787,8 +2807,15 @@ static void actualizar(void)
     if (mec_carga && dmg > 0 && hp > 1 && est.en_caza && est.mae_arma == 0 && est.carga_pico >= 4 && est.carga < 4 &&
         golpe_propio(ahora)) {                               /* Espada grande: golpe cargado en 4 o 5 */
         int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;
-        if (est.fauces_on) { extra = dmg * 2; est.fauces_on = 0; est.fauces = 0; }   /* Fauces: x3 en total */
+        if (est.fauces_on) {                                  /* Fauces: x3 en total y te curas */
+            int mx = JUG_VIDA_MAX, v = JUG_VIDA > JUG_ROJA ? JUG_VIDA : JUG_ROJA;
+            extra = dmg * 2; est.fauces_on = 0; est.fauces = 0;
+            v += mx * 12 / 100; if (v > mx) v = mx;
+            if (JUG_VIDA > 0) { JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v; }
+            msg = "FAUCES! +VIDA"; msg_t = 45; est.flash = 6;
+        }
         else if (mec_fauces && est.fauces < 3) est.fauces++;
+        if (est.dsc > 0 && !est.dsc_ok && ++est.dsc_n >= 3) { est.dsc_ok = 1; est.dsc = 0; msg = "DESCARGA LISTA!"; msg_t = 50; }
         if (est.gremio == G_FURIBUNDO) { short *st = (short *)(m + 0xBC2); *st = *st > 100 ? *st - 100 : 0; }   /* golpe cargado: -100 de aguante */
         est.carga_pico = 0;
         est.carga_bono = 45;
@@ -3387,8 +3414,13 @@ static void botones(SceCtrlData *pad, int num)
                 else if (b & PSP_CTRL_CIRCLE) {
                     if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.rg = 100; est.temblor = 24; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; msg = "BERSERKER!"; msg_t = 60; }
                     else { msg = est.bz > 0 ? "YA EN BERSERKER" : "FALTA IMPETU"; msg_t = 30; }
-                } else if (b & PSP_CTRL_SQUARE) furibundo_aliento();
-                else furibundo_paso();
+                } else if (b & PSP_CTRL_SQUARE) {
+                    if (mec_fauces && est.fauces >= 3 && !est.fauces_on) { est.fauces_on = 1; msg = "FAUCES! SUELTA UN CARGADO"; msg_t = 50; }
+                    else { msg = "FALTAN GOLPES CARGADOS"; msg_t = 30; }
+                } else {
+                    if (est.imp >= 30 && est.dsc <= 0 && !est.dsc_ok) { est.imp -= 30; est.dsc = 1800; est.dsc_n = 0; est.temblor = 10; msg = "DESCARGA! 60 S"; msg_t = 50; }
+                    else { msg = est.dsc > 0 || est.dsc_ok ? "DESCARGA ACTIVA" : "FALTA IMPETU"; msg_t = 30; }
+                }
             }
             t_select = sceKernelGetSystemTimeLow();
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
