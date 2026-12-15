@@ -412,21 +412,26 @@ static void cargar_mecanicas(void)
     n = sceIoRead(f, t, sizeof(t) - 1); sceIoClose(f);
     if (n <= 0) return;
     t[n] = 0;
-    while (i < n) {
-        char *p = t + i; int len = 0, k, v;
-        while (p[len] && p[len] != '\n') len++;
-        i += len + 1;
-        if (p[0] == '#') continue;
-        for (k = 0; k < len && p[k] != '='; k++) ;
-        if (k >= len - 0 || k + 1 >= len + 0) continue;
-        v = p[k + 1] == '1';
-        if (k == 5 && p[0] == 'f' && p[1] == 'u') mec_furia = v;
-        else if (k == 6 && p[0] == 'f' && p[1] == 'a') mec_fauces = v;
-        else if (k == 5 && p[0] == 'c' && p[1] == 'a') mec_carga = v;
-        else if (k == 7 && p[0] == 'c' && p[1] == 'a') mec_caz = v;
-        else if (k == 8 && p[0] == 'v') mec_ven = v;
-        else if (k == 6 && p[0] == 'd') mec_dia = v;
+    while (i < n) {                                      /* tolera espacios, mayusculas, \r, "=1", "= 1", "=si" */
+        char c[24]; int cl = 0, v = 0, ig = 0;
+        for (; i < n && t[i] != '\n'; i++) {
+            char ch = t[i];
+            if (ig) { if (ch == '1' || ch == 's' || ch == 'S' || ch == 'o' || ch == 'O') v = 1; continue; }
+            if (ch == '=' || ch == ':') { ig = 1; continue; }
+            if (ch >= 'A' && ch <= 'Z') ch += 32;
+            if (ch >= 'a' && ch <= 'z' && cl < 23) c[cl++] = ch;
+        }
+        i++;
+        if (!ig || cl < 3) continue;
+        c[cl] = 0;
+        if (c[0] == 'f' && c[1] == 'u') mec_furia = v;
+        else if (c[0] == 'f' && c[1] == 'a') mec_fauces = v;
+        else if (c[0] == 'c' && c[1] == 'a' && c[2] == 'r') mec_carga = v;
+        else if (c[0] == 'c' && c[1] == 'a' && c[2] == 'z') mec_caz = v;
+        else if (c[0] == 'v') mec_ven = v;
+        else if (c[0] == 'd') mec_dia = v;
     }
+    mec_dia = 0;                                         /* caza diaria apagada: era la que dejaba la pantalla en negro */
 }
 
 /* ---- CAZERIA (maestria por monstruo), VENGANZA (te matan: mas dano contra el mismo monstruo) y CAZA DIARIA ---- */
