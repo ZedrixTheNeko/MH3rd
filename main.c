@@ -431,6 +431,8 @@ static void cargar_mecanicas(void)
 
 /* ---- CAZERIA (maestria por monstruo), VENGANZA (te matan: mas dano contra el mismo monstruo) y CAZA DIARIA ---- */
 static unsigned short caz_n[256], ven_n[256];
+static unsigned int tj = 0;                              /* segundos jugados en caza; cada 30 min cambia la caza diaria */
+
 static void guardar_caceria(void)
 {
     int f = sceIoOpen(RUTA "datos/" "caceria.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
@@ -447,7 +449,6 @@ static int bono_mon(unsigned int m)               /* % de dano extra contra este
     int id = *(volatile unsigned char *)(m + 0x62);
     return (mec_caz ? caz_nivel(caz_n[id]) * 3 : 0) + (mec_ven ? (ven_n[id] > 10 ? 10 : ven_n[id]) * 4 : 0);
 }
-static unsigned int tj = 0;                              /* segundos jugados en caza; cada 30 min cambia la caza diaria */
 static int dia_hoy = 0;
 static int diaria_id(void)                         /* un monstruo ya cazado, distinto cada dia */
 {
