@@ -16,7 +16,7 @@ Registros (u32 x3 = reg<<28|cuadro, direccion, valor):
  6 lectura de archivo: dir=posicion en el archivo, valor=direccion de RAM donde se escribio
  7 lectura (continuacion): dir=bytes pedidos, valor=bytes leidos | ranura<<24 | 0x80000000 si era asincrona
  8 nombre de archivo en trozos de 4 letras: dir=ranura<<8|trozo      9 abrir/cerrar: dir=ranura|dat<<8|abre<<9, valor=fd
- 10 marcas: dir 1=version del formato, 2=gremio, 3=marca manual (L+R+START), 5=en caza (0/1)
+ 10 marcas: dir 6=marca automatica (codigo<<24|dato), 1=version del formato, 2=gremio, 3=marca manual (L+R+START), 5=en caza (0/1)
  12 puntero del monstruo fijado   13 reloj del sistema (cada 30 cuadros)   14 analogico (Lx<<8|Ly)   15 botones
 Nota: las lecturas de archivo se vuelcan en el cuadro siguiente a su ejecucion (como mucho 1 cuadro de retraso)."""
 import sys, struct, json, collections, csv, os, bisect
@@ -123,7 +123,12 @@ def analizar(ruta, ind):
                     e['databin'] = {'num': x[0], 'desplazamiento': x[1], 'tipo': x[2]}
             ev.append(e); reads.append(e)
         elif r == 10:
-            ev.append({'f': f, 't': 'marca', 'tipo': {1: 'version', 2: 'gremio', 3: 'manual', 5: 'en_caza'}.get(a, a), 'valor': v})
+            if a == 6:
+                NA = {1: 'golpe', 2: 'golpe_fuerte', 3: 'me_golpean', 4: 'monstruo_enfurece', 5: 'monstruo_agotado', 6: 'monstruo_muerto',
+                      7: 'desenvaina', 8: 'envaina', 9: 'gauge_sube', 10: 'gauge_a_cero', 11: 'select_boton', 12: 'cambio_arma'}
+                ev.append({'f': f, 't': 'marca', 'tipo': 'auto:' + NA.get(v >> 24, str(v >> 24)), 'valor': v & 0xFFFFFF})
+            else:
+                ev.append({'f': f, 't': 'marca', 'tipo': {1: 'version', 2: 'gremio', 3: 'manual', 5: 'en_caza'}.get(a, a), 'valor': v})
         elif r in (0, 5, 4, 2):
             ant = mem.get((r, a), 0)
             mem[(r, a)] = v

@@ -518,6 +518,7 @@ static void caceria_tick(void)
 
 /* IMPETU y BERSERKER (SELECT+CIRCULO): monstruo x2 de dano, tu vida no baja del 10%, mas dano y velocidad con menos vida,
    tus golpes rellenan la vida roja. Cualquier clase */
+static int rec_gp = 0, rec_gp_fuerte = 0, rec_gp_dmg = 0;   /* para marcas automaticas */
 static int bz_prev = 0, fuerte_otro = 0, dprom = 0, dp_arma = -2, dp_esp = 0;
 static void berserker(void)
 {
@@ -2801,6 +2802,7 @@ static void actualizar(void)
         if (est.mae_arma != dp_arma) { dp_arma = est.mae_arma; dprom = 0; dp_esp = 0; }
         if (est.mae_arma > 0 && dprom > 0 && dp_esp <= 0 && dmg * 10 >= dprom * 17) { fuerte_otro = 1; dp_esp = 3; }
         if (dp_esp > 0) dp_esp--;
+        rec_gp++; rec_gp_dmg = dmg; if (fuerte_otro) rec_gp_fuerte++;
         dprom = dprom == 0 ? dmg : (dprom * 7 + dmg) / 8;
     }
     if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
@@ -3090,6 +3092,41 @@ static void grabadora(void)
     if (!(rec_cuadro % 30)) rec_poner(13, 0, sceKernelGetSystemTimeLow());
     rec_io_volcar();
     if (hr_marca) { rec_poner(10, 3, ++rec_nmarca); hr_marca = 0; }
+    {   /* MARCAS AUTOMATICAS: reg 10, clave 6, valor = (codigo<<24) | dato.
+           1 golpe propio (dato=dano) 2 golpe fuerte 3 me golpean (dato=vida perdida) 4 monstruo enfurece
+           5 monstruo agotado 6 monstruo muerto 7 desenvainar 8 envainar 9 gauge demoniaco sube de 0 10 gauge baja a 0
+           11 uso de boton con SELECT (dato=botones) 12 cambio de arma */
+        static int a_gp = 0, a_fu = 0, a_vida = -1, a_rab = 0, a_ag = -1, a_muerto = 0, a_des = -1, a_ga = -1, a_arma = -9, a_sel = 0, a_mon = 0;
+        unsigned int mp = monstruo;
+        int v, k;
+        if (rec_gp != a_gp) { a_gp = rec_gp; rec_poner(10, 6, (1u << 24) | (rec_gp_dmg & 0xFFFFFF)); }
+        if (rec_gp_fuerte != a_fu) { a_fu = rec_gp_fuerte; rec_poner(10, 6, (2u << 24) | (rec_gp_dmg & 0xFFFFFF)); }
+        v = JUG_VIDA;
+        if (a_vida >= 0 && v < a_vida && v >= 0) rec_poner(10, 6, (3u << 24) | ((a_vida - v) & 0xFFFFFF));
+        a_vida = v;
+        if (mp != (unsigned int)a_mon) { a_mon = (int)mp; a_rab = 0; a_ag = -1; a_muerto = 0; }
+        if (mp) {
+            k = *(volatile unsigned char *)(mp + 0xBCA) != 0;
+            if (k && !a_rab) rec_poner(10, 6, (4u << 24) | *(volatile unsigned short *)(mp + 0xBC8));
+            a_rab = k;
+            v = *(volatile short *)(mp + 0xBC2);
+            if (a_ag > 0 && v == 0) rec_poner(10, 6, 5u << 24);
+            a_ag = v;
+            v = *(volatile short *)(mp + 0x246);
+            if (v <= 0 && !a_muerto && *(volatile short *)(mp + 0x288) > 0) { a_muerto = 1; rec_poner(10, 6, 6u << 24); }
+        }
+        k = (*(volatile unsigned int *)0x09649B4C & 8) != 0;
+        if (a_des >= 0 && k != a_des) rec_poner(10, 6, ((k ? 7u : 8u) << 24));
+        a_des = k;
+        k = *(volatile unsigned short *)0x0964AD18 != 0;
+        if (a_ga >= 0 && k != a_ga) rec_poner(10, 6, ((k ? 9u : 10u) << 24) | *(volatile unsigned short *)0x0964AD18);
+        a_ga = k;
+        if ((rec_pad & PSP_CTRL_SELECT) && !a_sel) rec_poner(10, 6, (11u << 24) | (rec_pad & 0xFFFFFF));
+        a_sel = (rec_pad & PSP_CTRL_SELECT) != 0;
+        k = est.mae_arma;
+        if (a_arma != -9 && k != a_arma) rec_poner(10, 6, (12u << 24) | (k & 0xFF));
+        a_arma = k;
+    }
     if (est.en_caza != rec_caza_ant) { rec_caza_ant = est.en_caza; rec_poner(10, 5, est.en_caza); }
     for (i = 0; i < REC_AL / 4; i++) {
         unsigned int w = *(volatile unsigned int *)(REC_A + i * 4);
