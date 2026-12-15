@@ -12,7 +12,7 @@
 #define PQ_NF 5
 typedef struct {
     char dir[24], nom[30], aut[20], nota[30];
-    char fil[PQ_NF][16];
+    char fil[PQ_NF][16], anim[16];   /* anim: json de animaciones del arma (clave Animation) */
     int tgt[PQ_NF];                  /* archivo de DATA.BIN de cada fichero (en armas se calcula con el arma elegida) */
     short dest;                      /* arma elegida dentro de su categoria */
     signed char nf, tipo, cat, on;   /* tipo: 0 archivos, 1 arma, 2 no soportado */
@@ -92,16 +92,17 @@ static int pq_tam(const char *ruta)
     if (sceIoGetstat(ruta, &st) < 0) return -1;
     return (int)st.st_size;
 }
-static void pq_ruta(char *d, const Pq *p, int i)
+static void pq_ruta_n(char *d, const Pq *p, const char *nombre)
 {
     const char *r = RUTA "mods/";
     int j = 0, k;
     while (r[j]) { d[j] = r[j]; j++; }
     for (k = 0; p->dir[k]; k++) d[j++] = p->dir[k];
     d[j++] = '/';
-    for (k = 0; p->fil[i][k]; k++) d[j++] = p->fil[i][k];
+    for (k = 0; nombre[k]; k++) d[j++] = nombre[k];
     d[j] = 0;
 }
+static void pq_ruta(char *d, const Pq *p, int i) { pq_ruta_n(d, p, p->fil[i]); }
 
 /* mide cuanto ocupa cada fichero frente al hueco del original */
 static void pq_medir(Pq *p)
@@ -124,6 +125,202 @@ static void pq_medir(Pq *p)
     }
 }
 
+
+/* ---- ANIMACIONES DE ARMA (json -> SPANIMPACK.BIN, igual que el compilador de P3rd ML) ----
+   Necesita el mod de codigo "Weapon Animation Expansion" ya instalado con el gestor (carpeta P3RDHDML/MODS).
+   El juego lee el paquete al arrancar: tras cambiar mods con animaciones hay que reiniciar el juego. */
+typedef struct { const char *n; unsigned char v; } AnT;
+static const AnT AN_TEX[] = { {"H_STRIDE",29},{"V_STRIDE",30},{"LUMA(SMOOTH)",31},{"LUMA",32},{"ALPHA",35},{"RGB",36},{"VISIBLE",41},{"VISIBLE(WEIRD)",34},{0,0} };
+static const AnT AN_MOD[] = { {"ROTATE_X",6},{"ROTATE_Y",7},{"ROTATE_Z",8},{"ROTATION_X",0},{"ROTATION_Y",1},{"ROTATION_Z",2},
+    {"ROTATION_OSC_X",3},{"ROTATION_OSC_Y",4},{"ROTATION_OSC_Z",5},{"SCALE",14},{"SCALE_XY",12},{"SCALE_XZ",9},{"SCALE_YZ",10},
+    {"SCALE_Z",11},{"TRANSLATE_Y",15},{"TRANSLATE_X",16},{"TRANSLATE_Z",17},{"RECITAL",18},{0,0} };
+static const AnT AN_ARMA[] = { {"GS",0},{"SNS",1},{"HMR",2},{"LNC",3},{"HBG",4},{"LBG",6},{"LS",7},{"SAXE",8},{"GL",9},{"BOW",10},{"DB",11},{"HH",12},{0,0} };
+#define AN_MAX 12
+typedef struct { unsigned char tipo, hueso; int kf[6]; } AnF;
+typedef struct { int arma, rest, nm, nt, id; AnF m[AN_MAX], t[AN_MAX]; } AnArma;
+static const char *js; static int jp, jn;
+static void js_ws(void) { while (jp < jn && (js[jp] == ' ' || js[jp] == '\t' || js[jp] == '\r' || js[jp] == '\n')) jp++; }
+static int js_str(char *o, int max)
+{
+    int i = 0;
+    js_ws();
+    if (jp >= jn || js[jp] != '"') return 0;
+    jp++;
+    while (jp < jn && js[jp] != '"') { if (i < max - 1) o[i++] = js[jp]; jp++; }
+    o[i] = 0; jp++;
+    return 1;
+}
+static int js_num(int *v)
+{
+    int neg = 0, n = 0;
+    js_ws();
+    if (jp < jn && js[jp] == '-') { neg = 1; jp++; }
+    while (jp < jn && js[jp] >= '0' && js[jp] <= '9') n = n * 10 + js[jp++] - '0';
+    while (jp < jn && (js[jp] == '.' || js[jp] == 'e' || js[jp] == 'E' || js[jp] == '+' || js[jp] == '-' || (js[jp] >= '0' && js[jp] <= '9'))) jp++;
+    *v = neg ? -n : n;
+    return 1;
+}
+static void js_salta(void)
+{
+    int prof = 0;
+    js_ws();
+    if (jp < jn && js[jp] == '"') { char t[8]; js_str(t, 8); return; }
+    while (jp < jn) {
+        char c = js[jp];
+        if (c == '"') { char t[8]; js_str(t, 8); continue; }
+        if (c == '{' || c == '[') prof++;
+        else if (c == '}' || c == ']') { if (prof == 0) return; prof--; if (prof == 0) { jp++; return; } }
+        else if (c == ',' && prof == 0) return;
+        jp++;
+    }
+}
+static int js_igual(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
+static int js_anims(AnF *a, int max, const AnT *tab)
+{
+    int n = 0;
+    js_ws();
+    if (jp >= jn || js[jp] != '[') return -1;
+    jp++;
+    for (;;) {
+        js_ws();
+        if (jp >= jn) return -1;
+        if (js[jp] == ']') { jp++; break; }
+        if (js[jp] == ',') { jp++; continue; }
+        if (js[jp] != '{') return -1;
+        jp++;
+        {
+            AnF f; int i;
+            { char *z = (char *)&f; for (i = 0; i < (int)sizeof(f); i++) z[i] = 0; }
+            for (;;) {
+                char k[24];
+                js_ws();
+                if (jp >= jn) return -1;
+                if (js[jp] == '}') { jp++; break; }
+                if (js[jp] == ',') { jp++; continue; }
+                if (!js_str(k, 24)) return -1;
+                js_ws();
+                if (js[jp] != ':') return -1;
+                jp++; js_ws();
+                if (js_igual(k, "type")) {
+                    char t[24]; int q;
+                    if (!js_str(t, 24)) return -1;
+                    for (q = 0; tab[q].n && !js_igual(tab[q].n, t); q++) ;
+                    if (!tab[q].n) return -1;
+                    f.tipo = tab[q].v;
+                } else if (js_igual(k, "bone")) { int b; js_num(&b); f.hueso = (unsigned char)b; }
+                else if (js_igual(k, "keyframes")) {
+                    int q = 0, v;
+                    js_ws();
+                    if (js[jp] != '[') return -1;
+                    jp++;
+                    for (;;) {
+                        js_ws();
+                        if (jp >= jn) return -1;
+                        if (js[jp] == ']') { jp++; break; }
+                        if (js[jp] == ',') { jp++; continue; }
+                        js_num(&v);
+                        if (q < 6) f.kf[q++] = v;
+                    }
+                } else js_salta();
+            }
+            if (n < max) a[n++] = f;
+        }
+    }
+    return n;
+}
+static int an_leer(AnArma *r, const char *txt, int n)
+{
+    js = txt; jn = n; jp = 0;
+    r->arma = -1; r->rest = 0; r->nm = r->nt = 0;
+    js_ws();
+    if (jp >= jn || js[jp] != '{') return 0;
+    jp++;
+    for (;;) {
+        char k[24];
+        int q;
+        js_ws();
+        if (jp >= jn) return 0;
+        if (js[jp] == '}') break;
+        if (js[jp] == ',') { jp++; continue; }
+        if (!js_str(k, 24)) return 0;
+        js_ws();
+        if (js[jp] != ':') return 0;
+        jp++; js_ws();
+        if (js_igual(k, "type")) {
+            char t[16], u[16];
+            if (!js_str(t, 16)) return 0;
+            for (q = 0; t[q]; q++) u[q] = t[q] >= 'a' && t[q] <= 'z' ? t[q] - 32 : t[q];
+            u[q] = 0;
+            for (q = 0; AN_ARMA[q].n && !js_igual(AN_ARMA[q].n, u); q++) ;
+            if (!AN_ARMA[q].n) return 0;
+            r->arma = AN_ARMA[q].v;
+        } else if (js_igual(k, "resting_pos")) js_num(&r->rest);
+        else if (js_igual(k, "texture")) { q = js_anims(r->t, AN_MAX, AN_TEX); if (q < 0) return 0; r->nt = q; }
+        else if (js_igual(k, "model")) { q = js_anims(r->m, AN_MAX, AN_MOD); if (q < 0) return 0; r->nm = q; }
+        else js_salta();
+    }
+    return r->arma >= 0;
+}
+static void an_w32(unsigned char *b, int *n, unsigned int v)
+{
+    b[(*n)++] = v & 255; b[(*n)++] = (v >> 8) & 255; b[(*n)++] = (v >> 16) & 255; b[(*n)++] = (v >> 24) & 255;
+}
+#define AN_INICIO 0x0B000400u
+/* >0: animaciones escritas; 0: ninguna activa; -1: json con errores; -2: no hay carpeta P3RDHDML/MODS */
+static int taller_anim(void)
+{
+    static char jb[6144];
+    static unsigned char ent[20 * 8], dat[8 * 2 * AN_MAX * 28], out[sizeof(ent) + sizeof(dat) + 32];
+    static AnArma an[8];
+    int i, na = 0, ne = 0, nd = 0, n = 0, f;
+    SceIoStat st;
+    for (i = 0; i < pq_n && na < 8; i++) {
+        Pq *p = &pq[i];
+        char ruta[120];
+        int fd, len;
+        if (!p->on || p->tipo != 1 || !p->anim[0]) continue;
+        pq_ruta_n(ruta, p, p->anim);
+        fd = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+        if (fd < 0) return -1;
+        len = sceIoRead(fd, jb, sizeof(jb) - 1); sceIoClose(fd);
+        if (len <= 0 || !an_leer(&an[na], jb, len)) return -1;
+        an[na].id = p->dest;
+        na++;
+    }
+    if (sceIoGetstat("ms0:/P3RDHDML/MODS", &st) < 0) return na ? -2 : 0;
+    for (i = 0; i < na; i++) {
+        AnArma *a = &an[i];
+        unsigned int dir = AN_INICIO + 4 + 0x14 * na + nd;
+        int k;
+        ent[ne++] = (unsigned char)a->arma; ent[ne++] = 0; ent[ne++] = (unsigned char)a->id;
+        ent[ne++] = (unsigned char)a->nm; ent[ne++] = (unsigned char)a->nt; ent[ne++] = 0;
+        ent[ne++] = (unsigned char)a->rest; ent[ne++] = 0;
+        an_w32(ent, &ne, a->nm > 0 ? dir : 0);
+        an_w32(ent, &ne, a->nt > 0 ? dir + 0x1C * a->nm : 0);
+        an_w32(ent, &ne, 0);
+        for (k = 0; k < a->nm + a->nt; k++) {
+            AnF *x = k < a->nm ? &a->m[k] : &a->t[k - a->nm];
+            int q;
+            dat[nd++] = x->tipo; dat[nd++] = x->hueso; dat[nd++] = 0; dat[nd++] = 3;
+            for (q = 0; q < 6; q++) an_w32(dat, &nd, (unsigned int)x->kf[q]);
+        }
+    }
+    out[n++] = '0'; out[n++] = '.'; out[n++] = '0'; out[n++] = '1';
+    an_w32(out, &n, 0);
+    an_w32(out, &n, AN_INICIO);
+    an_w32(out, &n, ne + 4 + nd);
+    for (i = 0; i < ne; i++) out[n++] = ent[i];
+    an_w32(out, &n, 0xFFFFFFFFu);
+    for (i = 0; i < nd; i++) out[n++] = dat[i];
+    an_w32(out, &n, 0xFFFFFFFFu);
+    an_w32(out, &n, 0);
+    f = sceIoOpen("ms0:/P3RDHDML/MODS/SPANIMPACK.BIN", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return -2;
+    sceIoWrite(f, out, n); sceIoClose(f);
+    return na;
+}
+static int tl_anim_r = 0;
+
 static void taller_guardar(void)
 {
     static char b[PQ_MAX * 40];
@@ -139,6 +336,7 @@ static void taller_guardar(void)
     }
     f = sceIoOpen(RUTA "datos/" "taller.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
     if (f >= 0) { sceIoWrite(f, b, n); sceIoClose(f); }
+    tl_anim_r = taller_anim();
 }
 
 static void taller_estado(void)
@@ -203,6 +401,7 @@ static void taller_cargar(void)
         if (!pq_ini(b, n, "MOD INFO", "Name", p->nom, sizeof(p->nom))) pq_copia(p->nom, p->dir, sizeof(p->nom));
         if (!pq_ini(b, n, "Author", "Name", p->aut, sizeof(p->aut))) pq_copia(p->aut, "?", sizeof(p->aut));
         pq_ini(b, n, "MOD INFO", "Type", tipo, sizeof(tipo));
+        pq_ini(b, n, "MOD INFO", "Animation", p->anim, sizeof(p->anim));
         if (!pq_ini(b, n, "MOD INFO", "FilesHD", v, sizeof(v)) || !v[0]) pq_ini(b, n, "MOD INFO", "Files", v, sizeof(v));
         { int i = 0, q = 0;                                   /* ficheros separados por ; */
           while (v[q] && p->nf < PQ_NF) {
@@ -296,6 +495,11 @@ static void taller_entrada(unsigned int nuevo, int fila)
     }
     taller_guardar();
     mods_scan();
+    if (p->tipo == 1 && p->anim[0]) {
+        if (tl_anim_r > 0) taller_msg("ANIMACION LISTA: REINICIA EL JUEGO");
+        else if (tl_anim_r == -1) taller_msg("ERROR EN EL JSON DE ANIMACION");
+        else if (tl_anim_r == -2) taller_msg("FALTA INSTALAR ANIM. (P3RDHDML/MODS)");
+    }
 }
 
 static void taller_tab(Lienzo *l, Estado *e, int onda)
