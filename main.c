@@ -396,19 +396,93 @@ static void lucky_hab(int k);
 static int lucky_golpe(int dmg);
 static void lucky_reroll(void);
 static void alfa_tick(void);
+/* ---- CAZERIA (maestria por monstruo), VENGANZA (te matan: mas dano contra el mismo monstruo) y CAZA DIARIA ---- */
+static unsigned short caz_n[256], ven_n[256];
+static void guardar_caceria(void)
+{
+    int f = sceIoOpen(RUTA "datos/" "caceria.bin", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, caz_n, sizeof(caz_n)); sceIoWrite(f, ven_n, sizeof(ven_n)); sceIoClose(f); }
+}
+static void cargar_caceria(void)
+{
+    int f = sceIoOpen(RUTA "datos/" "caceria.bin", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, caz_n, sizeof(caz_n)); sceIoRead(f, ven_n, sizeof(ven_n)); sceIoClose(f); }
+}
+static int caz_nivel(int n) { return n >= 15 ? 5 : n >= 10 ? 4 : n >= 6 ? 3 : n >= 3 ? 2 : n >= 1 ? 1 : 0; }
+static int bono_mon(unsigned int m)               /* % de dano extra contra este monstruo */
+{
+    int id = *(volatile unsigned char *)(m + 0x62);
+    return caz_nivel(caz_n[id]) * 3 + (ven_n[id] > 10 ? 10 : ven_n[id]) * 4;
+}
+static int hoy(void)                               /* fecha de hoy (sin libreria de reloj): la fecha de un archivo recien escrito */
+{
+    SceIoStat st;
+    int f = sceIoOpen(RUTA "datos/" "dia.tmp", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, "x", 1); sceIoClose(f); }
+    if (sceIoGetstat(RUTA "datos/" "dia.tmp", &st) < 0) return 0;
+    return st.sce_st_mtime.year * 372 + st.sce_st_mtime.month * 31 + st.sce_st_mtime.day;
+}
+static int dia_hoy = 0;
+static int diaria_id(void)                         /* un monstruo ya cazado, distinto cada dia */
+{
+    int i, n = 0, k, dia = dia_hoy;
+    for (i = 0; i < 256; i++) if (caz_n[i]) n++;
+    if (!n) return -1;
+    k = dia % n;
+    for (i = 0; i < 256; i++) if (caz_n[i] && k-- == 0) return i;
+    return -1;
+}
+static int dia_cumplido = -1;
+static void ganar_xp(int xp);
+static void caceria_fin(unsigned int m)           /* al cazar o capturar */
+{
+    int id = *(volatile unsigned char *)(m + 0x62), dia = hoy();
+    if (est.diaria == id && dia_cumplido != dia) { dia_cumplido = dia; ganar_xp(est.max / 3); msg = "CAZA DIARIA CUMPLIDA!"; msg_t = 90; }
+    if (caz_n[id] < 60000) caz_n[id]++;
+    ven_n[id] = 0;                                 /* te vengaste */
+    guardar_caceria();
+}
+static int vv_prev = 0, vv_muerto = 0, vv_ini = 0;
+static void caceria_tick(void)
+{
+    int v = JUG_VIDA;
+    static char buf[48];
+    if (est.flash > 0) est.flash--;
+    if (!est.en_caza) { vv_prev = 0; vv_muerto = 0; vv_ini = 0; est.caz_lv = est.ven_lv = 0; return; }
+    if (monstruo && valido(monstruo)) {
+        int id = *(volatile unsigned char *)(monstruo + 0x62);
+        est.caz_lv = caz_nivel(caz_n[id]); est.ven_lv = ven_n[id] > 10 ? 10 : ven_n[id];
+        if (!vv_ini) {
+            char *q = buf; const char *s;
+            vv_ini = 1; dia_hoy = hoy(); est.diaria = diaria_id();
+            if (est.diaria == id && dia_cumplido != dia_hoy) { msg = "CAZA DIARIA! XP EXTRA"; msg_t = 90; }
+            else if (est.ven_lv) { s = "VENGANZA NIVEL "; while (*s) *q++ = *s++; q = numero(q, est.ven_lv); *q = 0; msg = buf; msg_t = 90; }
+            else if (est.caz_lv) { s = "CAZERIA NIVEL "; while (*s) *q++ = *s++; q = numero(q, est.caz_lv); *q = 0; msg = buf; msg_t = 70; }
+        }
+        if (vv_prev > 0 && v <= 0 && !vv_muerto) { vv_muerto = 1; if (ven_n[id] < 60000) ven_n[id]++; guardar_caceria(); }
+    }
+    if (v > 0) vv_muerto = 0;
+    vv_prev = v;
+}
+
 /* IMPETU y BERSERKER (SELECT+CIRCULO): monstruo x2 de dano, tu vida no baja del 10%, mas dano y velocidad con menos vida,
    tus golpes rellenan la vida roja. Cualquier clase */
 static int bz_prev = 0;
 static void berserker(void)
 {
     int v = JUG_VIDA, mx = JUG_VIDA_MAX, piso, d;
-    if (est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = 0; bz_prev = 0; return; }
+    if (est.gremio != G_FURIBUNDO || !est.en_caza || v <= 0 || mx <= 0) { est.imp = est.bz = est.rg = 0; bz_prev = 0; return; }
     est.bz_pct = v * 100 / mx;
     d = bz_prev - v;
     if (s_dash_f > 0 && bz_prev > 0 && d >= 2 && d < 400) { JUG_VIDA = v = bz_prev; d = 0; }   /* Paso de brasa: sin dano */
     if (est.fur_cd[0] > 0) est.fur_cd[0]--;
     if (est.fur_cd[1] > 0) est.fur_cd[1]--;
+    if (est.bz <= 0) {                                       /* racha: baja sola si dejas de golpear; al llegar a S entra el Berserker */
+        if (++est.rg_t > 120 && est.rg > 0 && !(est.rg_t % 6)) est.rg--;
+        if (est.rg >= 80) { est.bz = 450; est.temblor = 24; est.imp += 0; msg = "RANGO S: BERSERKER!"; msg_t = 60; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; }
+    } else if (est.rg < 100) est.rg = 100;
     if (bz_prev > 0 && d >= 2 && d < 400) {                 /* te golpearon */
+        if (est.bz <= 0) { est.rg -= 25; if (est.rg < 0) est.rg = 0; }
         if (est.bz > 0) {
             int nueva = v - d;                                /* el monstruo hace el doble */
             piso = mx / 10;
@@ -420,7 +494,7 @@ static void berserker(void)
         piso = mx / 10;
         if (v < piso) { JUG_VIDA = v = piso; }              /* nunca bajas del 10% */
         if (JUG_ROJA > mx) JUG_ROJA = mx;
-        est.bz--;
+        if (--est.bz == 0) { est.rg = 40; est.rg_t = 0; }
         if (monstruo) {                                     /* el monstruo siempre enfurecido */
             *(volatile unsigned char *)(monstruo + 0xBCA) = 1;
             if (*(volatile unsigned short *)(monstruo + 0xBC8) < 300) *(volatile unsigned short *)(monstruo + 0xBC8) = 600;
@@ -460,6 +534,7 @@ static void velocidad(void)
     else if (sam && sam_veloz) quiero = 1.12f;          /* solo con R gastando aguante, o justo tras rodar con X */
     else if (est.gremio == G_GUARDIAN && est.en_caza && est.g_modo == 2) quiero = 1.2f;   /* Bendicion Divina */
     if (est.bz > 0) quiero *= 1.0f + (100 - est.bz_pct) / 300.0f;      /* Berserker: hasta x1.3 */
+    if (est.gremio == G_FURIBUNDO && est.en_caza && est.rg >= 20) quiero *= 1.0f + (est.rg / 20 > 4 ? 4 : est.rg / 20) * 0.03f;
     {   static int vp = 0;                                 /* la animacion de retroceso se rompe con la velocidad cambiada */
         static unsigned int t_her = 0;
         unsigned int ahora = sceKernelGetSystemTimeLow();
@@ -1290,6 +1365,23 @@ static void furibundo_aliento(void)
     if (v > mx) v = mx;
     JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
     est.temblor = 8; msg = "ALIENTO!"; msg_t = 40;
+}
+
+static void furibundo_ejecucion(void)
+{
+    unsigned int mo = monstruo;
+    int hp, mx, ex, rk = est.rg / 20 > 4 ? 4 : est.rg / 20;
+    if (est.gremio != G_FURIBUNDO || !est.en_caza || !mo || !valido(mo)) return;
+    if (est.imp < 40) { msg = "FALTA IMPETU"; msg_t = 30; return; }
+    if (*(volatile short *)(mo + 0xBC2) > 0) { msg = "NO ESTA AGOTADO"; msg_t = 30; return; }
+    hp = *(volatile short *)(mo + 0x246); mx = *(volatile short *)(mo + 0x288);
+    if (hp <= 1) return;
+    ex = mx * (12 + rk * 3) / 100;
+    if (ex >= hp) ex = hp - 1;
+    *(volatile short *)(mo + 0x246) = hp - ex;
+    *(volatile short *)(mo + 0xBC2) = 150;
+    est.imp -= 40; est.temblor = 30; est.flash = 12; est.rg += 10; if (est.rg > 100) est.rg = 100;
+    msg = "EJECUCION!"; msg_t = 60;
 }
 
 static void furibundo_paso(void)
@@ -2342,6 +2434,7 @@ static void detectar_captura(void)
     est.resumen = 240;
     est.combate = 0;
     anotar_record(ultimo);
+    caceria_fin(ultimo);
     fin_caza(1);
     est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
                (est.tiempo / 30 < 600 ? 50 : est.tiempo / 30 < 1080 ? 25 : 0) / 100;
@@ -2501,6 +2594,7 @@ static void actualizar(void)
     if (est.furia > 0) est.furia--;
     est.mae_arma = arma_tipo();
     berserker();
+    /* caceria_tick(); */
     if (est.mae_sube > 0) est.mae_sube--;
     if (est.carga_bono > 0) est.carga_bono--;
     if (est.en_caza && est.mae_arma == 0) {                     /* Espada grande: nivel de carga */
@@ -2642,10 +2736,17 @@ static void actualizar(void)
     }
     est.mae_arma = arma_tipo();
     if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
-        int extra = maestria_golpe(dmg);
+        int extra = maestria_golpe(dmg), pb = bono_mon(m);
+        if (est.gremio == G_FURIBUNDO) {
+            int rk = est.rg / 20; if (rk > 4) rk = 4;
+            pb += rk * 6;
+            if (est.bz <= 0) { est.rg += 5; if (est.rg > 100) est.rg = 100; est.rg_t = 0; }
+        }
+        if (pb > 0) extra += dmg * pb / 100;
         if (est.bz > 0) {
             extra += dmg * (100 - est.bz_pct) / 150;          /* hasta +60% con 10% de vida */
             JUG_ROJA = JUG_ROJA + dmg / 8 > JUG_VIDA_MAX ? JUG_VIDA_MAX : JUG_ROJA + dmg / 8;
+            { short *st = (short *)(m + 0xBC2); *st = *st > 30 ? *st - 30 : 0; }      /* cada golpe gasta su aguante (maximo 500) */
         } else if (est.gremio == G_FURIBUNDO && est.imp < 100) { est.imp += 6; if (est.imp > 100) est.imp = 100; }
         if (hp > 1 && extra > 0) {
             if (extra >= hp) extra = hp - 1;
@@ -2659,6 +2760,7 @@ static void actualizar(void)
         int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;
         if (est.fauces_on) { extra = dmg * 2; est.fauces_on = 0; est.fauces = 0; }   /* Fauces: x3 en total */
         else if (est.fauces < 3) est.fauces++;
+        if (est.gremio == G_FURIBUNDO) { short *st = (short *)(m + 0xBC2); *st = *st > 100 ? *st - 100 : 0; }   /* golpe cargado: -100 de aguante */
         est.carga_pico = 0;
         est.carga_bono = 45;
         if (extra >= hp) extra = hp - 1;
@@ -2714,6 +2816,7 @@ static void actualizar(void)
     if (dmg > 0 && hp == 0) {
         est.resumen = 240;
         anotar_record(m);
+        caceria_fin(m);
         fin_caza(0);
         est.bono = !est.gremio ? 0 : (suma + est.max / 3) *
                    (est.tiempo / 30 < 600 ? 50 : est.tiempo / 30 < 1080 ? 25 : 0) / 100;
@@ -3249,10 +3352,11 @@ static void botones(SceCtrlData *pad, int num)
         if (!est.menu && est.en_caza && est.mae_arma == 0 && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
         if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) &&
-            (b & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {       /* BERSERKER / ALIENTO / PASO DE BRASA */
-            if (nuevo & (PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS)) {
-                if (b & PSP_CTRL_CIRCLE) {
-                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.temblor = 24; msg = "BERSERKER!"; msg_t = 60; }
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {       /* EJECUCION / BERSERKER / ALIENTO / PASO DE BRASA */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS)) {
+                if (b & PSP_CTRL_TRIANGLE) furibundo_ejecucion();
+                else if (b & PSP_CTRL_CIRCLE) {
+                    if (est.imp >= IMP_COSTE && est.bz <= 0) { est.imp -= IMP_COSTE; est.bz = 600; est.rg = 100; est.temblor = 24; if (monstruo) *(volatile short *)(monstruo + 0xBC2) = 500; msg = "BERSERKER!"; msg_t = 60; }
                     else { msg = est.bz > 0 ? "YA EN BERSERKER" : "FALTA IMPETU"; msg_t = 30; }
                 } else if (b & PSP_CTRL_SQUARE) furibundo_aliento();
                 else furibundo_paso();
@@ -3642,6 +3746,7 @@ int module_start(SceSize args, void *argp)
     cargar_usados();
     cargar_progreso();
     cargar_maestria();
+    /* cargar_caceria(); */
     instalar();
     return 0;
 }
