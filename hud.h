@@ -1926,6 +1926,7 @@ static void dibujar(Lienzo *l, Estado *e)
 static void barra_carga(Lienzo *l, Estado *e)
 {
     int i, x = 448, y0 = 122, c = e->carga, pico = e->carga_pico;
+    if (e->fauces_on && c >= 3) c = 5;
     int lleno = c >= 5, vivo = c >= 3 || (pico >= 4 && c >= 1);
     char t[16], *q;
     if (e->mae_arma != 0 || !e->en_caza) return;
@@ -1966,27 +1967,26 @@ static void barra_carga(Lienzo *l, Estado *e)
 /* Furibundo: rango de furia D..S, barra de racha, Impetu y habilidades en una franja sobre la barra del monstruo */
 static void barra_impetu(Lienzo *l, Estado *e)
 {
-    int rk, y0 = 188, f, g, bz = e->bz > 0, i;
+    int rk, x = 2, y = 124, f, g, bz = e->bz > 0, i, ok[4];
     static const char *const RK[5] = { "D", "C", "B", "A", "S" };
-    static const char *const HB[4] = { "TRI40", "CUA30", "CRU20", "O50" };
-    int ok[4];
+    static const char *const HB[4] = { "T40", "C30", "X20", "O50" };
     if (e->flash > 9) rect(l, 0, 0, 480, 272, RGB(255,255,255));
     if (!e->en_caza || e->gremio != G_FURIBUNDO) return;
     rk = e->rg / 20; if (rk > 4) rk = 4;
-    rect(l, 100, y0 - 4, 192, 44, RGB(8,3,3));
-    rect(l, 100, y0 - 4, 192, 1, rk >= 4 || bz ? RGB(255,90,50) : RGB(150,50,25));
-    rect(l, 100, y0 + 39, 192, 1, rk >= 4 || bz ? RGB(255,90,50) : RGB(150,50,25));
-    texto(l, 106, y0, RK[rk], 3, bz ? ((e->reloj & 2) ? RGB(255,230,150) : RGB(255,50,40)) :
+    g = bz || rk >= 4 ? RGB(255,90,50) : RGB(150,50,25);
+    rect(l, x, y, 40, 108, RGB(8,3,3));
+    rect(l, x, y, 40, 1, g); rect(l, x, y + 107, 40, 1, g);
+    texto(l, x + 5, y + 4, RK[rk], 3, bz ? ((e->reloj & 2) ? RGB(255,230,150) : RGB(255,50,40)) :
           rk == 4 ? RGB(255,200,70) : rk == 3 ? RGB(255,120,40) : rk == 2 ? RGB(235,80,40) : RGB(190,70,40));
-    rect(l, 130, y0 + 2, 154, 8, RGB(45,16,12));
-    rect(l, 131, y0 + 3, bz ? 152 : e->rg * 152 / 100, 6, bz ? ((e->reloj & 4) ? RGB(255,200,90) : RGB(255,40,30)) : RGB(230,90 + rk * 30,30));
-    for (i = 1; i < 5; i++) rect(l, 130 + i * 30, y0 + 2, 1, 8, RGB(10,4,4));
-    if (bz) texto(l, 130, y0 - 8, "BERSERKER", 1, RGB(255,70,50));
-    rect(l, 130, y0 + 13, 154, 5, RGB(45,16,12));
-    rect(l, 131, y0 + 14, e->imp * 152 / 100, 3, e->imp >= 50 ? RGB(255,170,50) : RGB(190,80,30));
-    rect(l, 130 + 77, y0 + 12, 1, 7, RGB(255,230,120));
+    rect(l, x + 25, y + 4, 8, 72, RGB(45,16,12));
+    f = bz ? 70 : e->rg * 70 / 100;
+    rect(l, x + 26, y + 75 - f, 6, f, bz ? ((e->reloj & 4) ? RGB(255,200,90) : RGB(255,40,30)) : RGB(230,90 + rk * 30,30));
+    rect(l, x + 34, y + 4, 4, 72, RGB(45,16,12));
+    rect(l, x + 35, y + 75 - e->imp * 70 / 100, 2, e->imp * 70 / 100, e->imp >= 50 ? RGB(255,170,50) : RGB(190,80,30));
+    rect(l, x + 33, y + 75 - 35, 6, 1, RGB(255,230,120));
+    if (bz) texto(l, x + 3, y + 28, "BZK", 1, RGB(255,70,50));
     ok[0] = e->imp >= 40; ok[1] = e->imp >= 30 && e->fur_cd[0] <= 0; ok[2] = e->imp >= 20 && e->fur_cd[1] <= 0; ok[3] = e->imp >= 50 && !bz;
-    for (i = 0; i < 4; i++) texto(l, 106 + i * 44, y0 + 26, HB[i], 1, ok[i] ? RGB(240,220,190) : RGB(90,60,50));
+    for (i = 0; i < 4; i++) texto(l, x + 4, y + 80 + i * 6 + (i ? 0 : 0), HB[i], 1, ok[i] ? RGB(240,220,190) : RGB(90,60,50));
     if (bz) {
         f = 2 + (100 - e->bz_pct) / 25; g = (e->reloj & 4) ? RGB(255,60,40) : RGB(170,20,20);
         rect(l, 0, 0, 480, f, g); rect(l, 0, 272 - f, 480, f, g);
