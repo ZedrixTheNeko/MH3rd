@@ -913,8 +913,9 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[9] = { 3, 3, 7, 3, 6, 37, 2, 12, 12 };
+static const int FILAS[10] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1 };
 static void envios_tab(Lienzo *l, Estado *e, int onda);
+static void taller_tab(Lienzo *l, Estado *e, int onda);
 
 static int tope_log(int c) { int t = c - 3; return t < 0 ? 0 : t > 31 ? 31 : t; }
 
@@ -1292,8 +1293,8 @@ static void marco_brasa(Lienzo *l, int reloj)
 /* barra lateral: 7 secciones visibles, la elegida se abre hacia el contenido */
 static void lateral(Lienzo *l, int p, int n, int onda)
 {
-    static const char *const NOM[9] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA" };
-    static const unsigned char IC[9] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA };
+    static const char *const NOM[10] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA", "TALLER" };
+    static const unsigned char IC[10] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA, I_RAYO };
     int ox = dx_menu, i, ini = p - 3;
     dx_menu = 0;
     if (ini < 0) ini = 0;
@@ -1394,17 +1395,17 @@ static void menu(Lienzo *l, Estado *e)
     for (i = 0; i < 6; i++)                          /* brasas junto al titulo */
         rect(l, i < 3 ? 132 + i * 11 : 318 + i * 9 - 9,
              48 - (e->reloj / 2 + i * 13) % 30, 2, 2, RGB(255,120 + i * 15,40));
-    lateral(l, p, 9, onda);
+    lateral(l, p, 10, onda);
     rect(l, 106, 52, 350, 180, RGB(170,60,25));            /* panel de contenido */
     rect(l, 107, 53, 348, 178, RGB(16,6,6));
     dx_menu = 40;
     {
-        static const char *const TIT[9] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA" };
+        static const char *const TIT[10] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA", "TALLER DE MODS" };
         centrado(l, 58, TIT[p], 1, RGB(255,170,60));
         rect(l, 76, 69, 328, 1, RGB(95,30,18));
     }
 
-    if ((p != 4 || vam) && p != 8 && !(p == 6 && e->tl_modo >= 2)) {   /* seleccion que se desliza */
+    if ((p != 4 || vam) && p != 8 && p != 7 && p != 9 && !(p == 6 && e->tl_modo >= 2)) {   /* seleccion que se desliza */
         rect(l, 68, sy - 5, 344, 17, RGB(130 + onda * 5,70 + onda * 3,30));
         rect(l, 69, sy - 4, 342, 15, RGB(66 + onda,28,20));
         rect(l, 68, sy - 4, 4, 15, RGB(255,200,70));
@@ -1415,6 +1416,7 @@ static void menu(Lienzo *l, Estado *e)
     else if (p == 6) envios_tab(l, e, onda);
     else if (p == 7) mods_tab(l, e, onda);
     else if (p == 8) maestria_tab(l, e, onda);
+    else if (p == 9) taller_tab(l, e, onda);
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
@@ -1588,7 +1590,7 @@ static void menu(Lienzo *l, Estado *e)
     else centrado(l, 238, "L R: SECCION    CIRCULO: ELEGIR", 1, RGB(200,150,120));
     centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,100,85));
 
-    if (quieto > 45 && p != 5 && p != 6 && p != 7 && p != 8 && (p != 4 || vam)) {      /* 1,5 segundos */
+    if (quieto > 45 && p != 5 && p != 6&& p != 7 && p != 8 && p != 9 && (p != 4 || vam)) {      /* 1,5 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };

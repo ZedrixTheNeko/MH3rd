@@ -29,6 +29,7 @@ static const char *msg = 0;
 #include "mods.h"
 #include "io.h"
 #include "archivos.h"
+#include "taller.h"
 #include "tools.h"
 
 static void guardar_ajustes(void)
@@ -3473,7 +3474,7 @@ static void botones(SceCtrlData *pad, int num)
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
                 arma_reescanear();
-                if (!est.menu_caza && est.pestana > 8) est.pestana = 0;
+                if (!est.menu_caza && est.pestana > 9) est.pestana = 0;
             }
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); if (mae_sucio) guardar_maestria(); }
         } else if (est.menu && est.menu_caza) {
@@ -3501,15 +3502,17 @@ static void botones(SceCtrlData *pad, int num)
         } else if (est.menu) {
             int p = est.pestana, c;
             int tl = p == 6 && est.tl_modo;
-            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 8) % 9; est.cursor = 0; }
-            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 9; est.cursor = 0; }
+            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 9) % 10; est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
+            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 10; est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
             p = est.pestana;
             if (p == 6) tl_entrada(tl ? nuevo : 0);
-            if (!tl && (nuevo & PSP_CTRL_UP)) est.cursor = (est.cursor + FILAS[p] - 1) % FILAS[p];
-            if (!tl && (nuevo & PSP_CTRL_DOWN)) est.cursor = (est.cursor + 1) % FILAS[p];
+            { int nf = p == 9 ? (pq_n ? pq_n : 1) : FILAS[p];
+              if (!tl && (nuevo & PSP_CTRL_UP)) est.cursor = (est.cursor + nf - 1) % nf;
+              if (!tl && (nuevo & PSP_CTRL_DOWN)) est.cursor = (est.cursor + 1) % nf; }
             if (p == 6 && !tl) tl_entrada(nuevo & PSP_CTRL_CIRCLE);
             c = est.cursor;
-            if (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE)) {
+            if (p == 9 && (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE | PSP_CTRL_TRIANGLE))) taller_entrada(nuevo, est.cursor);
+            else if ((nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE)) || (p == 8 && (nuevo & PSP_CTRL_TRIANGLE))) {
                 int paso = (nuevo & PSP_CTRL_LEFT) ? -1 : 1;
                 if (p == 0) {
                     int *v[3] = { &est.ver_barra, &est.ver_dano, &est.ver_combo };

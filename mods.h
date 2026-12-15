@@ -35,11 +35,13 @@ static const unsigned char MH_TAB[256] = {
 static unsigned char MH_INV[256];
 static unsigned int mh_idx[MH_IDX_MAX];
 static int mh_cnt = 0;
-typedef struct { int n; unsigned int size; char nom[72]; unsigned char mal; } Mod;
+typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal; } Mod;
 static int mod_mal = 0;
 static Mod mods[MOD_MAX];
 static int mod_n = 0;
 static void io_log(int op, int slot, unsigned int a, unsigned int b, unsigned int c);
+static void taller_aplicar(void);
+static void taller_cargar(void);
 
 static unsigned int mh_pot(unsigned int b, unsigned int e, unsigned int m)
 {
@@ -99,7 +101,7 @@ static void mod_util(Mod *m)
     if (m->size > cap) m->mal = 1;
 }
 
-static void mods_scan(void)
+static void mods_scan_base(void)
 {
     int d, k;
     SceIoDirent e;
@@ -147,9 +149,12 @@ static void mods_scan(void)
     sceIoDclose(d);
 }
 
+static void mods_scan(void) { mods_scan_base(); taller_aplicar(); }
+
 static void mods_cargar(void)
 {
     if (!mh_cnt) mh_init();
+    taller_cargar();
     mods_scan();
 }
 
