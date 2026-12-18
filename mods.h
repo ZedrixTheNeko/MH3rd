@@ -35,7 +35,7 @@ static const unsigned char MH_TAB[256] = {
 static unsigned char MH_INV[256];
 static unsigned int mh_idx[MH_IDX_MAX];
 static int mh_cnt = 0;
-typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal; } Mod;
+typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal, via; } Mod;
 static int mod_mal = 0;
 static Mod mods[MOD_MAX];
 static int mod_n = 0;
@@ -101,6 +101,12 @@ static void mod_util(Mod *m)
     if (m->size > cap) m->mal = 1;
 }
 
+/* si no cabe en el hueco del original y el reemplazo de archivos esta activo, va por FILES (sin limite) */
+static void mod_resolver(Mod *m)
+{
+    if (m->mal && fr_estado > 0 && fr_copiar(m->nom, m->n)) { m->mal = 0; m->via = 1; }
+}
+
 static void mods_scan_base(void)
 {
     int d, k;
@@ -142,14 +148,16 @@ static void mods_scan_base(void)
             for (k = 0; p[k]; k++) mods[mod_n].nom[j + k] = p[k];
             mods[mod_n].nom[j + k] = 0;
         }
+        mods[mod_n].via = 0;
         mod_util(&mods[mod_n]);
+        mod_resolver(&mods[mod_n]);
         if (mods[mod_n].mal) mod_mal++;
         mod_n++;
     }
     sceIoDclose(d);
 }
 
-static void mods_scan(void) { mods_scan_base(); taller_aplicar(); }
+static void mods_scan(void) { fr_limpiar(); mods_scan_base(); taller_aplicar(); }
 
 static void mods_cargar(void)
 {
@@ -171,7 +179,7 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
         unsigned char *p;
         cap = (mh_idx[mods[m].n] - sec) * 2048u;
         L = mods[m].size < cap ? mods[m].size : cap;
-        if (mods[m].mal) continue;
+        if (mods[m].mal || mods[m].via) continue;
         if (pos + len <= ini || pos >= ini + L) continue;
         lo = pos > ini ? pos : ini;
         hi = pos + len < ini + L ? pos + len : ini + L;

@@ -117,8 +117,9 @@ static void pq_medir(Pq *p)
         pq_ruta(t.nom, p, i);
         sz = pq_tam(t.nom);
         if (sz < 0 || n < 0 || n >= mh_cnt) { p->mal = 1; continue; }
-        t.n = n; t.size = (unsigned int)sz; t.mal = 0;
+        t.n = n; t.size = (unsigned int)sz; t.mal = 0; t.via = 0;
         mod_util(&t);
+        if (fr_estado > 0) t.mal = 0;          /* con el reemplazo de archivos no hay limite de tamano */
         cap = (mh_idx[n] - (unsigned int)mh_inicio(n)) * 2048u;
         if (t.mal) p->mal = 1;
         if (cap) { unsigned int u = t.size * 100u / cap; if (u > 999) u = 999; if (u > p->uso) p->uso = (unsigned short)u; }
@@ -451,11 +452,12 @@ static void taller_aplicar(void)
             Mod *m;
             if (n < 0 || n >= mh_cnt || mod_n >= MOD_MAX) continue;
             m = &mods[mod_n];
-            m->n = n; m->mal = 0;
+            m->n = n; m->mal = 0; m->via = 0;
             pq_ruta(m->nom, p, j);
             m->size = (unsigned int)(pq_tam(m->nom) < 0 ? 0 : pq_tam(m->nom));
             if (!m->size) continue;
             mod_util(m);
+            mod_resolver(m);
             if (m->mal) mod_mal++;
             mod_n++;
         }

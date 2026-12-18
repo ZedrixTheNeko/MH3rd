@@ -26,6 +26,7 @@ static unsigned int t_golpe = 0;
 static const char *msg = 0;
 
 #define RUTA "ms0:/PSP/PLUGINS/mhp3hud/"
+#include "reemplazo.h"
 #include "mods.h"
 #include "io.h"
 #include "archivos.h"
@@ -2598,6 +2599,7 @@ static void actualizar(void)
     filo_antes = est.val[5];
     evento_golpe(ahora);
     hp_instalar();
+    fr_vigilar();
     vigilar_vida();
     velocidad();
     defensa_viva();
