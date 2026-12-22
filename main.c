@@ -3194,6 +3194,8 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
         if (est.grabar && (est.reloj & 16)) { texto(&l, 6, 6, "REC", 1, RGB(255,60,60)); par(&l, 30, 6, "", est.grab_kb, " KB"); }
         if (fb_on) { fb_copiar_tick(); archivos_ui(&l); }
+        vd_tick();
+        if (vd_msg_t > 0) { centrado(&l, 184, vd_txt, 1, RGB(255,255,255)); vd_msg_t--; }
         if (hr_on) { hr_tick(); tools_ui(&l); }
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
@@ -3498,6 +3500,8 @@ static void botones(SceCtrlData *pad, int num)
             continue;
         }
         if (hr_on) { hr_entrada(nuevo); if (!hr_on) hr_cerrar(); pad[i].Buttons = 0; pulsado = 0; continue; }
+        if (!est.menu && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_TRIANGLE)) ==
+            (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_TRIANGLE) && (nuevo & PSP_CTRL_TRIANGLE)) vd_pedir = 1;   /* volcado de RAM */
         if (!est.menu && est.grabar && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)) ==
             (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START) && (nuevo & PSP_CTRL_START)) hr_marca++;   /* marca manual */
         if (!est.menu && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_DOWN)) {     /* explorador de archivos */

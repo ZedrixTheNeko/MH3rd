@@ -78,6 +78,8 @@ static int hr_existe(const char *p)
 
 static int hr_slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 
+#include "volcador.h"
+
 /* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
 static void hr_texto(const char *p, const char *t, int overwrite)
 {
@@ -157,9 +159,11 @@ static void hr_escanear(void)
     fb_cadena(hr_h[0].desc, "DESCIFRA TODO DATA.BIN E INFORME", 60); hr_h[0].tipo = 0; hr_h[0].lista[0] = 0;
     fb_cadena(hr_h[1].id, "grabadora", 24); fb_cadena(hr_h[1].nom, "GRABADORA V2", 28);
     fb_cadena(hr_h[1].desc, "BOTONES, MEMORIA Y LECTURAS", 60); hr_h[1].tipo = 1; hr_h[1].lista[0] = 0;
-    hr_nh = 2;
+    fb_cadena(hr_h[2].id, "volcador", 24); fb_cadena(hr_h[2].nom, "VOLCADOR DE RAM", 28);
+    fb_cadena(hr_h[2].desc, "VOLCADOS, SERIES Y BUSCADOR DE VALORES", 60); hr_h[2].tipo = 4; hr_h[2].lista[0] = 0;
+    hr_nh = 3;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4;
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -172,9 +176,9 @@ static void hr_escanear(void)
         if (hr_nh >= HR_MAXT) break;
         for (k = 0; p[k]; k++) ;
         if (k >= 24) continue;
-        { const char *a = "extractor", *b = "grabadora"; int i1 = 0, i2 = 0;
-          while (a[i1] && a[i1] == p[i1]) i1++; while (b[i2] && b[i2] == p[i2]) i2++;
-          if (!a[i1] && !p[i1]) continue; if (!b[i2] && !p[i2]) continue; }
+        { const char *a = "extractor", *b = "grabadora", *c = "volcador"; int i1 = 0, i2 = 0, i3 = 0;
+          while (a[i1] && a[i1] == p[i1]) i1++; while (b[i2] && b[i2] == p[i2]) i2++; while (c[i3] && c[i3] == p[i3]) i3++;
+          if (!a[i1] && !p[i1]) continue; if (!b[i2] && !p[i2]) continue; if (!c[i3] && !p[i3]) continue; }
         fb_cadena(hr_h[hr_nh].id, p, 24);
         fb_cadena(hr_h[hr_nh].nom, p, 28);
         hr_h[hr_nh].desc[0] = 0; hr_h[hr_nh].lista[0] = 0; hr_h[hr_nh].tipo = 3;
@@ -606,9 +610,10 @@ static void hr_entrada(unsigned int nuevo)
         if (nuevo & PSP_CTRL_CROSS) { hr_on = 0; }
         return;
     }
+    if (hr_h[hr_cur].tipo == 4 && vs_on) { vs_entrada(nuevo); return; }
     {
         Herr *h = &hr_h[hr_cur];
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : 2;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 4 ? 5 : 2;
         if (nuevo & PSP_CTRL_UP) { if (hr_op > 0) hr_op--; }
         if (nuevo & PSP_CTRL_DOWN) { if (hr_op + 1 < nop) hr_op++; }
         if (nuevo & PSP_CTRL_CROSS) { hr_vista = 0; return; }
@@ -631,6 +636,12 @@ static void hr_entrada(unsigned int nuevo)
             else hr_vista = 0;
         } else if (h->tipo == 2) {
             if (hr_op == 0) hr_empezar(3, 0, hr_cur);
+            else hr_vista = 0;
+        } else if (h->tipo == 4) {
+            if (hr_op == 0) { vd_pedir = 1; hr_on = 0; }
+            else if (hr_op == 1) { vd_serie = 6; vd_serie_t = 60; hr_on = 0; }
+            else if (hr_op == 2) vs_on = 1;
+            else if (hr_op == 3) { vd_have = 0; hr_msg = "EL PROXIMO VOLCADO SERA COMPLETO"; hr_msg_t = 90; }
             else hr_vista = 0;
         } else hr_vista = 0;
     }
@@ -697,13 +708,19 @@ static void tools_ui(Lienzo *l)
         static const char *OPG[3] = { "INICIAR / PARAR GRABACION", "PONER MARCA EN LA GRABACION", "ATRAS" };
         static const char *OPL[2] = { "EXTRAER LA LISTA", "ATRAS" };
         static const char *OPI[1] = { "ATRAS" };
-        const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : OPI;
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : 1;
+        static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR DE VALORES", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
+        const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : h->tipo == 4 ? OPV : OPI;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : 1;
+        if (h->tipo == 4 && vs_on) { vs_ui(l); return; }
         texto(l, 52, 40, h->nom, 1, RGB(255,200,70));
         texto(l, 52, 54, h->desc, 1, RGB(150,200,150));
         if (h->tipo == 2) texto(l, 52, 68, h->lista, 1, RGB(255,215,120));
         if (h->tipo == 1) {
             par(l, 52, 68, est.grabar ? "GRABANDO  KB " : "PARADA  KB ", est.grab_kb, "");
+        }
+        if (h->tipo == 4) {
+            par(l, 52, 68, vd_have ? "SIGUIENTE VOLCADO: v" : "SIGUIENTE (COMPLETO): v", vd_num + 1, "");
+            texto(l, 52, 82, "ATAJO: L+R+TRIANGULO (MENU CERRADO)", 1, RGB(255,170,100));
         }
         if (h->tipo == 0) {
             par(l, 52, 68, "ARCHIVOS EN DATA.BIN ", mh_cnt, "");
