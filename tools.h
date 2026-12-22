@@ -640,7 +640,7 @@ static void hr_entrada(unsigned int nuevo)
         } else if (h->tipo == 4) {
             if (hr_op == 0) { vd_pedir = 1; hr_on = 0; }
             else if (hr_op == 1) { vd_serie = 6; vd_serie_t = 60; hr_on = 0; }
-            else if (hr_op == 2) vs_on = 1;
+            else if (hr_op == 2) { vs_on = 1; vs_vista = 1; }
             else if (hr_op == 3) { vd_have = 0; hr_msg = "EL PROXIMO VOLCADO SERA COMPLETO"; hr_msg_t = 90; }
             else hr_vista = 0;
         } else hr_vista = 0;
@@ -708,7 +708,7 @@ static void tools_ui(Lienzo *l)
         static const char *OPG[3] = { "INICIAR / PARAR GRABACION", "PONER MARCA EN LA GRABACION", "ATRAS" };
         static const char *OPL[2] = { "EXTRAER LA LISTA", "ATRAS" };
         static const char *OPI[1] = { "ATRAS" };
-        static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR DE VALORES", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
+        static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR / TRUCOS (CHEAT ENGINE)", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
         const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : h->tipo == 4 ? OPV : OPI;
         int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : 1;
         if (h->tipo == 4 && vs_on) { vs_ui(l); return; }

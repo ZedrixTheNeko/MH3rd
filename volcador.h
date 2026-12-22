@@ -11,7 +11,7 @@
 #define VD_BASE 0x08800000u
 #define VD_FIN  0x0C000000u
 #define VD_PAG  ((VD_FIN - VD_BASE) / 4096u)
-#define VS_MAX  16384
+#define VS_MAX  32768
 
 static unsigned int vd_hash[VD_PAG];
 static int vd_have = 0, vd_num = 0, vd_pedir = 0, vd_serie = 0, vd_serie_t = 0, vd_msg_t = 0;
@@ -19,8 +19,14 @@ static unsigned char vd_buf[0x10000 + 4100];
 static char vd_txt[48];
 
 static unsigned int vs_a[VS_MAX], vs_v[VS_MAX];
-static int vs_n = 0, vs_on = 0, vs_tipo = 2, vs_dig = 9, vs_tot = 0, vs_pasadas = 0;
+static int vs_n = 0, vs_on = 0, vs_vista = 1, vs_tipo = 2, vs_dig = 9, vs_tot = 0, vs_pasadas = 0, vs_zona = 0, vs_cur = 0, vs_ed = 0;
 static unsigned char vs_d[10];
+typedef struct { unsigned int a, v; unsigned char t, on; char nom[16]; } Truco;
+static Truco tr_t[32];
+static int tr_n = 0, tr_cur = 0;
+static const char *VS_ZN[5] = { "TODA LA MEMORIA", "JUGADOR (09640000)", "PARTIDA: DINERO/BOLSA (09FAC000)", "MONSTRUOS (0A3A0000)", "CAMARA (09F4E000)" };
+static const unsigned int VS_ZA[5] = { 0x08800000u, 0x09640000u, 0x09FAC000u, 0x0A3A0000u, 0x09F4E000u };
+static const unsigned int VS_ZB[5] = { 0x0C000000u, 0x09660000u, 0x09FB4000u, 0x0A3B0000u, 0x09F4F000u };
 
 static char *vd_num3(char *p, int n)
 {
@@ -69,18 +75,27 @@ static void vd_dump(void)
     (void)ceros;
 }
 
+static void tr_aplica(void);
 static void vd_tick(void)
 {
+    tr_aplica();
     if (vd_serie > 0 && --vd_serie_t <= 0) { vd_pedir = 1; vd_serie--; vd_serie_t = 300; }
     if (vd_pedir) { vd_pedir = 0; vd_dump(); }
 }
 
-/* ---------- buscador ---------- */
+/* ---------- buscador estilo Cheat Engine ---------- */
 static unsigned int vs_leer(unsigned int a, int t)
 {
-    if (t == 0) return *(const unsigned char *)a;
-    if (t == 1) return *(const unsigned short *)a;
-    return *(const unsigned int *)a;
+    if (t == 0) return *(const volatile unsigned char *)a;
+    if (t == 1) return *(const volatile unsigned short *)a;
+    return *(const volatile unsigned int *)a;
+}
+static void vs_poke(unsigned int a, int t, unsigned int v)
+{
+    if (a < VD_BASE || a >= VD_FIN) return;
+    if (t == 0) *(volatile unsigned char *)a = (unsigned char)v;
+    else if (t == 1) *(volatile unsigned short *)a = (unsigned short)v;
+    else *(volatile unsigned int *)a = v;
 }
 static unsigned int vs_valor(void)
 {
@@ -92,32 +107,34 @@ static unsigned int vs_valor(void)
     }
     return v;
 }
-static void vs_borra(void) { vs_n = 0; vs_tot = 0; vs_pasadas = 0; }
-static void vs_buscar(void)          /* primera pasada: toda la memoria; luego: filtra por el valor */
+static void vs_set(unsigned int v) { int i; for (i = 9; i >= 0; i--) { vs_d[i] = (unsigned char)(v % 10); v /= 10; } }
+static unsigned int vs_paso(void) { return vs_tipo == 0 ? 1 : vs_tipo == 1 ? 2 : 4; }
+static void vs_borra(void) { vs_n = 0; vs_tot = 0; vs_pasadas = 0; vs_cur = 0; }
+static void vs_aviso(const char *t) { fb_cadena(vd_txt, t, sizeof(vd_txt)); vd_msg_t = 120; }
+
+static void vs_primera(int desconocido)           /* primera pasada dentro de la zona elegida */
 {
-    unsigned int v = vs_valor(), a, paso = vs_tipo == 0 ? 1 : vs_tipo == 1 ? 2 : 4;
-    if (vs_pasadas == 0) {
-        vs_n = 0; vs_tot = 0;
-        for (a = VD_BASE; a < VD_FIN; a += paso) {
-            if (vs_leer(a, vs_tipo) == v) { vs_tot++; if (vs_n < VS_MAX) { vs_a[vs_n] = a; vs_v[vs_n] = v; vs_n++; } }
-        }
-    } else {
-        int i, m = 0;
-        for (i = 0; i < vs_n; i++) { unsigned int c = vs_leer(vs_a[i], vs_tipo); if (c == v) { vs_a[m] = vs_a[i]; vs_v[m] = c; m++; } }
-        vs_n = m; vs_tot = m;
+    unsigned int v = vs_valor(), a, paso = vs_paso(), a0 = VS_ZA[vs_zona], a1 = VS_ZB[vs_zona];
+    if (desconocido && (a1 - a0) / paso > VS_MAX) { vs_aviso("ZONA MUY GRANDE: ELIGE UNA MAS CHICA"); return; }
+    vs_n = 0; vs_tot = 0; vs_cur = 0;
+    for (a = a0; a < a1; a += paso) {
+        unsigned int c = vs_leer(a, vs_tipo);
+        if (desconocido || c == v) { vs_tot++; if (vs_n < VS_MAX) { vs_a[vs_n] = a; vs_v[vs_n] = c; vs_n++; } }
     }
-    vs_pasadas++;
+    vs_pasadas = 1;
 }
-static void vs_filtra(int cambio)    /* 1 = solo los que cambiaron desde la pasada anterior; 0 = los que siguen igual */
+/* modo: 0 igual que antes, 1 cambio, 2 subio, 3 bajo, 4 igual al valor escrito */
+static void vs_filtra(int modo)
 {
     int i, m = 0;
+    unsigned int v = vs_valor();
     if (!vs_n) return;
     for (i = 0; i < vs_n; i++) {
-        unsigned int c = vs_leer(vs_a[i], vs_tipo);
-        if ((c != vs_v[i]) == (cambio != 0)) { vs_a[m] = vs_a[i]; vs_v[m] = c; m++; }
+        unsigned int c = vs_leer(vs_a[i], vs_tipo), o = vs_v[i];
+        int ok = modo == 0 ? c == o : modo == 1 ? c != o : modo == 2 ? c > o : modo == 3 ? c < o : c == v;
+        if (ok) { vs_a[m] = vs_a[i]; vs_v[m] = c; m++; }
     }
-    for (i = 0; i < m; i++) vs_v[i] = vs_leer(vs_a[i], vs_tipo);
-    vs_n = m; vs_tot = m; vs_pasadas++;
+    vs_n = m; vs_tot = m; vs_pasadas++; vs_cur = 0;
 }
 static void vs_guardar(void)
 {
@@ -132,56 +149,245 @@ static void vs_guardar(void)
     }
     hr_bflush(f);
     sceIoClose(f);
-    fb_cadena(vd_txt, "LISTA GUARDADA EN busca.txt", sizeof(vd_txt)); vd_msg_t = 120;
+    vs_aviso("LISTA GUARDADA EN busca.txt");
 }
 
-static void vs_entrada(unsigned int nuevo)
+/* ---------- trucos: direcciones marcadas, editables y congeladas ---------- */
+static void tr_nombre(Truco *t, const char *n) { fb_cadena(t->nom, n, sizeof(t->nom)); }
+static void tr_anade(unsigned int a, int tipo, unsigned int v, const char *nom)
 {
-    if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
-    if (nuevo & PSP_CTRL_LTRIGGER) { if (vs_tipo > 0) vs_tipo--; vs_borra(); }
-    if (nuevo & PSP_CTRL_RTRIGGER) { if (vs_tipo < 2) vs_tipo++; vs_borra(); }
+    int i;
+    for (i = 0; i < tr_n; i++) if (tr_t[i].a == a && tr_t[i].t == tipo) { vs_aviso("YA ESTA EN LA LISTA"); return; }
+    if (tr_n >= 32) { vs_aviso("LISTA LLENA (32)"); return; }
+    tr_t[tr_n].a = a; tr_t[tr_n].t = (unsigned char)tipo; tr_t[tr_n].v = v; tr_t[tr_n].on = 0;
+    tr_nombre(&tr_t[tr_n], nom);
+    tr_n++;
+}
+static void tr_presets(void)
+{
+    tr_anade(0x09649B16u, 1, *(volatile short *)0x09649B16, "VIDA");
+    tr_anade(0x09649B56u, 1, *(volatile short *)0x09649B56, "VIDA ROJA");
+    tr_anade(0x09649B58u, 1, *(volatile short *)0x09649B58, "VIDA MAXIMA");
+    tr_anade(0x0964A49Au, 1, *(volatile short *)0x0964A49A, "AGUANTE MAXIMO");
+    tr_anade(0x0964ACF6u, 1, *(volatile short *)0x0964ACF6, "FILO");
+    tr_anade(0x09FAC8D4u, 2, *(volatile unsigned int *)0x09FAC8D4, "DINERO");
+    tr_anade(0x096499A6u, 0, *(volatile unsigned char *)0x096499A6, "ZONA");
+    tr_anade(0x09649DF0u, 2, *(volatile unsigned int *)0x09649DF0, "AGUANTE(FLOAT)");
+    tr_anade(0x0964A594u, 2, *(volatile unsigned int *)0x0964A594, "VELOCIDAD(FLOAT)");
+}
+static void tr_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/trucos.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) { vs_aviso("NO SE PUDO GUARDAR"); return; }
+    hr_bn = 0;
+    for (i = 0; i < tr_n; i++) {
+        hr_bh(tr_t[i].a, 8); hr_bs(" "); hr_bd(tr_t[i].t); hr_bs(" "); hr_bd(tr_t[i].v); hr_bs(" "); hr_bd(tr_t[i].on); hr_bs(" "); hr_bs(tr_t[i].nom); hr_bs("\n");
+        hr_bflush(f);
+    }
+    sceIoClose(f);
+    vs_aviso("TRUCOS GUARDADOS (datos/trucos.txt)");
+}
+static void tr_cargar(void)
+{
+    static char b[2400];
+    int f = sceIoOpen(RUTA "datos/trucos.txt", PSP_O_RDONLY, 0777), r, i = 0;
+    if (f < 0) { vs_aviso("NO HAY datos/trucos.txt"); return; }
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0; tr_n = 0;
+    while (i < r && tr_n < 32) {
+        unsigned int a = 0, t = 0, v = 0, on = 0; int k;
+        for (; b[i] && b[i] != ' ' && b[i] != '\n'; i++) a = a * 16 + (b[i] <= '9' ? b[i] - '0' : (b[i] | 32) - 'a' + 10);
+        i++; for (; b[i] >= '0' && b[i] <= '9'; i++) t = t * 10 + (b[i] - '0');
+        i++; for (; b[i] >= '0' && b[i] <= '9'; i++) v = v * 10 + (b[i] - '0');
+        i++; for (; b[i] >= '0' && b[i] <= '9'; i++) on = on * 10 + (b[i] - '0');
+        i++;
+        tr_t[tr_n].a = a; tr_t[tr_n].t = (unsigned char)(t > 2 ? 2 : t); tr_t[tr_n].v = v; tr_t[tr_n].on = (unsigned char)on;
+        for (k = 0; b[i] && b[i] != '\n' && k < 15; i++) tr_t[tr_n].nom[k++] = b[i];
+        tr_t[tr_n].nom[k] = 0;
+        while (b[i] && b[i] != '\n') i++;
+        i++;
+        if (a) tr_n++;
+    }
+    vs_aviso("TRUCOS CARGADOS");
+}
+static void tr_aplica(void)                    /* se llama cada cuadro: las direcciones congeladas se reescriben */
+{
+    int i;
+    for (i = 0; i < tr_n; i++) if (tr_t[i].on) vs_poke(tr_t[i].a, tr_t[i].t, tr_t[i].v);
+}
+
+/* ---------- entrada ---------- */
+static void vs_digitos(unsigned int nuevo)
+{
     if (nuevo & PSP_CTRL_LEFT) { if (vs_dig > 0) vs_dig--; }
     if (nuevo & PSP_CTRL_RIGHT) { if (vs_dig < 9) vs_dig++; }
     if (nuevo & PSP_CTRL_UP) vs_d[vs_dig] = (vs_d[vs_dig] + 1) % 10;
     if (nuevo & PSP_CTRL_DOWN) vs_d[vs_dig] = (vs_d[vs_dig] + 9) % 10;
-    if (nuevo & PSP_CTRL_CIRCLE) vs_buscar();
-    if (nuevo & PSP_CTRL_SQUARE) vs_filtra(1);
-    if (nuevo & PSP_CTRL_TRIANGLE) vs_filtra(0);
-    if (nuevo & PSP_CTRL_START) vs_guardar();
-    if (nuevo & PSP_CTRL_SELECT) vs_borra();
+}
+static void vs_entrada(unsigned int nuevo)
+{
+    if (vs_vista == 1) {                                          /* BUSCAR */
+        if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
+        if (nuevo & PSP_CTRL_LTRIGGER) { if (vs_tipo > 0) vs_tipo--; vs_borra(); }
+        if (nuevo & PSP_CTRL_RTRIGGER) { if (vs_tipo < 2) vs_tipo++; vs_borra(); }
+        if (nuevo & PSP_CTRL_SELECT) { vs_zona = (vs_zona + 1) % 5; vs_borra(); }
+        vs_digitos(nuevo);
+        if (nuevo & PSP_CTRL_CIRCLE) { if (vs_pasadas) vs_filtra(4); else vs_primera(0); }
+        if (nuevo & PSP_CTRL_SQUARE) vs_filtra(1);
+        if (nuevo & PSP_CTRL_TRIANGLE) { if (vs_pasadas) vs_filtra(0); else vs_primera(1); }
+        if (nuevo & PSP_CTRL_START) { vs_vista = 2; vs_ed = 0; }
+        return;
+    }
+    if (vs_vista == 2) {                                          /* RESULTADOS */
+        if (vs_ed) {
+            if (nuevo & PSP_CTRL_CROSS) { vs_ed = 0; return; }
+            vs_digitos(nuevo);
+            if ((nuevo & PSP_CTRL_CIRCLE) && vs_cur < vs_n) {
+                vs_poke(vs_a[vs_cur], vs_tipo, vs_valor()); vs_v[vs_cur] = vs_leer(vs_a[vs_cur], vs_tipo);
+                vs_ed = 0; vs_aviso("VALOR ESCRITO");
+            }
+            return;
+        }
+        if (nuevo & PSP_CTRL_CROSS) { vs_vista = 1; return; }
+        if ((nuevo & PSP_CTRL_UP) && vs_cur > 0) vs_cur--;
+        if ((nuevo & PSP_CTRL_DOWN) && vs_cur + 1 < vs_n) vs_cur++;
+        if (nuevo & PSP_CTRL_LEFT) { vs_cur -= 8; if (vs_cur < 0) vs_cur = 0; }
+        if (nuevo & PSP_CTRL_RIGHT) { vs_cur += 8; if (vs_cur >= vs_n) vs_cur = vs_n ? vs_n - 1 : 0; }
+        if (nuevo & PSP_CTRL_LTRIGGER) vs_filtra(3);
+        if (nuevo & PSP_CTRL_RTRIGGER) vs_filtra(2);
+        if ((nuevo & PSP_CTRL_SQUARE) && vs_cur < vs_n) { vs_set(vs_leer(vs_a[vs_cur], vs_tipo)); vs_dig = 9; vs_ed = 1; }
+        if ((nuevo & PSP_CTRL_CIRCLE) && vs_cur < vs_n) { tr_anade(vs_a[vs_cur], vs_tipo, vs_leer(vs_a[vs_cur], vs_tipo), "BUSCADA"); }
+        if ((nuevo & PSP_CTRL_TRIANGLE) && vs_cur < vs_n) { int k; for (k = vs_cur; k + 1 < vs_n; k++) { vs_a[k] = vs_a[k + 1]; vs_v[k] = vs_v[k + 1]; } vs_n--; vs_tot = vs_n; if (vs_cur >= vs_n && vs_cur) vs_cur--; }
+        if (nuevo & PSP_CTRL_START) vs_guardar();
+        if (nuevo & PSP_CTRL_SELECT) { vs_vista = 3; vs_ed = 0; }
+        return;
+    }
+    /* MIS DIRECCIONES (trucos) */
+    if (vs_ed) {
+        if (nuevo & PSP_CTRL_CROSS) { vs_ed = 0; return; }
+        vs_digitos(nuevo);
+        if ((nuevo & PSP_CTRL_CIRCLE) && tr_cur < tr_n) {
+            tr_t[tr_cur].v = vs_valor(); vs_poke(tr_t[tr_cur].a, tr_t[tr_cur].t, tr_t[tr_cur].v);
+            vs_ed = 0; vs_aviso("VALOR ESCRITO");
+        }
+        return;
+    }
+    if (nuevo & PSP_CTRL_CROSS) { vs_vista = 1; return; }
+    if ((nuevo & PSP_CTRL_UP) && tr_cur > 0) tr_cur--;
+    if ((nuevo & PSP_CTRL_DOWN) && tr_cur + 1 < tr_n) tr_cur++;
+    if ((nuevo & PSP_CTRL_CIRCLE) && tr_cur < tr_n) {
+        Truco *t = &tr_t[tr_cur];
+        if (!t->on) t->v = vs_leer(t->a, t->t);
+        t->on = !t->on;
+    }
+    if ((nuevo & PSP_CTRL_SQUARE) && tr_cur < tr_n) { vs_set(tr_t[tr_cur].v); vs_dig = 9; vs_ed = 1; }
+    if ((nuevo & PSP_CTRL_TRIANGLE) && tr_cur < tr_n) { int k; for (k = tr_cur; k + 1 < tr_n; k++) tr_t[k] = tr_t[k + 1]; tr_n--; if (tr_cur >= tr_n && tr_cur) tr_cur--; }
+    if (nuevo & PSP_CTRL_LTRIGGER) tr_presets();
+    if (nuevo & PSP_CTRL_RTRIGGER) tr_cargar();
+    if (nuevo & PSP_CTRL_START) tr_guardar();
+    if (nuevo & PSP_CTRL_SELECT) vs_vista = 1;
 }
 
+/* ---------- pantalla ---------- */
 static void vd_hex(char *t, unsigned int v)
 {
     int i;
     for (i = 0; i < 8; i++) t[i] = "0123456789ABCDEF"[(v >> (28 - i * 4)) & 15];
     t[8] = 0;
 }
-
-static void vs_ui(Lienzo *l)
+static void vd_dec(char *t, unsigned int v)
+{
+    char r[12]; int k = 0, n = 0;
+    if (!v) r[k++] = '0';
+    while (v) { r[k++] = '0' + v % 10; v /= 10; }
+    while (k) t[n++] = r[--k];
+    t[n] = 0;
+}
+static void vs_digitos_ui(Lienzo *l, int y)
 {
     int i;
-    char t[24];
-    texto(l, 52, 38, "BUSCADOR DE VALORES", 1, RGB(255,200,70));
-    texto(l, 52, 52, vs_tipo == 0 ? "TIPO: 8 BITS  (L/R CAMBIA)" : vs_tipo == 1 ? "TIPO: 16 BITS (L/R CAMBIA)" : "TIPO: 32 BITS (L/R CAMBIA)", 1, RGB(150,200,150));
-    texto(l, 52, 68, "VALOR", 1, RGB(235,230,215));
     for (i = 0; i < 10; i++) {
         char c[2];
         c[0] = '0' + vs_d[i]; c[1] = 0;
-        if (i == vs_dig) rect(l, 110 + i * 12 - 1, 65, 11, 12, RGB(30,70,110));
-        texto(l, 110 + i * 12, 68, c, 1, i == vs_dig ? RGB(255,255,255) : RGB(200,190,175));
+        if (i == vs_dig) rect(l, 110 + i * 12 - 1, y - 3, 11, 12, RGB(30,70,110));
+        texto(l, 110 + i * 12, y, c, 1, i == vs_dig ? RGB(255,255,255) : RGB(200,190,175));
     }
-    par(l, 52, 84, "ENCONTRADOS ", vs_tot, vs_tot > VS_MAX ? " (MUESTRA 16384)" : "");
-    par(l, 300, 84, "PASADAS ", vs_pasadas, "");
-    for (i = 0; i < 6 && i < vs_n; i++) {
-        vd_hex(t, vs_a[i]);
-        texto(l, 60, 100 + i * 12, t, 1, RGB(255,215,120));
-        par(l, 150, 100 + i * 12, "", (int)vs_leer(vs_a[i], vs_tipo), "");
+}
+static void vs_fila(Lienzo *l, int y, int sel, unsigned int a, int t, unsigned int v, const char *extra)
+{
+    char h[12], d[14];
+    vd_hex(h, a); vd_dec(d, v);
+    if (sel) rect(l, 50, y - 2, 380, 12, RGB(30,70,110));
+    texto(l, 56, y, h, 1, RGB(255,215,120));
+    texto(l, 130, y, t == 0 ? "8" : t == 1 ? "16" : "32", 1, RGB(150,200,150));
+    texto(l, 160, y, d, 1, sel ? RGB(255,255,255) : RGB(220,215,200));
+    if (extra) texto(l, 260, y, extra, 1, RGB(255,170,100));
+}
+static void vs_ui(Lienzo *l)
+{
+    int i;
+    char t[16];
+    if (vs_vista == 1) {
+        texto(l, 52, 36, "BUSCADOR DE VALORES (COMO CHEAT ENGINE)", 1, RGB(255,200,70));
+        texto(l, 52, 50, vs_tipo == 0 ? "TIPO 8 BITS" : vs_tipo == 1 ? "TIPO 16 BITS" : "TIPO 32 BITS", 1, RGB(150,200,150));
+        texto(l, 150, 50, VS_ZN[vs_zona], 1, RGB(150,200,150));
+        texto(l, 52, 68, "VALOR", 1, RGB(235,230,215));
+        vs_digitos_ui(l, 68);
+        par(l, 52, 86, "ENCONTRADOS ", vs_tot, vs_tot > VS_MAX ? " (MUESTRA 32768)" : "");
+        par(l, 300, 86, "PASADAS ", vs_pasadas, "");
+        for (i = 0; i < 4 && i < vs_n; i++) vs_fila(l, 102 + i * 12, 0, vs_a[i], vs_tipo, vs_leer(vs_a[i], vs_tipo), 0);
+        texto(l, 52, 156, "L/R TIPO  SELECT ZONA  FLECHAS ESCRIBEN EL VALOR", 1, RGB(200,190,175));
+        texto(l, 52, 168, vs_pasadas ? "CIRCULO: AHORA ES ESTE VALOR" : "CIRCULO: BUSCAR ESTE VALOR EN LA ZONA", 1, RGB(200,190,175));
+        texto(l, 52, 180, vs_pasadas ? "TRIANGULO: SIGUE IGUAL  CUADRADO: CAMBIO" : "TRIANGULO: VALOR DESCONOCIDO (ZONA CHICA)", 1, RGB(200,190,175));
+        texto(l, 52, 192, "START: RESULTADOS Y EDITAR  CRUZ: SALIR", 1, RGB(200,190,175));
+        texto(l, 52, 206, "EJ: BUSCA 170, USA UN OBJETO, ESCRIBE 190 Y CIRCULO", 1, RGB(150,200,150));
+        return;
     }
-    texto(l, 52, 178, "ARR/ABA CAMBIA DIGITO  IZQ/DER MUEVE", 1, RGB(200,190,175));
-    texto(l, 52, 190, "CIRCULO BUSCAR POR VALOR  CUADRADO CAMBIO", 1, RGB(200,190,175));
-    texto(l, 52, 202, "TRIANGULO IGUAL  START GUARDAR LISTA", 1, RGB(200,190,175));
-    texto(l, 52, 214, "SELECT REINICIAR  CRUZ SALIR", 1, RGB(200,190,175));
+    if (vs_vista == 2) {
+        int ini = vs_cur - vs_cur % 8;
+        par(l, 52, 36, "RESULTADOS ", vs_tot, vs_tipo == 0 ? "  (8 BITS)" : vs_tipo == 1 ? "  (16 BITS)" : "  (32 BITS)");
+        if (vs_ed) {
+            texto(l, 52, 52, "ESCRIBIR VALOR", 1, RGB(255,200,70));
+            vs_digitos_ui(l, 52);
+            if (vs_cur < vs_n) { vd_hex(t, vs_a[vs_cur]); texto(l, 52, 68, t, 1, RGB(255,215,120)); }
+            texto(l, 52, 90, "FLECHAS: DIGITOS  CIRCULO: ESCRIBIR  CRUZ: ATRAS", 1, RGB(200,190,175));
+            return;
+        }
+        for (i = 0; i < 8 && ini + i < vs_n; i++) {
+            char v0[14];
+            vd_dec(v0, vs_v[ini + i]);
+            vs_fila(l, 52 + i * 12, ini + i == vs_cur, vs_a[ini + i], vs_tipo, vs_leer(vs_a[ini + i], vs_tipo), v0);
+        }
+        texto(l, 52, 152, "COLUMNA NARANJA = VALOR DE LA PASADA ANTERIOR", 1, RGB(255,170,100));
+        texto(l, 52, 166, "L BAJO  R SUBIO  CUADRADO EDITAR  CIRCULO MARCAR", 1, RGB(200,190,175));
+        texto(l, 52, 178, "TRIANGULO QUITAR  IZQ/DER PAGINA  START GUARDAR", 1, RGB(200,190,175));
+        texto(l, 52, 190, "SELECT: MIS DIRECCIONES  CRUZ: ATRAS", 1, RGB(200,190,175));
+        return;
+    }
+    {
+        int ini = tr_cur - tr_cur % 8;
+        par(l, 52, 36, "MIS DIRECCIONES ", tr_n, " DE 32");
+        if (vs_ed) {
+            texto(l, 52, 52, "ESCRIBIR VALOR", 1, RGB(255,200,70));
+            vs_digitos_ui(l, 52);
+            texto(l, 52, 90, "FLECHAS: DIGITOS  CIRCULO: ESCRIBIR  CRUZ: ATRAS", 1, RGB(200,190,175));
+            return;
+        }
+        for (i = 0; i < 8 && ini + i < tr_n; i++) {
+            Truco *q = &tr_t[ini + i];
+            vs_fila(l, 52 + i * 12, ini + i == tr_cur, q->a, q->t, q->on ? q->v : vs_leer(q->a, q->t), 0);
+            texto(l, 250, 52 + i * 12, q->nom, 1, RGB(255,170,100));
+            texto(l, 380, 52 + i * 12, q->on ? "FIJO" : "", 1, RGB(110,230,110));
+        }
+        texto(l, 52, 152, "CIRCULO: FIJAR / SOLTAR (SE REESCRIBE CADA CUADRO)", 1, RGB(200,190,175));
+        texto(l, 52, 164, "CUADRADO: EDITAR VALOR  TRIANGULO: BORRAR", 1, RGB(200,190,175));
+        texto(l, 52, 176, "L: AGREGAR DIRECCIONES CONOCIDAS (VIDA, FILO...)", 1, RGB(200,190,175));
+        texto(l, 52, 188, "R: CARGAR  START: GUARDAR (datos/trucos.txt)", 1, RGB(200,190,175));
+        texto(l, 52, 200, "SELECT: VOLVER A BUSCAR  CRUZ: ATRAS", 1, RGB(200,190,175));
+    }
 }
 
 #endif
