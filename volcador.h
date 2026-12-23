@@ -213,10 +213,105 @@ static void tr_cargar(void)
     }
     vs_aviso("TRUCOS CARGADOS");
 }
+static void ar_aplica(void);
 static void tr_aplica(void)                    /* se llama cada cuadro: las direcciones congeladas se reescriben */
 {
     int i;
     for (i = 0; i < tr_n; i++) if (tr_t[i].on) vs_poke(tr_t[i].a, tr_t[i].t, tr_t[i].v);
+    ar_aplica();
+}
+
+/* ---------- editor de arma: ataque (parche del truco Attack), arma equipada y su nombre ---------- */
+#define AR_ID   0x09F4FCE6u     /* arma equipada (u16): 10 hierro, 27 Azuros, 41 Lumina, 35 Fuste (katanas) */
+#define AR_DANO 0x09649BA2u     /* ataque que muestra el juego en mision (u16) */
+#define AR_P1   0x088AD964u     /* truco "Attack": estas dos instrucciones dejan pasar el valor sin tope de 750 */
+#define AR_P2   0x088AD96Cu
+#define AR_NOM0 0x08A6CCECu     /* tabla de nombres (Katana de hierro = id 10) */
+static int ar_modo = 0, ar_fijo = 300, ar_sel = 0, ar_txt = 0, ar_pos = 0, ar_toque = 0;
+static char ar_buf[40];
+static const char *AR_MN[6] = { "NORMAL", "X2", "X4", "X8", "X32", "FIJO" };
+static const char AR_CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.+-'";
+static void ar_codigo(unsigned int a, unsigned int v)
+{
+    volatile unsigned int *p = (volatile unsigned int *)a;
+    if (*p == v) return;
+    *p = v;
+    sceKernelDcacheWritebackInvalidateRange((void *)a, 4);
+    sceKernelIcacheInvalidateRange((void *)a, 4);
+}
+static void ar_aplica(void)
+{
+    unsigned int w1 = *(volatile unsigned int *)AR_P1, v1, v2;
+    if (ar_modo == 0 && !ar_toque) return;
+    if (w1 != 0x14400003u && w1 != 0) return;                       /* firma: no tocar si el codigo no es el esperado */
+    if (ar_modo == 0) { v1 = 0x14400003u; v2 = 0x240302EEu; }
+    else {
+        v1 = 0;
+        v2 = ar_modo == 1 ? 0x00031840u : ar_modo == 2 ? 0x00031880u : ar_modo == 3 ? 0x000318C0u : ar_modo == 4 ? 0x00031940u : (0x24030000u | (unsigned int)ar_fijo);
+    }
+    ar_codigo(AR_P2, v2); ar_codigo(AR_P1, v1);
+    ar_toque = ar_modo != 0;
+}
+static unsigned char *ar_nombre(int id)
+{
+    unsigned char *p = (unsigned char *)AR_NOM0;
+    int i, idx = id - 10;
+    if (idx < 0 || idx > 300) return 0;
+    for (i = 0; i < idx; i++) { while (*p) p++; p++; }
+    return (*p >= 32 && *p < 127) ? p : 0;
+}
+static int ar_len(unsigned char *p) { int n = 0; while (p[n] && n < 38) n++; return n; }
+static void ar_flecha(unsigned int nuevo, int *v, int lo, int hi, int paso)
+{
+    if ((nuevo & PSP_CTRL_LEFT) && *v - paso >= lo) *v -= paso;
+    if ((nuevo & PSP_CTRL_RIGHT) && *v + paso <= hi) *v += paso;
+}
+static void ar_entrada(unsigned int nuevo)
+{
+    int id = *(volatile unsigned short *)AR_ID;
+    unsigned char *nm = ar_nombre(id);
+    if (ar_txt) {
+        int n = ar_len(nm ? nm : (unsigned char *)"") , c;
+        if (!nm) { ar_txt = 0; return; }
+        if (nuevo & PSP_CTRL_CROSS) { ar_txt = 0; return; }
+        if ((nuevo & PSP_CTRL_LEFT) && ar_pos > 0) ar_pos--;
+        if ((nuevo & PSP_CTRL_RIGHT) && ar_pos + 1 < n) ar_pos++;
+        if (nuevo & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
+            int tot = (int)sizeof(AR_CH) - 1, k = 0;
+            for (c = 0; c < tot; c++) if (AR_CH[c] == ar_buf[ar_pos]) k = c;
+            k = (nuevo & PSP_CTRL_UP) ? (k + 1) % tot : (k + tot - 1) % tot;
+            ar_buf[ar_pos] = AR_CH[k];
+        }
+        if (nuevo & PSP_CTRL_CIRCLE) {                              /* se escribe con el mismo largo: no se mueve el resto de la tabla */
+            for (c = 0; c < n; c++) nm[c] = (unsigned char)ar_buf[c];
+            sceKernelDcacheWritebackInvalidateRange((void *)nm, n);
+            ar_txt = 0; vs_aviso("NOMBRE CAMBIADO");
+        }
+        return;
+    }
+    if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
+    if ((nuevo & PSP_CTRL_UP) && ar_sel > 0) ar_sel--;
+    if ((nuevo & PSP_CTRL_DOWN) && ar_sel < 4) ar_sel++;
+    if (ar_sel == 0) ar_flecha(nuevo, &ar_modo, 0, 5, 1);
+    else if (ar_sel == 1) { ar_flecha(nuevo, &ar_fijo, 1, 9999, 1); if (nuevo & PSP_CTRL_LTRIGGER) { ar_fijo -= 50; if (ar_fijo < 1) ar_fijo = 1; } if (nuevo & PSP_CTRL_RTRIGGER) { ar_fijo += 50; if (ar_fijo > 9999) ar_fijo = 9999; } }
+    else if (ar_sel == 2) { int v = id; ar_flecha(nuevo, &v, 0, 600, 1); if (v != id) vs_poke(AR_ID, 1, (unsigned int)v); }
+    else if (ar_sel == 3) {
+        if ((nuevo & PSP_CTRL_CIRCLE) && nm) {
+            int n = ar_len(nm), c;
+            for (c = 0; c < n; c++) ar_buf[c] = (char)(nm[c] >= 32 && nm[c] < 127 ? nm[c] : '?');
+            ar_buf[n] = 0; ar_pos = 0; ar_txt = 1;
+        }
+    } else {
+        int v = *(volatile unsigned short *)AR_DANO;
+        ar_flecha(nuevo, &v, 0, 9999, 1);
+        if (v != *(volatile unsigned short *)AR_DANO) vs_poke(AR_DANO, 1, (unsigned int)v);
+        if (nuevo & PSP_CTRL_CIRCLE) {
+            int i, h = -1;
+            tr_anade(AR_DANO, 1, *(volatile unsigned short *)AR_DANO, "DANO ARMA");
+            for (i = 0; i < tr_n; i++) if (tr_t[i].a == AR_DANO && tr_t[i].t == 1) h = i;
+            if (h >= 0) { tr_t[h].on = !tr_t[h].on; tr_t[h].v = *(volatile unsigned short *)AR_DANO; }
+        }
+    }
 }
 
 /* ---------- entrada ---------- */
@@ -229,6 +324,7 @@ static void vs_digitos(unsigned int nuevo)
 }
 static void vs_entrada(unsigned int nuevo)
 {
+    if (vs_vista == 4) { ar_entrada(nuevo); return; }
     if (vs_vista == 1) {                                          /* BUSCAR */
         if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
         if (nuevo & PSP_CTRL_LTRIGGER) { if (vs_tipo > 0) vs_tipo--; vs_borra(); }
@@ -326,10 +422,43 @@ static void vs_fila(Lienzo *l, int y, int sel, unsigned int a, int t, unsigned i
     texto(l, 160, y, d, 1, sel ? RGB(255,255,255) : RGB(220,215,200));
     if (extra) texto(l, 260, y, extra, 1, RGB(255,170,100));
 }
+static void ar_ui(Lienzo *l)
+{
+    int id = *(volatile unsigned short *)AR_ID, i, y;
+    unsigned char *nm = ar_nombre(id);
+    char t[16];
+    static const char *ET[5] = { "ATAQUE (PARCHE)", "VALOR FIJO", "ARMA EQUIPADA (ID)", "NOMBRE DEL ARMA", "ATAQUE MOSTRADO" };
+    texto(l, 52, 34, "EDITOR DE ARMA", 1, RGB(255,200,70));
+    if (ar_txt) {
+        texto(l, 52, 56, "ESCRIBE EL NOMBRE (MISMO LARGO)", 1, RGB(235,230,215));
+        for (i = 0; ar_buf[i]; i++) {
+            char c[2]; c[0] = ar_buf[i]; c[1] = 0;
+            if (i == ar_pos) rect(l, 52 + i * 9 - 1, 78, 9, 12, RGB(30,70,110));
+            texto(l, 52 + i * 9, 80, c, 1, i == ar_pos ? RGB(255,255,255) : RGB(220,215,200));
+        }
+        texto(l, 52, 120, "ARRIBA/ABAJO: LETRA  IZQ/DER: POSICION", 1, RGB(200,190,175));
+        texto(l, 52, 134, "CIRCULO: GUARDAR  CRUZ: CANCELAR", 1, RGB(200,190,175));
+        return;
+    }
+    for (i = 0; i < 5; i++) {
+        y = 54 + i * 22;
+        if (i == ar_sel) rect(l, 50, y - 3, 380, 16, RGB(30,70,110));
+        texto(l, 56, y, ET[i], 1, i == ar_sel ? RGB(255,255,255) : RGB(200,190,175));
+        if (i == 0) texto(l, 250, y, AR_MN[ar_modo], 1, RGB(255,215,120));
+        else if (i == 1) { vd_dec(t, ar_fijo); texto(l, 250, y, t, 1, ar_modo == 5 ? RGB(255,215,120) : RGB(120,120,120)); }
+        else if (i == 2) { vd_dec(t, id); texto(l, 250, y, t, 1, RGB(255,215,120)); }
+        else if (i == 3) texto(l, 250, y, nm ? (const char *)nm : "(SOLO KATANAS)", 1, RGB(255,215,120));
+        else { vd_dec(t, *(volatile unsigned short *)AR_DANO); texto(l, 250, y, t, 1, RGB(255,215,120)); }
+    }
+    texto(l, 52, 170, "IZQ/DER CAMBIA  L/R VALOR FIJO +-50  CIRCULO EDITAR", 1, RGB(200,190,175));
+    texto(l, 52, 182, ar_sel == 0 ? "X2/X4/X8/X32 O FIJO: PARCHE DEL TRUCO ATTACK" : ar_sel == 2 ? "CAMBIA EL ARMA: ENTRA Y SAL DE LA MISION" : ar_sel == 4 ? "CIRCULO: FIJAR (PUEDE NO SUBIR EL DANO)" : "SE PRUEBA EN MISION", 1, RGB(150,200,150));
+    texto(l, 52, 194, "CRUZ: SALIR", 1, RGB(200,190,175));
+}
 static void vs_ui(Lienzo *l)
 {
     int i;
     char t[16];
+    if (vs_vista == 4) { ar_ui(l); return; }
     if (vs_vista == 1) {
         texto(l, 52, 36, "BUSCADOR DE VALORES (COMO CHEAT ENGINE)", 1, RGB(255,200,70));
         texto(l, 52, 50, vs_tipo == 0 ? "TIPO 8 BITS" : vs_tipo == 1 ? "TIPO 16 BITS" : "TIPO 32 BITS", 1, RGB(150,200,150));
