@@ -2836,6 +2836,7 @@ static void actualizar(void)
     {   /* FORJA: dano real = multiplicador manual (xN) por el automatico (ataque editado / original) */
         int m100 = fa_mult100();
         if (ar_dm_on && ar_dm > 1) m100 *= ar_dm;
+        if (m100 > 20000) m100 = 20000;                                /* tope x200: evita desbordar dmg * m100 */
         if (m100 > 100 && dmg > 0 && hp > 1 && est.en_caza && golpe_propio(ahora)) {
             int extra = dmg * (m100 - 100) / 100;
             if (extra >= hp) extra = hp - 1;
