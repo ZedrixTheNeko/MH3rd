@@ -366,6 +366,26 @@ static void fa_restaura(void)
     vs_aviso("ESTA ARMA NO TIENE CAMBIOS");
 }
 
+static int fa_base_atq(int id)                  /* ataque original del arma (antes de editarla) */
+{
+    int i;
+    for (i = 0; i < fa_n; i++) if (fa_e[i].id == id) return *(unsigned short *)(fa_e[i].orig + 14);
+    return *(volatile unsigned short *)(fa_dir(id) + 14);
+}
+static int fa_mult100(void)                      /* dano real automatico: ataque editado / ataque original (x100) */
+{
+    int i, id, b, m;
+    if (!fa_ini || fa_n == 0) return 100;
+    if (*(volatile unsigned char *)(FA_EQ - 1) != 12) return 100;      /* tipo de arma 12 = katana */
+    id = *(volatile unsigned short *)FA_EQ;
+    for (i = 0; i < fa_n; i++) if (fa_e[i].id == id) {
+        b = *(unsigned short *)(fa_e[i].orig + 14);
+        if (b <= 0) return 100;
+        m = fa_e[i].atq * 100 / b;
+        return m < 100 ? 100 : m > 20000 ? 20000 : m;
+    }
+    return 100;
+}
 static void ar_aplica(void);
 static void tr_aplica(void)                    /* se llama cada cuadro: las direcciones congeladas se reescriben */
 {
@@ -729,7 +749,7 @@ static void fa_ui(Lienzo *l)
         else { vd_dec(t, (unsigned int)v[i]); texto(l, 156, y, t, 1, v[i] != w[i] ? RGB(255,215,60) : RGB(235,230,215)); }
     }
     /* vista previa: como quedaria el arma */
-    rect(l, 272, 52, 160, 134, RGB(18,22,30));
+    rect(l, 272, 52, 160, 150, RGB(18,22,30));
     texto(l, 278, 56, "ATAQUE", 1, RGB(120,160,220));
     vd_dec(t, (unsigned int)d->atq); texto(l, 340, 56, t, 2, d->atq != o.atq ? RGB(255,215,60) : RGB(255,255,255));
     texto(l, 278, 78, "FILO", 1, RGB(120,160,220));
@@ -750,6 +770,15 @@ static void fa_ui(Lienzo *l)
     texto(l, 278, 162, "RARO-", 1, RGB(120,160,220)); vd_dec(t, (unsigned int)d->rar + 1); texto(l, 326, 162, t, 1, RGB(235,230,215));
     texto(l, 360, 162, "DEF+", 1, RGB(120,160,220)); vd_dec(t, (unsigned int)d->def); texto(l, 396, 162, t, 1, RGB(235,230,215));
     texto(l, 278, 174, "AMARILLO = CAMBIO SIN APLICAR", 1, RGB(255,215,60));
+    {
+        int b = fa_base_atq(d->id), m = b > 0 ? d->atq * 100 / b : 100;
+        if (m < 100) m = 100;
+        if (m > 20000) m = 20000;
+        texto(l, 278, 188, "DANO REAL X", 1, RGB(120,160,220));
+        vd_dec(t, (unsigned int)(m / 100)); texto(l, 356, 188, t, 1, RGB(255,255,255));
+        t[0] = '.'; t[1] = (char)('0' + (m / 10) % 10); t[2] = (char)('0' + m % 10); t[3] = 0;
+        texto(l, 356 + 9 * (m >= 10000 ? 3 : m >= 1000 ? 2 : 1), 188, t, 1, RGB(255,255,255));
+    }
     texto(l, 52, 192, "ARRIBA/ABAJO FILA  IZQ/DER +-1  L/R +-10", 1, RGB(200,190,175));
     texto(l, 52, 204, "CIRCULO: APLICAR  TRIANGULO: DESHACER", 1, RGB(200,190,175));
     texto(l, 52, 216, "CUADRADO: RESTAURAR ORIGINAL  SELECT: EQUIPADA", 1, RGB(200,190,175));
