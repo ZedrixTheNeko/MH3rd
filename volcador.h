@@ -694,14 +694,14 @@ static const char *fa_net(int n, int est)
 {
     static char t[12];
     if (n == 0) return "NADA";
-    if (!est) { if (n == 1) return "FUEGO?"; if (n == 2) return "AGUA"; if (n == 3) return "TRUENO"; if (n == 4) return "HIELO?"; if (n == 5) return "DRAGON?"; }
-    else if (n == 1) return "VENENO";
+    if (!est) { if (n == 1) return "FUEGO"; if (n == 2) return "AGUA"; if (n == 3) return "TRUENO"; if (n == 4) return "DRAGON"; if (n == 5) return "HIELO?"; }
+    else { if (n == 1) return "VENENO"; if (n == 2) return "PARALISIS?"; if (n == 3) return "SUENO?"; }
     t[0] = 'T'; t[1] = 'I'; t[2] = 'P'; t[3] = 'O'; t[4] = ' '; vd_dec(t + 5, (unsigned int)n);
     return t;
 }
 static void fa_ui(Lienzo *l)
 {
-    static const char *ET[11] = { "ARMA (ID)", "ATAQUE", "ELEMENTO", "VALOR ELEMENTO", "ESTADO", "VALOR ESTADO", "RANURAS", "FILO (INDICE)", "DEFENSA +", "RAREZA", "PRECIO" };
+    static const char *ET[11] = { "ARMA (ID)", "ATAQUE", "ELEMENTO", "VALOR ELEMENTO", "ESTADO", "VALOR ESTADO", "RANURAS", "FILO (SIN EFECTO)", "DEFENSA +", "RAREZA", "PRECIO" };
     static const unsigned int FC[6] = { RGB(220,50,50), RGB(240,130,30), RGB(240,220,50), RGB(90,200,70), RGB(70,120,235), RGB(240,240,240) };
     FilaArma o, *d = &fa_d;
     int v[11], w[11], i, y, k, p = 0;
