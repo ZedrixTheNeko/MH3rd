@@ -213,12 +213,166 @@ static void tr_cargar(void)
     }
     vs_aviso("TRUCOS CARGADOS");
 }
+/* ---------- fila del arma: tabla real de armas en RAM (28 bytes por arma, katanas ids 1..74) ---------- */
+#define FA_T    0x08997134u     /* fila del arma id N = FA_T + N*28: +6 rareza-1, +8 precio/1.5, +12 filo, +14 ataque, +16 defensa, +18/19 elemento, +20/21 estado, +22 ranuras */
+#define FA_FILO 0x08983060u     /* tabla de filo: 6 x u16 acumulados, 12 bytes por indice */
+#define FA_EQ   0x09F4FCE6u     /* arma equipada */
+#define FA_MAX  32
+#define FA_IDMAX 74
+typedef struct { int id, atq, rar, pre, filo, def, et, ev, st, sv, ran; unsigned char orig[28]; } FilaArma;
+static FilaArma fa_e[FA_MAX], fa_d;
+static int fa_n = 0, fa_sel = 0, fa_ini = 0, fa_t = 0, fa_mx_et = 0, fa_mx_st = 0, fa_mx_filo = 0, fa_mx_rar = 0;
+
+static unsigned int fa_dir(int id) { return FA_T + (unsigned int)id * 28u; }
+static int fa_ok(void)                         /* firma: campo +4 (no editable) de 5 armas conocidas */
+{
+    return *(volatile unsigned short *)(fa_dir(2) + 4) == 14 && *(volatile unsigned short *)(fa_dir(10) + 4) == 34 &&
+           *(volatile unsigned short *)(fa_dir(40) + 4) == 24 && *(volatile unsigned short *)(fa_dir(5) + 4) == 20 &&
+           *(volatile unsigned short *)(fa_dir(35) + 4) == 22;
+}
+static int fa_cl(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static void fa_lee(int id, FilaArma *d)
+{
+    unsigned int a = fa_dir(id);
+    d->id = id;
+    d->rar = *(volatile unsigned short *)(a + 6);
+    d->pre = (int)*(volatile unsigned int *)(a + 8);
+    d->filo = *(volatile unsigned char *)(a + 12);
+    d->atq = *(volatile unsigned short *)(a + 14);
+    d->def = *(volatile unsigned short *)(a + 16);
+    d->et = *(volatile unsigned char *)(a + 18); d->ev = *(volatile unsigned char *)(a + 19);
+    d->st = *(volatile unsigned char *)(a + 20); d->sv = *(volatile unsigned char *)(a + 21);
+    d->ran = *(volatile unsigned char *)(a + 22);
+}
+static void fa_pon(const FilaArma *d)
+{
+    unsigned int a = fa_dir(d->id);
+    *(volatile unsigned short *)(a + 6) = (unsigned short)d->rar;
+    *(volatile unsigned int *)(a + 8) = (unsigned int)d->pre;
+    *(volatile unsigned char *)(a + 12) = (unsigned char)d->filo;
+    *(volatile unsigned short *)(a + 14) = (unsigned short)d->atq;
+    *(volatile unsigned short *)(a + 16) = (unsigned short)d->def;
+    *(volatile unsigned char *)(a + 18) = (unsigned char)d->et; *(volatile unsigned char *)(a + 19) = (unsigned char)d->ev;
+    *(volatile unsigned char *)(a + 20) = (unsigned char)d->st; *(volatile unsigned char *)(a + 21) = (unsigned char)d->sv;
+    *(volatile unsigned char *)(a + 22) = (unsigned char)d->ran;
+    sceKernelDcacheWritebackInvalidateRange((void *)a, 28);
+}
+static void fa_limita(FilaArma *d)             /* solo valores que el juego ya usa en alguna katana: no se inventan tipos ni indices */
+{
+    d->atq = fa_cl(d->atq, 1, 999); d->et = fa_cl(d->et, 0, fa_mx_et); d->ev = fa_cl(d->ev, 0, 250);
+    d->st = fa_cl(d->st, 0, fa_mx_st); d->sv = fa_cl(d->sv, 0, 250); d->ran = fa_cl(d->ran, 0, 3);
+    d->filo = fa_cl(d->filo, 0, fa_mx_filo); d->def = fa_cl(d->def, 0, 99); d->rar = fa_cl(d->rar, 0, fa_mx_rar);
+    d->pre = fa_cl(d->pre, 0, 60000);
+}
+static void fa_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/filas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    for (i = 0; i < fa_n; i++) {
+        FilaArma *e = &fa_e[i];
+        hr_bn = 0;
+        hr_bd(e->id); hr_bs(" "); hr_bd(e->atq); hr_bs(" "); hr_bd(e->rar); hr_bs(" "); hr_bd(e->pre); hr_bs(" "); hr_bd(e->filo); hr_bs(" ");
+        hr_bd(e->def); hr_bs(" "); hr_bd(e->et); hr_bs(" "); hr_bd(e->ev); hr_bs(" "); hr_bd(e->st); hr_bs(" "); hr_bd(e->sv); hr_bs(" "); hr_bd(e->ran); hr_bs("\n");
+        hr_bflush(f);
+    }
+    sceIoClose(f);
+}
+static void fa_cargar(void)
+{
+    static char b[2600];
+    int f = sceIoOpen(RUTA "datos/filas.txt", PSP_O_RDONLY, 0777), r, i = 0, k, n[11], j;
+    if (f < 0) return;
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0;
+    while (b[i] && fa_n < FA_MAX) {
+        for (k = 0; k < 11; k++) { n[k] = 0; while (b[i] == ' ') i++; for (; b[i] >= '0' && b[i] <= '9'; i++) n[k] = n[k] * 10 + (b[i] - '0'); }
+        while (b[i] && b[i] != '\n') i++;
+        if (b[i]) i++;
+        if (n[0] >= 1 && n[0] <= FA_IDMAX) {
+            FilaArma *e = &fa_e[fa_n++];
+            for (j = 0; j < 28; j++) e->orig[j] = *(volatile unsigned char *)(fa_dir(n[0]) + j);   /* original, antes de tocar la fila */
+            e->id = n[0]; e->atq = n[1]; e->rar = n[2]; e->pre = n[3]; e->filo = n[4]; e->def = n[5]; e->et = n[6]; e->ev = n[7]; e->st = n[8]; e->sv = n[9]; e->ran = n[10];
+            fa_limita(e);
+        }
+    }
+}
+static void fa_init(void)                       /* una sola vez, cuando la tabla es la esperada */
+{
+    FilaArma t;
+    int id;
+    if (fa_ini || !fa_ok()) return;
+    for (id = 1; id <= FA_IDMAX; id++) {
+        fa_lee(id, &t);
+        if (t.et > fa_mx_et) fa_mx_et = t.et;
+        if (t.st > fa_mx_st) fa_mx_st = t.st;
+        if (t.filo > fa_mx_filo) fa_mx_filo = t.filo;
+        if (t.rar > fa_mx_rar) fa_mx_rar = t.rar;
+    }
+    fa_ini = 1;
+    fa_cargar();
+}
+static void fa_aplica(void)                     /* cada 3 s reescribe las filas editadas (por si el juego recarga la tabla) */
+{
+    int i;
+    if (++fa_t < 180) return;
+    fa_t = 0;
+    if (!fa_ini) { fa_init(); if (!fa_ini) { fa_t = 120; return; } }
+    for (i = 0; i < fa_n; i++) fa_pon(&fa_e[i]);
+}
+static void fa_abre(void)
+{
+    int id;
+    fa_init();
+    if (!fa_ini) return;
+    id = *(volatile unsigned short *)FA_EQ;
+    if (id < 1 || id > FA_IDMAX) id = 10;
+    fa_lee(id, &fa_d);
+    fa_sel = 1;
+}
+static void fa_aplicar_ui(void)
+{
+    int i, j;
+    FilaArma *e = 0;
+    fa_limita(&fa_d);
+    for (i = 0; i < fa_n; i++) if (fa_e[i].id == fa_d.id) e = &fa_e[i];
+    if (!e) {
+        if (fa_n >= FA_MAX) { vs_aviso("LLENO: RESTAURA ALGUNA"); return; }
+        e = &fa_e[fa_n++];
+        for (j = 0; j < 28; j++) e->orig[j] = *(volatile unsigned char *)(fa_dir(fa_d.id) + j);
+    }
+    e->id = fa_d.id; e->atq = fa_d.atq; e->rar = fa_d.rar; e->pre = fa_d.pre; e->filo = fa_d.filo; e->def = fa_d.def;
+    e->et = fa_d.et; e->ev = fa_d.ev; e->st = fa_d.st; e->sv = fa_d.sv; e->ran = fa_d.ran;
+    fa_pon(e);
+    fa_guardar();
+    vs_aviso("APLICADO Y GUARDADO");
+}
+static void fa_restaura(void)
+{
+    int i, j;
+    for (i = 0; i < fa_n; i++) if (fa_e[i].id == fa_d.id) {
+        unsigned int a = fa_dir(fa_d.id);
+        for (j = 0; j < 28; j++) *(volatile unsigned char *)(a + j) = fa_e[i].orig[j];
+        sceKernelDcacheWritebackInvalidateRange((void *)a, 28);
+        for (j = i; j + 1 < fa_n; j++) fa_e[j] = fa_e[j + 1];
+        fa_n--;
+        fa_guardar();
+        fa_lee(fa_d.id, &fa_d);
+        vs_aviso("ARMA ORIGINAL RESTAURADA");
+        return;
+    }
+    vs_aviso("ESTA ARMA NO TIENE CAMBIOS");
+}
+
 static void ar_aplica(void);
 static void tr_aplica(void)                    /* se llama cada cuadro: las direcciones congeladas se reescriben */
 {
     int i;
     for (i = 0; i < tr_n; i++) if (tr_t[i].on) vs_poke(tr_t[i].a, tr_t[i].t, tr_t[i].v);
     ar_aplica();
+    fa_aplica();
 }
 
 /* ---------- editor de arma: ataque (parche del truco Attack), arma equipada y su nombre ---------- */
@@ -364,6 +518,34 @@ static void ar_entrada(unsigned int nuevo)
     }
 }
 
+static int *fa_campo(int s)
+{
+    FilaArma *d = &fa_d;
+    return s == 0 ? &d->id : s == 1 ? &d->atq : s == 2 ? &d->et : s == 3 ? &d->ev : s == 4 ? &d->st : s == 5 ? &d->sv : s == 6 ? &d->ran : s == 7 ? &d->filo : s == 8 ? &d->def : s == 9 ? &d->rar : &d->pre;
+}
+static void fa_entrada(unsigned int nuevo)
+{
+    int *c, antes, pq, gr;
+    if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
+    if (!fa_ini) return;
+    if ((nuevo & PSP_CTRL_UP) && fa_sel > 0) fa_sel--;
+    if ((nuevo & PSP_CTRL_DOWN) && fa_sel < 10) fa_sel++;
+    c = fa_campo(fa_sel); antes = *c;
+    pq = fa_sel == 10 ? 100 : 1; gr = fa_sel == 10 ? 1000 : 10;
+    if (nuevo & PSP_CTRL_LEFT) *c -= pq;
+    if (nuevo & PSP_CTRL_RIGHT) *c += pq;
+    if (nuevo & PSP_CTRL_LTRIGGER) *c -= gr;
+    if (nuevo & PSP_CTRL_RTRIGGER) *c += gr;
+    if (*c != antes) {
+        if (fa_sel == 0) { int id = fa_cl(*c, 1, FA_IDMAX); fa_lee(id, &fa_d); }
+        else fa_limita(&fa_d);
+    }
+    if (nuevo & PSP_CTRL_SELECT) { int id = *(volatile unsigned short *)FA_EQ; if (id >= 1 && id <= FA_IDMAX) fa_lee(id, &fa_d); }
+    if (nuevo & PSP_CTRL_TRIANGLE) fa_lee(fa_d.id, &fa_d);
+    if (nuevo & PSP_CTRL_CIRCLE) fa_aplicar_ui();
+    if (nuevo & PSP_CTRL_SQUARE) fa_restaura();
+}
+
 /* ---------- entrada ---------- */
 static void vs_digitos(unsigned int nuevo)
 {
@@ -375,6 +557,7 @@ static void vs_digitos(unsigned int nuevo)
 static void vs_entrada(unsigned int nuevo)
 {
     if (vs_vista == 4) { ar_entrada(nuevo); return; }
+    if (vs_vista == 5) { fa_entrada(nuevo); return; }
     if (vs_vista == 1) {                                          /* BUSCAR */
         if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
         if (nuevo & PSP_CTRL_LTRIGGER) { if (vs_tipo > 0) vs_tipo--; vs_borra(); }
@@ -507,11 +690,77 @@ static void ar_ui(Lienzo *l)
     texto(l, 52, 184, ar_sel == 0 ? "X2/X4/X8/X32/FIJO: PARCHE DEL TRUCO ATTACK (SOLO CAMBIA EL NUMERO MOSTRADO)" : ar_sel == 2 ? "IZQ/DER: MULTIPLICADOR  CIRCULO: ON/OFF  (DANO QUE SI HACES)" : ar_sel == 3 ? "CAMBIA EL ARMA: ENTRA Y SAL DE LA MISION" : ar_sel == 4 ? "CIRCULO: EDITAR EL NOMBRE" : ar_sel == 5 ? "CIRCULO: ON/OFF  VUELVE A PONER TU NOMBRE AL ABRIR" : "SE PRUEBA EN MISION", 1, RGB(150,200,150));
     texto(l, 52, 198, "ARRIBA/ABAJO MOVER  CRUZ: SALIR Y GUARDAR", 1, RGB(200,190,175));
 }
+static const char *fa_net(int n, int est)
+{
+    static char t[12];
+    if (n == 0) return "NADA";
+    if (!est) { if (n == 1) return "FUEGO?"; if (n == 2) return "AGUA"; if (n == 3) return "TRUENO"; if (n == 4) return "HIELO?"; if (n == 5) return "DRAGON?"; }
+    else if (n == 1) return "VENENO";
+    t[0] = 'T'; t[1] = 'I'; t[2] = 'P'; t[3] = 'O'; t[4] = ' '; vd_dec(t + 5, (unsigned int)n);
+    return t;
+}
+static void fa_ui(Lienzo *l)
+{
+    static const char *ET[11] = { "ARMA (ID)", "ATAQUE", "ELEMENTO", "VALOR ELEMENTO", "ESTADO", "VALOR ESTADO", "RANURAS", "FILO (INDICE)", "DEFENSA +", "RAREZA", "PRECIO" };
+    static const unsigned int FC[6] = { RGB(220,50,50), RGB(240,130,30), RGB(240,220,50), RGB(90,200,70), RGB(70,120,235), RGB(240,240,240) };
+    FilaArma o, *d = &fa_d;
+    int v[11], w[11], i, y, k, p = 0;
+    char t[16];
+    unsigned char *nm;
+    unsigned int a;
+    texto(l, 52, 28, "FORJA: FILA DEL ARMA (PREVIA)", 1, RGB(255,200,70));
+    if (!fa_ini) {
+        texto(l, 52, 60, "TABLA DE ARMAS NO RECONOCIDA", 1, RGB(230,110,110));
+        texto(l, 52, 76, "ENTRA A LA PARTIDA Y VUELVE A ABRIR", 1, RGB(200,190,175));
+        texto(l, 52, 92, "CRUZ: SALIR", 1, RGB(200,190,175));
+        return;
+    }
+    fa_lee(d->id, &o);
+    v[0] = d->id; v[1] = d->atq; v[2] = d->et; v[3] = d->ev; v[4] = d->st; v[5] = d->sv; v[6] = d->ran; v[7] = d->filo; v[8] = d->def; v[9] = d->rar + 1; v[10] = d->pre * 3 / 2;
+    w[0] = o.id; w[1] = o.atq; w[2] = o.et; w[3] = o.ev; w[4] = o.st; w[5] = o.sv; w[6] = o.ran; w[7] = o.filo; w[8] = o.def; w[9] = o.rar + 1; w[10] = o.pre * 3 / 2;
+    nm = ar_nombre(d->id);
+    texto(l, 52, 40, nm ? (const char *)nm : "(ARMA SIN NOMBRE)", 1, RGB(150,200,150));
+    for (i = 0; i < 11; i++) {
+        y = 56 + i * 12;
+        if (i == fa_sel) rect(l, 50, y - 2, 214, 12, RGB(30,70,110));
+        texto(l, 54, y, ET[i], 1, i == fa_sel ? RGB(255,255,255) : RGB(200,190,175));
+        if (i == 2) texto(l, 156, y, fa_net(v[i], 0), 1, v[i] != w[i] ? RGB(255,215,60) : RGB(235,230,215));
+        else if (i == 4) texto(l, 156, y, fa_net(v[i], 1), 1, v[i] != w[i] ? RGB(255,215,60) : RGB(235,230,215));
+        else { vd_dec(t, (unsigned int)v[i]); texto(l, 156, y, t, 1, v[i] != w[i] ? RGB(255,215,60) : RGB(235,230,215)); }
+    }
+    /* vista previa: como quedaria el arma */
+    rect(l, 272, 52, 160, 134, RGB(18,22,30));
+    texto(l, 278, 56, "ATAQUE", 1, RGB(120,160,220));
+    vd_dec(t, (unsigned int)d->atq); texto(l, 340, 56, t, 2, d->atq != o.atq ? RGB(255,215,60) : RGB(255,255,255));
+    texto(l, 278, 78, "FILO", 1, RGB(120,160,220));
+    rect(l, 277, 90, 132, 10, RGB(0,0,0));
+    a = FA_FILO + (unsigned int)d->filo * 12u;
+    for (k = 0; k < 6; k++) {
+        int c = *(volatile unsigned short *)(a + k * 2), x1 = c * 130 / 400;
+        if (x1 > 130) x1 = 130;
+        if (x1 > p) { rect(l, 278 + p, 91, x1 - p, 8, FC[k]); p = x1; }
+    }
+    texto(l, 278, 106, "RANURA", 1, RGB(120,160,220));
+    for (k = 0; k < 3; k++) texto(l, 340 + k * 14, 106, k < d->ran ? "O" : "-", 1, RGB(235,230,215));
+    texto(l, 278, 120, "AFINIDAD  ?", 1, RGB(120,120,120));
+    texto(l, 278, 134, fa_net(d->et, 0), 1, RGB(235,230,215));
+    if (d->et) { vd_dec(t, (unsigned int)d->ev); texto(l, 350, 134, t, 1, RGB(235,230,215)); }
+    texto(l, 278, 148, fa_net(d->st, 1), 1, RGB(235,230,215));
+    if (d->st) { vd_dec(t, (unsigned int)d->sv); texto(l, 350, 148, t, 1, RGB(235,230,215)); }
+    texto(l, 278, 162, "RARO-", 1, RGB(120,160,220)); vd_dec(t, (unsigned int)d->rar + 1); texto(l, 326, 162, t, 1, RGB(235,230,215));
+    texto(l, 360, 162, "DEF+", 1, RGB(120,160,220)); vd_dec(t, (unsigned int)d->def); texto(l, 396, 162, t, 1, RGB(235,230,215));
+    texto(l, 278, 174, "AMARILLO = CAMBIO SIN APLICAR", 1, RGB(255,215,60));
+    texto(l, 52, 192, "ARRIBA/ABAJO FILA  IZQ/DER +-1  L/R +-10", 1, RGB(200,190,175));
+    texto(l, 52, 204, "CIRCULO: APLICAR  TRIANGULO: DESHACER", 1, RGB(200,190,175));
+    texto(l, 52, 216, "CUADRADO: RESTAURAR ORIGINAL  SELECT: EQUIPADA", 1, RGB(200,190,175));
+    texto(l, 52, 228, "CRUZ: SALIR (NADA SE APLICA SIN CIRCULO)", 1, RGB(150,200,150));
+}
 static void vs_ui(Lienzo *l)
 {
     int i;
     char t[16];
     if (vs_vista == 4) { ar_ui(l); return; }
+    if (vs_vista == 5) { fa_ui(l); return; }
     if (vs_vista == 1) {
         texto(l, 52, 36, "BUSCADOR DE VALORES (COMO CHEAT ENGINE)", 1, RGB(255,200,70));
         texto(l, 52, 50, vs_tipo == 0 ? "TIPO 8 BITS" : vs_tipo == 1 ? "TIPO 16 BITS" : "TIPO 32 BITS", 1, RGB(150,200,150));
