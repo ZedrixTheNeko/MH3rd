@@ -2833,6 +2833,11 @@ static void actualizar(void)
             *(volatile short *)(m + 0x246) = hp;
         }
     }
+    if (ar_dm_on && ar_dm > 1 && dmg > 0 && hp > 1 && est.en_caza && golpe_propio(ahora)) {   /* EDITOR DE ARMA: dano real xN */
+        int extra = dmg * (ar_dm - 1);
+        if (extra >= hp) extra = hp - 1;
+        if (extra > 0) { hp -= extra; dmg += extra; *(volatile short *)(m + 0x246) = hp; }
+    }
     if (mec_carga && dmg > 0 && hp > 1 && est.en_caza && golpe_propio(ahora) &&
         ((est.mae_arma == 0 && est.carga_pico >= 4 && est.carga < 4) || fuerte_otro)) {                               /* Espada grande: golpe cargado en 4 o 5 */
         int extra = dmg * (est.carga_pico >= 5 ? 25 : 12) / 100;

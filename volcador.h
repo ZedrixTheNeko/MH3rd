@@ -228,7 +228,8 @@ static void tr_aplica(void)                    /* se llama cada cuadro: las dire
 #define AR_P2   0x088AD96Cu
 #define AR_NOM0 0x08A6CCECu     /* tabla de nombres (Katana de hierro = id 10) */
 static int ar_modo = 0, ar_fijo = 300, ar_sel = 0, ar_txt = 0, ar_pos = 0, ar_toque = 0;
-static char ar_buf[40];
+static int ar_dm = 3, ar_dm_on = 0, ar_nom_on = 0, ar_nom_id = 0, ar_cargado = 0, ar_t = 0;
+static char ar_buf[40], ar_nom_txt[40];
 static const char *AR_MN[6] = { "NORMAL", "X2", "X4", "X8", "X32", "FIJO" };
 static const char AR_CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.+-'";
 static void ar_codigo(unsigned int a, unsigned int v)
@@ -239,9 +240,55 @@ static void ar_codigo(unsigned int a, unsigned int v)
     sceKernelDcacheWritebackInvalidateRange((void *)a, 4);
     sceKernelIcacheInvalidateRange((void *)a, 4);
 }
+static unsigned char *ar_nombre(int id);
+static int ar_len(unsigned char *p);
+static void ar_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/arma.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    hr_bn = 0;
+    hr_bd(ar_modo); hr_bs(" "); hr_bd(ar_fijo); hr_bs(" "); hr_bd(ar_dm); hr_bs(" "); hr_bd(ar_dm_on); hr_bs(" "); hr_bd(ar_nom_on); hr_bs(" "); hr_bd(ar_nom_id); hr_bs("\n");
+    for (i = 0; ar_nom_txt[i]; i++) { char c[2]; c[0] = ar_nom_txt[i]; c[1] = 0; hr_bs(c); }
+    hr_bs("\n");
+    hr_bflush(f);
+    sceIoClose(f);
+}
+static void ar_cargar(void)
+{
+    static char b[160];
+    int f = sceIoOpen(RUTA "datos/arma.txt", PSP_O_RDONLY, 0777), r, i = 0, k, n[6];
+    ar_cargado = 1;
+    if (f < 0) return;
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0;
+    for (k = 0; k < 6; k++) { n[k] = 0; while (b[i] == ' ') i++; for (; b[i] >= '0' && b[i] <= '9'; i++) n[k] = n[k] * 10 + (b[i] - '0'); }
+    while (b[i] && b[i] != '\n') i++;
+    if (b[i]) i++;
+    for (k = 0; b[i] && b[i] != '\n' && k < 38; i++) ar_nom_txt[k++] = b[i];
+    ar_nom_txt[k] = 0;
+    ar_modo = n[0] > 5 ? 0 : n[0]; ar_fijo = n[1] < 1 || n[1] > 9999 ? 300 : n[1];
+    ar_dm = n[2] < 1 || n[2] > 50 ? 3 : n[2]; ar_dm_on = n[3] ? 1 : 0; ar_nom_on = n[4] ? 1 : 0; ar_nom_id = n[5];
+}
+static void ar_pon_nombre(void)
+{
+    unsigned char *nm;
+    int c, n;
+    if (!ar_nom_on || !ar_nom_txt[0]) return;
+    nm = ar_nombre(ar_nom_id);
+    if (!nm) return;
+    n = ar_len(nm);
+    for (c = 0; ar_nom_txt[c]; c++) ;
+    if (c != n) return;                                           /* otro largo: no tocar la tabla */
+    for (c = 0; c < n; c++) nm[c] = (unsigned char)ar_nom_txt[c];
+}
 static void ar_aplica(void)
 {
     unsigned int w1 = *(volatile unsigned int *)AR_P1, v1, v2;
+    if (!ar_cargado) ar_cargar();
+    if (++ar_t >= 120) { ar_t = 0; ar_pon_nombre(); }
     if (ar_modo == 0 && !ar_toque) return;
     if (w1 != 0x14400003u && w1 != 0) return;                       /* firma: no tocar si el codigo no es el esperado */
     if (ar_modo == 0) { v1 = 0x14400003u; v2 = 0x240302EEu; }
@@ -271,11 +318,15 @@ static void ar_entrada(unsigned int nuevo)
     int id = *(volatile unsigned short *)AR_ID;
     unsigned char *nm = ar_nombre(id);
     if (ar_txt) {
-        int n = ar_len(nm ? nm : (unsigned char *)"") , c;
+        int n = nm ? ar_len(nm) : 0, c;
         if (!nm) { ar_txt = 0; return; }
         if (nuevo & PSP_CTRL_CROSS) { ar_txt = 0; return; }
         if ((nuevo & PSP_CTRL_LEFT) && ar_pos > 0) ar_pos--;
         if ((nuevo & PSP_CTRL_RIGHT) && ar_pos + 1 < n) ar_pos++;
+        if (nuevo & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER)) {      /* L/R: cambia mayuscula <-> minuscula */
+            char *q = &ar_buf[ar_pos];
+            if (*q >= 'a' && *q <= 'z') *q -= 32; else if (*q >= 'A' && *q <= 'Z') *q += 32;
+        }
         if (nuevo & (PSP_CTRL_UP | PSP_CTRL_DOWN)) {
             int tot = (int)sizeof(AR_CH) - 1, k = 0;
             for (c = 0; c < tot; c++) if (AR_CH[c] == ar_buf[ar_pos]) k = c;
@@ -285,32 +336,31 @@ static void ar_entrada(unsigned int nuevo)
         if (nuevo & PSP_CTRL_CIRCLE) {                              /* se escribe con el mismo largo: no se mueve el resto de la tabla */
             for (c = 0; c < n; c++) nm[c] = (unsigned char)ar_buf[c];
             sceKernelDcacheWritebackInvalidateRange((void *)nm, n);
-            ar_txt = 0; vs_aviso("NOMBRE CAMBIADO");
+            for (c = 0; c < n; c++) ar_nom_txt[c] = ar_buf[c];
+            ar_nom_txt[n] = 0; ar_nom_id = id; ar_nom_on = 1; ar_guardar();
+            ar_txt = 0; vs_aviso("NOMBRE CAMBIADO Y GUARDADO");
         }
         return;
     }
-    if (nuevo & PSP_CTRL_CROSS) { vs_on = 0; return; }
+    if (nuevo & PSP_CTRL_CROSS) { ar_guardar(); vs_on = 0; return; }
     if ((nuevo & PSP_CTRL_UP) && ar_sel > 0) ar_sel--;
-    if ((nuevo & PSP_CTRL_DOWN) && ar_sel < 4) ar_sel++;
+    if ((nuevo & PSP_CTRL_DOWN) && ar_sel < 6) ar_sel++;
     if (ar_sel == 0) ar_flecha(nuevo, &ar_modo, 0, 5, 1);
     else if (ar_sel == 1) { ar_flecha(nuevo, &ar_fijo, 1, 9999, 1); if (nuevo & PSP_CTRL_LTRIGGER) { ar_fijo -= 50; if (ar_fijo < 1) ar_fijo = 1; } if (nuevo & PSP_CTRL_RTRIGGER) { ar_fijo += 50; if (ar_fijo > 9999) ar_fijo = 9999; } }
-    else if (ar_sel == 2) { int v = id; ar_flecha(nuevo, &v, 0, 600, 1); if (v != id) vs_poke(AR_ID, 1, (unsigned int)v); }
-    else if (ar_sel == 3) {
+    else if (ar_sel == 2) { ar_flecha(nuevo, &ar_dm, 1, 50, 1); if (nuevo & PSP_CTRL_CIRCLE) { ar_dm_on = !ar_dm_on; ar_guardar(); } }
+    else if (ar_sel == 3) { int v = id; ar_flecha(nuevo, &v, 0, 600, 1); if (v != id) vs_poke(AR_ID, 1, (unsigned int)v); }
+    else if (ar_sel == 4) {
         if ((nuevo & PSP_CTRL_CIRCLE) && nm) {
             int n = ar_len(nm), c;
             for (c = 0; c < n; c++) ar_buf[c] = (char)(nm[c] >= 32 && nm[c] < 127 ? nm[c] : '?');
             ar_buf[n] = 0; ar_pos = 0; ar_txt = 1;
         }
+    } else if (ar_sel == 5) {
+        if (nuevo & PSP_CTRL_CIRCLE) { ar_nom_on = !ar_nom_on; if (!ar_nom_txt[0]) ar_nom_on = 0; ar_guardar(); }
     } else {
         int v = *(volatile unsigned short *)AR_DANO;
         ar_flecha(nuevo, &v, 0, 9999, 1);
         if (v != *(volatile unsigned short *)AR_DANO) vs_poke(AR_DANO, 1, (unsigned int)v);
-        if (nuevo & PSP_CTRL_CIRCLE) {
-            int i, h = -1;
-            tr_anade(AR_DANO, 1, *(volatile unsigned short *)AR_DANO, "DANO ARMA");
-            for (i = 0; i < tr_n; i++) if (tr_t[i].a == AR_DANO && tr_t[i].t == 1) h = i;
-            if (h >= 0) { tr_t[h].on = !tr_t[h].on; tr_t[h].v = *(volatile unsigned short *)AR_DANO; }
-        }
     }
 }
 
@@ -427,32 +477,35 @@ static void ar_ui(Lienzo *l)
     int id = *(volatile unsigned short *)AR_ID, i, y;
     unsigned char *nm = ar_nombre(id);
     char t[16];
-    static const char *ET[5] = { "ATAQUE (PARCHE)", "VALOR FIJO", "ARMA EQUIPADA (ID)", "NOMBRE DEL ARMA", "ATAQUE MOSTRADO" };
+    static const char *ET[7] = { "ATAQUE (PARCHE)", "VALOR FIJO", "DANO REAL", "ARMA EQUIPADA (ID)", "NOMBRE DEL ARMA", "NOMBRE PROPIO", "ATAQUE MOSTRADO" };
     texto(l, 52, 34, "EDITOR DE ARMA", 1, RGB(255,200,70));
     if (ar_txt) {
         texto(l, 52, 56, "ESCRIBE EL NOMBRE (MISMO LARGO)", 1, RGB(235,230,215));
         for (i = 0; ar_buf[i]; i++) {
             char c[2]; c[0] = ar_buf[i]; c[1] = 0;
             if (i == ar_pos) rect(l, 52 + i * 9 - 1, 78, 9, 12, RGB(30,70,110));
-            texto(l, 52 + i * 9, 80, c, 1, i == ar_pos ? RGB(255,255,255) : RGB(220,215,200));
+            texto(l, 52 + i * 9, 80, c, 1, c[0] >= 'a' && c[0] <= 'z' ? RGB(110,220,255) : i == ar_pos ? RGB(255,255,255) : RGB(220,215,200));
         }
-        texto(l, 52, 120, "ARRIBA/ABAJO: LETRA  IZQ/DER: POSICION", 1, RGB(200,190,175));
-        texto(l, 52, 134, "CIRCULO: GUARDAR  CRUZ: CANCELAR", 1, RGB(200,190,175));
+        texto(l, 52, 104, "AZUL = MINUSCULA  BLANCO = MAYUSCULA", 1, RGB(110,220,255));
+        texto(l, 52, 124, "ARRIBA/ABAJO: LETRA  IZQ/DER: POSICION", 1, RGB(200,190,175));
+        texto(l, 52, 138, "L/R: MAYUSCULA O MINUSCULA", 1, RGB(200,190,175));
+        texto(l, 52, 152, "CIRCULO: GUARDAR  CRUZ: CANCELAR", 1, RGB(200,190,175));
         return;
     }
-    for (i = 0; i < 5; i++) {
-        y = 54 + i * 22;
-        if (i == ar_sel) rect(l, 50, y - 3, 380, 16, RGB(30,70,110));
+    for (i = 0; i < 7; i++) {
+        y = 52 + i * 18;
+        if (i == ar_sel) rect(l, 50, y - 3, 380, 15, RGB(30,70,110));
         texto(l, 56, y, ET[i], 1, i == ar_sel ? RGB(255,255,255) : RGB(200,190,175));
         if (i == 0) texto(l, 250, y, AR_MN[ar_modo], 1, RGB(255,215,120));
         else if (i == 1) { vd_dec(t, ar_fijo); texto(l, 250, y, t, 1, ar_modo == 5 ? RGB(255,215,120) : RGB(120,120,120)); }
-        else if (i == 2) { vd_dec(t, id); texto(l, 250, y, t, 1, RGB(255,215,120)); }
-        else if (i == 3) texto(l, 250, y, nm ? (const char *)nm : "(SOLO KATANAS)", 1, RGB(255,215,120));
+        else if (i == 2) { vd_dec(t, ar_dm); texto(l, 250, y, "X", 1, RGB(255,215,120)); texto(l, 262, y, t, 1, RGB(255,215,120)); texto(l, 310, y, ar_dm_on ? "ON" : "OFF", 1, ar_dm_on ? RGB(110,230,110) : RGB(230,110,110)); }
+        else if (i == 3) { vd_dec(t, id); texto(l, 250, y, t, 1, RGB(255,215,120)); }
+        else if (i == 4) texto(l, 250, y, nm ? (const char *)nm : "(SOLO KATANAS)", 1, RGB(255,215,120));
+        else if (i == 5) texto(l, 250, y, ar_nom_on ? "ON" : "OFF", 1, ar_nom_on ? RGB(110,230,110) : RGB(230,110,110));
         else { vd_dec(t, *(volatile unsigned short *)AR_DANO); texto(l, 250, y, t, 1, RGB(255,215,120)); }
     }
-    texto(l, 52, 170, "IZQ/DER CAMBIA  L/R VALOR FIJO +-50  CIRCULO EDITAR", 1, RGB(200,190,175));
-    texto(l, 52, 182, ar_sel == 0 ? "X2/X4/X8/X32 O FIJO: PARCHE DEL TRUCO ATTACK" : ar_sel == 2 ? "CAMBIA EL ARMA: ENTRA Y SAL DE LA MISION" : ar_sel == 4 ? "CIRCULO: FIJAR (PUEDE NO SUBIR EL DANO)" : "SE PRUEBA EN MISION", 1, RGB(150,200,150));
-    texto(l, 52, 194, "CRUZ: SALIR", 1, RGB(200,190,175));
+    texto(l, 52, 184, ar_sel == 0 ? "X2/X4/X8/X32/FIJO: PARCHE DEL TRUCO ATTACK (SOLO CAMBIA EL NUMERO MOSTRADO)" : ar_sel == 2 ? "IZQ/DER: MULTIPLICADOR  CIRCULO: ON/OFF  (DANO QUE SI HACES)" : ar_sel == 3 ? "CAMBIA EL ARMA: ENTRA Y SAL DE LA MISION" : ar_sel == 4 ? "CIRCULO: EDITAR EL NOMBRE" : ar_sel == 5 ? "CIRCULO: ON/OFF  VUELVE A PONER TU NOMBRE AL ABRIR" : "SE PRUEBA EN MISION", 1, RGB(150,200,150));
+    texto(l, 52, 198, "ARRIBA/ABAJO MOVER  CRUZ: SALIR Y GUARDAR", 1, RGB(200,190,175));
 }
 static void vs_ui(Lienzo *l)
 {
