@@ -162,6 +162,30 @@ static void comprar(int n)
     est.tienda_msg = "COMPRADO!";
 }
 
+static void gz_comprar(int n)                    /* tienda Gz: solo fuera de la mision */
+{
+    const Articulo *a = &ARTICULOS[n];
+    int k, tiene, hueco, cant, p;
+    hr_msg_t = 90;
+    if (est.en_caza || !bolsa_valida()) { hr_msg = "SOLO FUERA DE MISION"; return; }
+    k = ranura_de(a->id);
+    tiene = k >= 0 ? BOLSA_N(k) : 0;
+    hueco = a->pila - tiene;
+    if (hueco <= 0) { hr_msg = "NO PUEDES LLEVAR MAS"; return; }
+    cant = hueco < a->lote ? hueco : a->lote;
+    p = a->precio * cant / 20 + 1;
+    if (gz < p) { hr_msg = "NO TE ALCANZAN LOS GZ"; return; }
+    if (k >= 0) BOLSA_N(k) = BOLSA_N(k) + cant;
+    else {
+        for (k = 0; k < 24 && (BOLSA_ID(k) || BOLSA_N(k)); k++) ;
+        if (k == 24) { hr_msg = "MOCHILA LLENA"; return; }
+        BOLSA_ID(k) = a->id;
+        BOLSA_N(k) = cant;
+    }
+    gz_suma(-p);
+    hr_msg = "COMPRADO CON GZ!";
+}
+
 static void volcar(const char *ruta)
 {
     int f;
@@ -330,6 +354,14 @@ static void fin_caza(int captura)
         if (DINERO >= 0 && DINERO < 9990000) DINERO += 8000;
         dar_xp(est.gremio, 400);
         msg = "PREMIO ALFA: +8000 Z"; msg_t = 120;
+    }
+    {                                                    /* Gz: 10 base, mas segun el rango de la caza, +5 si es captura */
+        const char *rg = rango_caza(est.tiempo / 30, est.max_combo);
+        static char gzm[28]; char *q = gzm; const char *s = "+"; int g = 10 + (rg[0] == 'S' ? 40 : rg[0] == 'A' ? 25 : rg[0] == 'B' ? 15 : 5) + (captura ? 5 : 0);
+        gz_suma(g);
+        while (*s) *q++ = *s++;
+        q = numero(q, g); *q++ = ' '; *q++ = 'G'; *q++ = 'Z'; *q = 0;
+        if (msg_t <= 0) { msg = gzm; msg_t = 120; }
     }
     suma_s(S_CAZAS, 1);
     suma_s(captura ? S_CAPTURAS : S_ABATIDAS, 1);
@@ -3891,7 +3923,7 @@ int module_start(SceSize args, void *argp)
     cargar_ajustes();
     est.abajo = 1;
     cargar_records();
-    cargar_logros();
+    cargar_logros(); gz_cargar();
     cargar_usados();
     cargar_progreso();
     cargar_maestria();

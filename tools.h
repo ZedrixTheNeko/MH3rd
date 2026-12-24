@@ -17,6 +17,31 @@
 typedef struct { char id[24]; char nom[28]; char desc[60]; unsigned char tipo; char lista[100]; } Herr;
 static Herr hr_h[HR_MAXT];
 static int hr_nh = 0;
+
+/* ---- moneda propia: GZ (se gana al cazar; tienda fuera de la mision) ---- */
+static int gz = 0, gz_cur = 0;
+static void gz_comprar(int n);
+static int gz_precio(int n) { const Articulo *a = &ARTICULOS[n]; return a->precio * a->lote / 20 + 1; }
+static void gz_cargar(void)
+{
+    char b[16]; int f = sceIoOpen(RUTA "datos/gz.txt", PSP_O_RDONLY, 0777), r, i; gz = 0;
+    if (f < 0) return;
+    r = sceIoRead(f, b, 15); sceIoClose(f);
+    for (i = 0; i < r && b[i] >= '0' && b[i] <= '9' && gz < 100000000; i++) gz = gz * 10 + (b[i] - '0');
+}
+static void gz_guardar(void)
+{
+    char b[16]; int f, n = 0, v = gz, i;
+    char t[12];
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/gz.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    if (v <= 0) t[n++] = '0';
+    while (v > 0) { t[n++] = (char)('0' + v % 10); v /= 10; }
+    for (i = 0; i < n; i++) b[i] = t[n - 1 - i];
+    sceIoWrite(f, b, (unsigned int)n); sceIoClose(f);
+}
+static void gz_suma(int n) { gz += n; if (gz > 99999999) gz = 99999999; gz_guardar(); }
 static int hr_on = 0, hr_cur = 0, hr_vista = 0, hr_op = 0, hr_msg_t = 0;
 static const char *hr_msg = "";
 static unsigned int hr_marca = 0;                 /* la grabadora v2 la vacia: marca manual (L+R+START o menu) */
@@ -163,9 +188,11 @@ static void hr_escanear(void)
     fb_cadena(hr_h[2].desc, "VOLCADOS, SERIES Y BUSCADOR DE VALORES", 60); hr_h[2].tipo = 4; hr_h[2].lista[0] = 0;
     fb_cadena(hr_h[3].id, "forja", 24); fb_cadena(hr_h[3].nom, "FORJA DE ARMAS", 28);
     fb_cadena(hr_h[3].desc, "EDITA ARMAS CON VISTA PREVIA Y DANO REAL", 60); hr_h[3].tipo = 5; hr_h[3].lista[0] = 0;
-    hr_nh = 4;
+    fb_cadena(hr_h[4].id, "gz", 24); fb_cadena(hr_h[4].nom, "TIENDA GZ (FUERA DE MISION)", 28);
+    fb_cadena(hr_h[4].desc, "GASTA LAS MONEDAS GZ QUE GANAS AL CAZAR", 60); hr_h[4].tipo = 6; hr_h[4].lista[0] = 0;
+    hr_nh = 5;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6;
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -613,9 +640,16 @@ static void hr_entrada(unsigned int nuevo)
         return;
     }
     if ((hr_h[hr_cur].tipo == 4 || hr_h[hr_cur].tipo == 5) && vs_on) { vs_entrada(nuevo); return; }
+    if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
+        if (nuevo & PSP_CTRL_UP) gz_cur = (gz_cur + N_ART - 1) % N_ART;
+        if (nuevo & PSP_CTRL_DOWN) gz_cur = (gz_cur + 1) % N_ART;
+        if (nuevo & PSP_CTRL_CIRCLE) gz_comprar(gz_cur);
+        if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
+        return;
+    }
     {
         Herr *h = &hr_h[hr_cur];
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 4 ? 5 : h->tipo == 5 ? 3 : 2;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 4 ? 5 : h->tipo == 5 ? 4 : 2;
         if (nuevo & PSP_CTRL_UP) { if (hr_op > 0) hr_op--; }
         if (nuevo & PSP_CTRL_DOWN) { if (hr_op + 1 < nop) hr_op++; }
         if (nuevo & PSP_CTRL_CROSS) { hr_vista = 0; return; }
@@ -707,6 +741,23 @@ static void tools_ui(Lienzo *l)
         if (hr_cur < hr_nh) texto(l, 52, 214, hr_h[hr_cur].desc, 1, RGB(150,200,150));
         if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
         centrado(l, 240, "CIRCULO ABRIR  CRUZ CERRAR", 1, RGB(200,190,175));
+        return;
+    }
+    if (hr_h[hr_cur].tipo == 6) {
+        int top = gz_cur < 4 ? 0 : gz_cur > N_ART - 5 ? N_ART - 9 : gz_cur - 4, i;
+        char t[16];
+        texto(l, 52, 36, "TIENDA GZ", 1, RGB(255,200,70));
+        par(l, 52, 48, "TUS GZ ", gz, "");
+        for (i = 0; i < 9; i++) {
+            int n = top + i, y = 66 + i * 14;
+            if (n >= N_ART) break;
+            if (n == gz_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            texto(l, 60, y, ARTICULOS[n].nombre, 1, n == gz_cur ? RGB(255,255,255) : RGB(200,190,175));
+            vd_dec(t, (unsigned int)gz_precio(n)); texto(l, 250, y, t, 1, RGB(255,215,90)); texto(l, 290, y, "GZ", 1, RGB(255,215,90));
+        }
+        if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        texto(l, 52, 222, "SE GANAN CAZANDO. SOLO FUERA DE MISION", 1, RGB(150,200,150));
+        centrado(l, 240, "CIRCULO COMPRAR  CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
     {
