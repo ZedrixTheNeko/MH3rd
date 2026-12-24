@@ -134,6 +134,48 @@ static int ranura_de(int id)
     return -1;
 }
 
+/* BOTIN DE LA MISION: objetos que entraron a la bolsa durante la caceria (se muestra al terminar) */
+static short bt_ini[0x400], bt_ult[0x400];
+static int bt_act = 0, bt_t = 0, bt_n = 0, bt_id[6], bt_c[6], bt_f = 0, bt_off = 0;
+static void bt_lee(short *d)
+{
+    int k;
+    for (k = 0; k < 0x400; k++) d[k] = 0;
+    for (k = 0; k < 24; k++) { int id = BOLSA_ID(k); if (id > 0 && id < 0x400) d[id] += (short)BOLSA_N(k); }
+}
+static void botin_tick(void)
+{
+    if (est.en_caza && bolsa_valida()) {
+        bt_off = 0;
+        if (!bt_act) { bt_lee(bt_ini); bt_lee(bt_ult); bt_act = 1; bt_f = 0; bt_t = 0; }
+        else if (++bt_f >= 10) { bt_f = 0; bt_lee(bt_ult); }
+    } else if (bt_act && ++bt_off >= 90) {              /* 3 s fuera de la caceria: la mision termino */
+        int k;
+        bt_act = 0; bt_n = 0;
+        for (k = 1; k < 0x400 && bt_n < 6; k++)
+            if (bt_ult[k] > bt_ini[k]) { bt_id[bt_n] = k; bt_c[bt_n] = bt_ult[k] - bt_ini[k]; bt_n++; }
+        if (bt_n) bt_t = 420;
+    }
+}
+static void botin_ui(Lienzo *l)
+{
+    int i, k;
+    if (bt_t <= 0 || est.menu) return;
+    bt_t--;
+    rect(l, 129, 59, 222, 16 + bt_n * 12 + 8, RGB(200,170,90));
+    rect(l, 130, 60, 220, 14 + bt_n * 12 + 8, RGB(18,12,10));
+    centrado(l, 64, "BOTIN DE LA MISION", 1, RGB(255,205,60));
+    for (i = 0; i < bt_n; i++) {
+        char t[40], *q = t;
+        const char *nm = 0;
+        for (k = 0; k < N_ART; k++) if (ARTICULOS[k].id == bt_id[i]) { nm = ARTICULOS[k].nombre; break; }
+        if (nm) { while (*nm && q < t + 26) *q++ = *nm++; }
+        else { const char *o = "OBJETO "; while (*o) *q++ = *o++; q = numero(q, bt_id[i]); }
+        *q++ = ' '; *q++ = 'X'; q = numero(q, bt_c[i]); *q = 0;
+        texto(l, 140, 80 + i * 12, t, 1, RGB(235,230,215));
+    }
+}
+
 static void comprar(int n)
 {
     const Articulo *a = &ARTICULOS[n];
@@ -2647,6 +2689,7 @@ static void actualizar(void)
         }
     }
     est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
+    botin_tick();
     aplicar_mejoras();
     /* combate: desde el primer golpe hasta matar, salir o 2 minutos sin pegar */
     if (est.combate && (!est.en_caza || sceKernelGetSystemTimeLow() - t_combate > 120000000))
@@ -3229,7 +3272,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         if (est.en_caza && !est.menu && !est.resumen) globales(&l, &est);
         if (est.menu) { if (est.menu_caza) menu_caza(&l, &est); else menu(&l, &est); }
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
-        if (!est.menu) { cartel_dinero(&l, &est); aviso_logros(&l, &est); }
+        if (!est.menu) { cartel_dinero(&l, &est); aviso_logros(&l, &est); botin_ui(&l); }
         if (est.en_caza && !est.menu && !est.resumen) hud_jugador(&l, &est);
         if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
