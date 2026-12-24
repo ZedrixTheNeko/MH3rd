@@ -717,7 +717,7 @@ static void tools_ui(Lienzo *l)
         static const char *OPI[1] = { "ATRAS" };
         static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR / TRUCOS (CHEAT ENGINE)", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
         static const char *OPF[4] = { "EDITAR ARMA (VISTA PREVIA)", "NOMBRE, ATAQUE MOSTRADO, MULTIPLICADOR", "", "ATRAS" };
-        OPF[2] = fa_reub ? "ARMAS PROPIAS (KATANA): ACTIVAS" : fa_prop ? "ARMAS PROPIAS: ON (REINICIA EL JUEGO)" : "ARMAS PROPIAS (KATANA): APAGADAS";
+        OPF[2] = fa_reub ? "ARMAS PROPIAS: ACTIVAS" : fa_prop ? "ARMAS PROPIAS: ON (REINICIA EL JUEGO)" : "ARMAS PROPIAS: APAGADAS";
         const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : h->tipo == 4 ? OPV : h->tipo == 5 ? OPF : OPI;
         int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : h->tipo == 5 ? 4 : 1;
         if ((h->tipo == 4 || h->tipo == 5) && vs_on) { vs_ui(l); return; }

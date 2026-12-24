@@ -221,19 +221,18 @@ static void tr_cargar(void)
    +23 especial (botella hacha espada, disparo lanza pistola, notas cornamusa) */
 #define FA_FILO 0x08983060u     /* tabla de filo: 6 x u16 acumulados, 12 bytes por indice */
 #define FA_EQ   0x09F4FCE6u     /* arma equipada (u16); un byte antes va el tipo */
-#define FA_MAX  32
+#define FA_MAX  48
 #define FA_NT   9
 static const unsigned char FA_TIPO[FA_NT] = { 5, 6, 7, 8, 12, 13, 14, 16, 17 };            /* 12 = katana */
 static const unsigned int FA_BASE[FA_NT] = { 0x08997AA0u, 0x089953B0u, 0x08994054u, 0x0899669Cu, 0x08997138u, 0x08992F0Cu, 0x08995E14u, 0x08994A9Cu, 0x089936ECu };
 static const unsigned char FA_NF[FA_NT] = { 92, 95, 94, 97, 86, 72, 78, 83, 86 };            /* filas de cada tabla */
 typedef struct { int tipo, id, atq, rar, pre, filo, def, et, ev, st, sv, ran, afi, esp; unsigned char orig[28]; } FilaArma;
-#define FA_EXTRA 20                /* filas propias extra de la katana (ids 86..105) */
-#define FA_K0    86
+#define FA_EXTRA 20                /* filas propias extra por tipo (ids desde el numero original de filas) */
 static unsigned int fa_bv[FA_NT];  /* base actual (0 = la original del juego) */
 static unsigned char fa_nfv[FA_NT];
-static unsigned char fa_copia[(FA_K0 + FA_EXTRA) * 28 + 16] __attribute__((aligned(16)));
+static unsigned char fa_copia[FA_NT][(97 + FA_EXTRA) * 28 + 16] __attribute__((aligned(16)));
 static int fa_prop = 0, fa_reub = 0, fa_resto_n = 0;   /* propias activadas en archivo / tabla ya reubicada */
-static char fa_resto[700];                              /* lineas de armas propias guardadas mientras la reubicacion esta apagada */
+static char fa_resto[1400];                              /* lineas de armas propias guardadas mientras la reubicacion esta apagada */
 static FilaArma fa_e[FA_MAX], fa_d;
 static int fa_n = 0, fa_sel = 0, fa_ini = 0, fa_t = 0, fa_mx[FA_NT][5];       /* maximos observados: elemento, estado, filo, rareza, especial */
 
@@ -248,28 +247,42 @@ static int fa_ok(void)                         /* firma: campo +4 (no editable) 
            *(volatile unsigned short *)(fa_dir(12, 35) + 4) == 22;
 }
 static void ar_codigo(unsigned int a, unsigned int v);
-static const unsigned int FA_SITIOS[4][2] = { { 0x0885CD18u, 0x0885CD20u }, { 0x0885D2B0u, 0x0885D2B4u }, { 0x0885D560u, 0x0885D568u }, { 0x0885D830u, 0x0885D838u } };
-static int fa_sitio_ok(int k)                  /* lui r,0x0899 ; addiu r,r,0x7138 (tabla de katanas) */
+static const unsigned int FA_LUI[FA_NT][4] = {          /* por tipo: direccion del lui de cada uno de los 4 sitios (el addiu va 4 o 8 bytes despues) */
+    { 0x0885CC28u, 0x0885D1C0u, 0x0885D488u, 0x0885D758u }, { 0x0885CC50u, 0x0885D1E8u, 0x0885D4ACu, 0x0885D77Cu },
+    { 0x0885CC78u, 0x0885D210u, 0x0885D4D0u, 0x0885D7A0u }, { 0x0885CCA0u, 0x0885D238u, 0x0885D4F4u, 0x0885D7C4u },
+    { 0x0885CD18u, 0x0885D2B0u, 0x0885D560u, 0x0885D830u }, { 0x0885CD40u, 0x0885D2D8u, 0x0885D584u, 0x0885D854u },
+    { 0x0885CD68u, 0x0885D300u, 0x0885D5A8u, 0x0885D878u }, { 0x0885CD90u, 0x0885D328u, 0x0885D5CCu, 0x0885D89Cu },
+    { 0x0885CDB8u, 0x0885D350u, 0x0885D5F0u, 0x0885D8C0u } };
+static unsigned int fa_addiu(int t, int k) { return FA_LUI[t][k] + (k == 1 ? 4u : 8u); }
+static int fa_sitio_ok(int t, int k)           /* lui r,hi ; addiu r,r,lo con la direccion de la tabla original */
 {
-    unsigned int l = *(volatile unsigned int *)FA_SITIOS[k][0], a = *(volatile unsigned int *)FA_SITIOS[k][1];
-    return (l >> 26) == 0x0Fu && (l & 0xFFFFu) == ((FA_BASE[4] + 0x8000u) >> 16) && (a >> 26) == 9u &&
-           (a & 0xFFFFu) == (FA_BASE[4] & 0xFFFFu) && ((a >> 21) & 31u) == ((l >> 16) & 31u);
+    unsigned int l = *(volatile unsigned int *)FA_LUI[t][k], a = *(volatile unsigned int *)fa_addiu(t, k);
+    return (l >> 26) == 0x0Fu && (l & 0xFFFFu) == ((FA_BASE[t] + 0x8000u) >> 16) && (a >> 26) == 9u &&
+           (a & 0xFFFFu) == (FA_BASE[t] & 0xFFFFu) && ((a >> 21) & 31u) == ((l >> 16) & 31u);
 }
-static void fa_reubica(void)                   /* copia la tabla de katanas con filas extra y apunta el juego a la copia (las originales quedan intactas) */
+static void fa_reubica(void)                   /* copia cada tabla con filas extra y apunta el juego a la copia (las originales quedan intactas) */
 {
-    unsigned int n = (unsigned int)fa_copia, i, k;
+    unsigned int n, i, k, t;
     if (fa_reub || !fa_prop) return;
-    if (n < 0x08800000u || n + sizeof(fa_copia) >= 0x0C000000u) return;       /* debe estar en la RAM de usuario */
-    for (k = 0; k < 4; k++) if (!fa_sitio_ok((int)k)) return;                /* si algo no coincide no se toca nada */
-    for (i = 0; i < FA_K0 * 28u; i++) fa_copia[i] = *(volatile unsigned char *)(FA_BASE[4] + i);
-    for (k = 0; k < FA_EXTRA; k++) for (i = 0; i < 28u; i++) fa_copia[(FA_K0 + k) * 28u + i] = fa_copia[10u * 28u + i];   /* molde: katana de hierro */
-    sceKernelDcacheWritebackInvalidateRange((void *)n, sizeof(fa_copia));
-    for (k = 0; k < 4; k++) {
-        unsigned int l = *(volatile unsigned int *)FA_SITIOS[k][0], a = *(volatile unsigned int *)FA_SITIOS[k][1];
-        ar_codigo(FA_SITIOS[k][0], (l & 0xFFFF0000u) | (((n + 0x8000u) >> 16) & 0xFFFFu));
-        ar_codigo(FA_SITIOS[k][1], (a & 0xFFFF0000u) | (n & 0xFFFFu));
+    for (t = 0; t < FA_NT; t++) {
+        n = (unsigned int)fa_copia[t];
+        if (n < 0x08800000u || n + sizeof(fa_copia[0]) >= 0x0C000000u) return;     /* debe estar en la RAM de usuario */
+        for (k = 0; k < 4; k++) if (!fa_sitio_ok((int)t, (int)k)) return;          /* si algo no coincide no se toca nada */
     }
-    fa_bv[4] = n; fa_nfv[4] = FA_K0 + FA_EXTRA; fa_reub = 1;
+    for (t = 0; t < FA_NT; t++) {
+        unsigned char *c = fa_copia[t];
+        n = (unsigned int)c;
+        for (i = 0; i < FA_NF[t] * 28u; i++) c[i] = *(volatile unsigned char *)(FA_BASE[t] + i);
+        for (k = 0; k < FA_EXTRA; k++) for (i = 0; i < 28u; i++) c[(FA_NF[t] + k) * 28u + i] = c[10u * 28u + i];   /* molde: fila 10 del tipo */
+        sceKernelDcacheWritebackInvalidateRange((void *)n, sizeof(fa_copia[0]));
+        for (k = 0; k < 4; k++) {
+            unsigned int la = FA_LUI[t][k], aa = fa_addiu((int)t, (int)k), l = *(volatile unsigned int *)la, a = *(volatile unsigned int *)aa;
+            ar_codigo(la, (l & 0xFFFF0000u) | (((n + 0x8000u) >> 16) & 0xFFFFu));
+            ar_codigo(aa, (a & 0xFFFF0000u) | (n & 0xFFFFu));
+        }
+        fa_bv[t] = n; fa_nfv[t] = (unsigned char)(FA_NF[t] + FA_EXTRA);
+    }
+    fa_reub = 1;
 }
 static void fa_prop_lee(void)
 {
@@ -381,7 +394,7 @@ static void fa_cargar(void)                     /* lineas de 14 numeros; las de 
         if (b[i]) i++;
         if (c == 11) { for (k = 11; k > 0; k--) n[k] = n[k - 1]; n[0] = 12; c = 12; }
         if (c == 12) { n[12] = (int)*(volatile signed char *)(fa_dir(n[0], n[1] > 0 ? n[1] : 1) + 17) + 100; n[13] = *(volatile unsigned char *)(fa_dir(n[0], n[1] > 0 ? n[1] : 1) + 23); c = 14; }
-        if (c == 14 && !fa_reub && n[0] == 12 && n[1] >= FA_K0 && n[1] < FA_K0 + FA_EXTRA) {      /* arma propia con la reubicacion apagada: se conserva el texto */
+        if (c == 14 && !fa_reub && fa_ti(n[0]) >= 0 && n[1] >= FA_NF[fa_ti(n[0])] && n[1] < FA_NF[fa_ti(n[0])] + FA_EXTRA) {      /* arma propia con la reubicacion apagada: se conserva el texto */
             int len = i - ls;
             if (len > 0 && fa_resto_n + len + 1 < (int)sizeof(fa_resto)) {
                 for (j = 0; j < len; j++) fa_resto[fa_resto_n++] = b[ls + j];
@@ -916,7 +929,7 @@ static void fa_ui(Lienzo *l)
     texto(l, 52, 210, "ARRIBA/ABAJO FILA  IZQ/DER +-1  L/R +-10 (FILA 1: TIPO)", 1, RGB(200,190,175));
     texto(l, 52, 222, "CIRCULO: APLICAR  TRIANGULO: DESHACER", 1, RGB(200,190,175));
     texto(l, 52, 234, "CUADRADO: RESTAURAR  SELECT: EQUIPADA  START: EQUIPAR ESTA", 1, RGB(200,190,175));
-    texto(l, 52, 246, fa_reub ? "ARMAS PROPIAS: KATANA 86 A 105 (CRUZ: SALIR)" : "CRUZ: SALIR (NADA SE APLICA SIN CIRCULO)", 1, RGB(150,200,150));
+    texto(l, 52, 246, fa_reub ? "ARMAS PROPIAS: ID DESDE EL ULTIMO+1 (20 POR TIPO)" : "CRUZ: SALIR (NADA SE APLICA SIN CIRCULO)", 1, RGB(150,200,150));
 }
 static void vs_ui(Lienzo *l)
 {
