@@ -221,18 +221,21 @@ static void tr_cargar(void)
    +23 especial (botella hacha espada, disparo lanza pistola, notas cornamusa) */
 #define FA_FILO 0x08983060u     /* tabla de filo: 6 x u16 acumulados, 12 bytes por indice */
 #define FA_EQ   0x09F4FCE6u     /* arma equipada (u16); un byte antes va el tipo */
-#define FA_MAX  48
+#define FA_MAX  96
 #define FA_NT   9
 static const unsigned char FA_TIPO[FA_NT] = { 5, 6, 7, 8, 12, 13, 14, 16, 17 };            /* 12 = katana */
 static const unsigned int FA_BASE[FA_NT] = { 0x08997AA0u, 0x089953B0u, 0x08994054u, 0x0899669Cu, 0x08997138u, 0x08992F0Cu, 0x08995E14u, 0x08994A9Cu, 0x089936ECu };
 static const unsigned char FA_NF[FA_NT] = { 92, 95, 94, 97, 86, 72, 78, 83, 86 };            /* filas de cada tabla */
-typedef struct { int tipo, id, atq, rar, pre, filo, def, et, ev, st, sv, ran, afi, esp; unsigned char orig[28]; } FilaArma;
+typedef struct { int tipo, id, atq, rar, pre, filo, def, et, ev, st, sv, ran, afi, esp, prop; unsigned char orig[28]; } FilaArma;   /* prop = viene de datos/armas/ (no se guarda en filas.txt) */
 #define FA_EXTRA 20                /* filas propias extra por tipo (ids desde el numero original de filas) */
 static unsigned int fa_bv[FA_NT];  /* base actual (0 = la original del juego) */
 static unsigned char fa_nfv[FA_NT];
 static unsigned char fa_copia[FA_NT][(97 + FA_EXTRA) * 28 + 16] __attribute__((aligned(16)));
 static int fa_prop = 0, fa_reub = 0, fa_resto_n = 0;   /* propias activadas en archivo / tabla ya reubicada */
 static char fa_resto[1400];                              /* lineas de armas propias guardadas mientras la reubicacion esta apagada */
+static char fa_pnom[FA_NT][FA_EXTRA][24];               /* nombres de las armas propias (desde los archivos) */
+static unsigned int fa_lee_dir = 0;                      /* si no es 0, fa_lee lee de esa direccion (exportador) */
+static void fa_armas_inicio(void);
 static FilaArma fa_e[FA_MAX], fa_d;
 static int fa_n = 0, fa_sel = 0, fa_ini = 0, fa_t = 0, fa_mx[FA_NT][5];       /* maximos observados: elemento, estado, filo, rareza, especial */
 
@@ -305,7 +308,7 @@ static const char *fa_nombre(int tipo, int id)
     const unsigned char *p;
     int i = fa_ti(tipo), k;
     if (i < 0 || id < 0 || id > 200) return 0;
-    if (id >= FA_NF[i]) return "ARMA PROPIA";
+    if (id >= FA_NF[i]) return (id - FA_NF[i] < FA_EXTRA && fa_pnom[i][id - FA_NF[i]][0]) ? fa_pnom[i][id - FA_NF[i]] : "ARMA PROPIA";
     p = (const unsigned char *)FA_NOM[i];
     for (k = 0; k < id; k++) { int n = 0; while (*p && n < 60) { p++; n++; } if (n >= 60) return 0; p++; }
     return (*p >= 32 && *p < 127) ? (const char *)p : 0;
@@ -317,7 +320,7 @@ static void fa_lee(int tipo, int id, FilaArma *d)
     int i = fa_ti(tipo);
     if (i < 0) { tipo = 12; i = 4; }
     id = fa_cl(id, 1, fa_nf(i) - 1);
-    a = fa_dir(tipo, id);
+    a = fa_lee_dir ? fa_lee_dir : fa_dir(tipo, id);
     d->tipo = tipo; d->id = id;
     d->rar = *(volatile unsigned short *)(a + 6);
     d->pre = (int)*(volatile unsigned int *)(a + 8);
@@ -363,6 +366,7 @@ static void fa_guardar(void)
     if (f < 0) return;
     for (i = 0; i < fa_n; i++) {
         FilaArma *e = &fa_e[i];
+        if (e->prop) continue;
         hr_bn = 0;
         hr_bd(e->tipo); hr_bs(" "); hr_bd(e->id); hr_bs(" "); hr_bd(e->atq); hr_bs(" "); hr_bd(e->rar); hr_bs(" "); hr_bd(e->pre); hr_bs(" "); hr_bd(e->filo); hr_bs(" ");
         hr_bd(e->def); hr_bs(" "); hr_bd(e->et); hr_bs(" "); hr_bd(e->ev); hr_bs(" "); hr_bd(e->st); hr_bs(" "); hr_bd(e->sv); hr_bs(" "); hr_bd(e->ran); hr_bs(" "); hr_bd(e->afi + 100); hr_bs(" "); hr_bd(e->esp); hr_bs("\n");
@@ -404,7 +408,7 @@ static void fa_cargar(void)                     /* lineas de 14 numeros; las de 
         if (c == 14 && fa_ti(n[0]) >= 0 && n[1] >= 1 && n[1] < fa_nf(fa_ti(n[0]))) {
             FilaArma *e = &fa_e[fa_n++];
             for (j = 0; j < 28; j++) e->orig[j] = *(volatile unsigned char *)(fa_dir(n[0], n[1]) + j);   /* original, antes de tocar la fila */
-            e->tipo = n[0]; e->id = n[1]; e->atq = n[2]; e->rar = n[3]; e->pre = n[4]; e->filo = n[5]; e->def = n[6]; e->et = n[7]; e->ev = n[8]; e->st = n[9]; e->sv = n[10]; e->ran = n[11]; e->afi = n[12] - 100; e->esp = n[13];
+            e->prop = 0; e->tipo = n[0]; e->id = n[1]; e->atq = n[2]; e->rar = n[3]; e->pre = n[4]; e->filo = n[5]; e->def = n[6]; e->et = n[7]; e->ev = n[8]; e->st = n[9]; e->sv = n[10]; e->ran = n[11]; e->afi = n[12] - 100; e->esp = n[13];
             fa_limita(e);
         }
     }
@@ -433,6 +437,7 @@ static void fa_init(void)                       /* una sola vez, cuando la tabla
     }
     fa_reubica();
     fa_ini = 1;
+    fa_armas_inicio();
     fa_cargar();
 }
 static void fa_aplica(void)                     /* cada 3 s reescribe las filas editadas (por si el juego recarga la tabla) */
@@ -466,7 +471,7 @@ static void fa_aplicar_ui(void)
         e = &fa_e[fa_n++];
         for (j = 0; j < 28; j++) e->orig[j] = *(volatile unsigned char *)(fa_dir(fa_d.tipo, fa_d.id) + j);
     }
-    e->tipo = fa_d.tipo; e->id = fa_d.id; e->atq = fa_d.atq; e->rar = fa_d.rar; e->pre = fa_d.pre; e->filo = fa_d.filo; e->def = fa_d.def;
+    e->prop = 0; e->tipo = fa_d.tipo; e->id = fa_d.id; e->atq = fa_d.atq; e->rar = fa_d.rar; e->pre = fa_d.pre; e->filo = fa_d.filo; e->def = fa_d.def;
     e->et = fa_d.et; e->ev = fa_d.ev; e->st = fa_d.st; e->sv = fa_d.sv; e->ran = fa_d.ran; e->afi = fa_d.afi; e->esp = fa_d.esp;
     fa_pon(e);
     fa_guardar();

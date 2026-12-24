@@ -1,0 +1,138 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forja de armas - MHP3rd</title>
+<style>
+:root{--bg:#14141a;--card:#1f1f28;--card2:#272733;--ac:#d4552a;--ac2:#e8b04a;--tx:#ececf1;--mut:#9a9aab;--ok:#7fd49a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;font-size:14px;padding-bottom:60px}
+header{padding:14px 14px 6px}header h1{margin:0;font-size:19px;color:var(--ac2)}header p{margin:4px 0 0;color:var(--mut);font-size:12px}
+.card{background:var(--card);margin:10px;padding:12px;border-radius:12px}
+.card h2{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ac2)}
+button,.btn{display:inline-block;background:var(--ac);color:#fff;border:0;border-radius:9px;padding:10px 14px;margin:3px 4px 3px 0;font-size:13px;font-weight:600;cursor:pointer}
+button.s,.btn.s{background:#3a3a4a}button.d{background:#7a2a2a}button:disabled{opacity:.4}
+select,input[type=text],input[type=number]{width:100%;background:var(--bg);color:var(--tx);border:1px solid #3a3a4a;border-radius:8px;padding:9px;font-size:14px}
+.row{display:flex;gap:8px;align-items:center;margin:6px 0}.row label{flex:0 0 118px;color:var(--mut);font-size:12px}
+.row .v{flex:0 0 46px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;accent-color:var(--ac)}
+.grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:760px){.grid{grid-template-columns:1fr 1fr}}
+#prev{background:#0e0e13;border:1px solid #33334a;border-radius:12px;padding:14px}
+#prev .nm{font-size:18px;font-weight:700;color:#fff;min-height:24px}#prev .tp{color:var(--mut);font-size:12px;margin-bottom:8px}
+#prev .big{font-size:38px;font-weight:800;color:var(--ac2);line-height:1}
+.bar{height:12px;background:#000;border-radius:3px;position:relative;margin:8px 0;overflow:hidden}.bar i{position:absolute;top:0;height:100%}
+.pl{display:flex;justify-content:space-between;border-bottom:1px solid #2a2a38;padding:5px 0;font-size:13px}.pl b{color:#fff}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:2px solid var(--ac2);margin-right:4px}.dot.on{background:var(--ac2)}
+.lst .it{display:flex;align-items:center;gap:8px;background:var(--card2);border-radius:9px;padding:8px 10px;margin:5px 0}.lst .it span{flex:1}.lst .it small{color:var(--mut)}
+.msg{color:var(--ok);font-size:12px;margin:6px 0;min-height:16px;white-space:pre-wrap}.warn{color:#ff9a6b;font-size:12px}.sub{color:var(--mut);font-size:12px}
+</style></head><body>
+<header><h1>🗡️ Forja de armas — MHP3rd</h1><p>Crea armas propias con vista previa y expórtalas a <b>datos/armas/</b> del plugin. No sustituyen a las del juego.</p></header>
+
+<div class="card"><h2>1. Datos del juego</h2>
+<label class="btn s" for="fBase">Abrir armas_base.txt…</label><input id="fBase" type="file" accept=".txt" hidden>
+<div id="baseInfo" class="sub">Falta. El plugin lo crea solo en <b>datos/armas_base.txt</b> la primera vez (o en TOOLS → Forja → Exportar tablas).</div></div>
+
+<div id="main" hidden>
+<div class="card"><h2>2. Arma</h2>
+<div class="row"><label>Tipo</label><select id="tipo"></select></div>
+<div class="row"><label>Ranura propia</label><select id="slot"></select></div>
+<div class="row"><label>Copiar de</label><select id="molde"></select><button class="s" id="bMolde" style="margin-left:6px">Copiar</button></div>
+<div class="row"><label>Nombre</label><input id="nombre" type="text" maxlength="22" placeholder="MI KATANA"></div>
+<div class="sub">El nombre se ve en la Forja del plugin (el juego aún no lo muestra).</div></div>
+
+<div class="grid"><div class="card"><h2>3. Estadísticas</h2><div id="campos"></div><div class="warn" id="aviso"></div></div>
+<div class="card"><h2>Vista previa</h2><div id="prev"></div>
+<div style="margin-top:10px"><button id="bGuarda">💾 Guardar en la lista</button><button class="s" id="bExp1">📤 Exportar esta arma</button></div></div></div>
+
+<div class="card"><h2>4. Mis armas</h2><div id="lista" class="lst"></div>
+<button id="bExpT">📦 Exportar todas</button>
+<label class="btn s" for="fImp">Importar .txt…</label><input id="fImp" type="file" accept=".txt" multiple hidden>
+<h2 style="margin-top:14px">Dónde guardar</h2>
+<button class="s" id="bCarpeta">📁 Elegir carpeta…</button><span id="carp" class="sub"> sin carpeta: se descargan o preguntan dónde</span>
+<div class="sub" style="margin-top:6px">Elige la carpeta <b>PSP/PLUGINS/mhp3hud/datos/armas</b> de PPSSPP y exportar escribe directo allí. Si tu navegador no lo permite, se descarga cada archivo y tú los copias a esa carpeta.</div>
+<div id="msg" class="msg"></div></div>
+</div>
+
+<script>
+const TIPOS={5:'Espada pesada',6:'Espada y escudo',7:'Martillo',8:'Lanza',12:'Katana',13:'Hacha espada',14:'Lanza pistola',16:'Duales',17:'Cornamusa'};
+const ESPN={13:'Botella (tipo)',14:'Disparo (tipo)',17:'Notas (indice)'};
+const ELEM=['Ninguno','Fuego','Agua','Trueno','Dragón','Hielo (sin verificar)'],EST=['Ninguno','Veneno','Parálisis (?)','Sueño (?)'];
+const FCOL=['#dc3232','#f08220','#f0dc32','#5ac846','#4678eb','#f0f0f0'];
+const EXTRA=20;
+const $=i=>document.getElementById(i);
+let base={},filo={},mx={},nfil={},armas=[],cur=null,dirH=null,hay=false;
+const CAMPOS=[['atq','Ataque',1,999,1],['afi','Afinidad %',-100,100,5],['et','Elemento',0,0,1],['ev','Valor elemento',0,250,1],['st','Estado',0,0,1],['sv','Valor estado',0,250,1],['ran','Ranuras',0,3,1],['filo','Filo (índice)',0,0,1],['def','Defensa +',0,99,1],['rar','Rareza',0,0,1],['pre','Precio',0,200000,100],['esp','Especial',0,0,1]];
+function msg(t){$('msg').textContent=t}
+function parse(t){base={};filo={};mx={};
+ for(const ln of t.split(/\r?\n/)){if(!ln||ln[0]=='#')continue;
+  if(ln[0]=='F'&&ln[1]==' '){const n=ln.split(/\s+/).slice(1).map(Number);filo[n[0]]=n.slice(1);continue}
+  const [a,nm]=ln.split('|');const n=a.trim().split(/\s+/).map(Number);if(n.length<14||n.some(isNaN))continue;
+  const o={tipo:n[0],id:n[1],atq:n[2],rar:n[3],pre:n[4],filo:n[5],def:n[6],et:n[7],ev:n[8],st:n[9],sv:n[10],ran:n[11],afi:n[12]-100,esp:n[13],nombre:(nm||'').trim()};
+  (base[o.tipo]=base[o.tipo]||[]).push(o)}
+ for(const t in base){const m={et:0,st:0,filo:0,rar:0,esp:0};for(const o of base[t])for(const k in m)if(o[k]>m[k])m[k]=o[k];
+  m.et=Math.min(m.et,12);m.st=Math.min(m.st,12);m.filo=Math.min(m.filo,12);m.rar=Math.min(m.rar,11);m.esp=Math.min(m.esp,40);mx[t]=m;nfil[t]=base[t].length+1}
+ return Object.keys(base).length>0}
+function iniciar(t){
+ if(!parse(t)){$('baseInfo').textContent='Ese archivo no parece armas_base.txt';return false}
+ $('baseInfo').innerHTML='✔ '+Object.keys(base).length+' tipos, '+Object.values(base).reduce((a,b)=>a+b.length,0)+' armas leídas.';
+ $('main').hidden=false;
+ $('tipo').innerHTML=Object.keys(base).map(t=>`<option value="${t}">${TIPOS[t]||'Tipo '+t}</option>`).join('');
+ cambiaTipo();return true}
+function lim(k,v){const m=mx[cur.tipo];const r={et:[0,m.et],st:[0,m.st],filo:[0,m.filo],rar:[0,m.rar],esp:[0,m.esp]}[k];
+ const c=CAMPOS.find(c=>c[0]==k);const lo=r?r[0]:c[2],hi=r?r[1]:c[3];return Math.max(lo,Math.min(hi,Math.round(v)))}
+function moldeDe(tipo){return base[tipo].find(o=>o.id==10)||base[tipo][0]}
+function nuevo(tipo,slot){const m=moldeDe(tipo);return Object.assign({},m,{tipo:+tipo,slot:slot,nombre:''})}
+function cambiaTipo(){const t=+$('tipo').value;
+ $('slot').innerHTML=Array.from({length:EXTRA},(_,i)=>{const h=armas.find(a=>a.tipo==t&&a.slot==i+1);return `<option value="${i+1}">${i+1}${h?' — '+h.nombre:' (libre)'}</option>`}).join('');
+ $('molde').innerHTML=base[t].map(o=>`<option value="${o.id}">${o.id}. ${o.nombre||'arma '+o.id}</option>`).join('');
+ $('molde').value=10;cargaSlot()}
+function cargaSlot(){const t=+$('tipo').value,s=+$('slot').value;const h=armas.find(a=>a.tipo==t&&a.slot==s);cur=h?Object.assign({},h):nuevo(t,s);
+ $('nombre').value=cur.nombre;campos();dibuja()}
+function campos(){const m=mx[cur.tipo];let h='';
+ for(const [k,n,lo,hi,st] of CAMPOS){if(k=='esp'&&!ESPN[cur.tipo])continue;
+  const L={et:[0,m.et],st:[0,m.st],filo:[0,m.filo],rar:[0,m.rar],esp:[0,m.esp]}[k]||[lo,hi];
+  h+=`<div class="row"><label>${k=='esp'?ESPN[cur.tipo]:n}</label><input type="range" id="r_${k}" min="${L[0]}" max="${L[1]}" step="${st}" value="${cur[k]}"><span class="v" id="v_${k}"></span></div>`}
+ $('campos').innerHTML=h;
+ for(const [k] of CAMPOS){const r=$('r_'+k);if(r)r.oninput=()=>{cur[k]=+r.value;dibuja()}}}
+function txt(k,v){return k=='et'?ELEM[v]||('Elem '+v):k=='st'?EST[v]||('Estado '+v):k=='rar'?v+1:k=='pre'?Math.round(v*1.5):v}
+function dibuja(){const o=cur,m=moldeDe(o.tipo);
+ for(const [k] of CAMPOS){const e=$('v_'+k);if(e){const sm=(k=='et'||k=='st');e.textContent=sm?'':txt(k,o[k]);e.style.flex=sm?'0 0 130px':'0 0 46px';if(sm)e.textContent=txt(k,o[k])}}
+ const f=filo[o.filo]||[0,0,0,0,0,0];let p=0,b='';
+ f.forEach((c,i)=>{const x=Math.min(100,c*100/400);if(x>p){b+=`<i style="left:${p}%;width:${x-p}%;background:${FCOL[i]}"></i>`;p=x}});
+ const mult=Math.max(1,o.atq/Math.max(1,m.atq));
+ $('prev').innerHTML=`<div class="nm">${(o.nombre||'(SIN NOMBRE)').toUpperCase()}</div><div class="tp">${TIPOS[o.tipo]||o.tipo} · ranura propia ${o.slot}</div>
+ <div class="big">${o.atq}</div><div class="sub">ataque mostrado</div><div class="bar">${b}</div>
+ <div class="pl"><span>Ranuras</span><b>${[0,1,2].map(i=>`<span class="dot ${i<o.ran?'on':''}"></span>`).join('')}</b></div>
+ <div class="pl"><span>Afinidad</span><b>${o.afi>0?'+':''}${o.afi}%</b></div>
+ <div class="pl"><span>Elemento</span><b>${o.et?txt('et',o.et)+' '+o.ev:'—'}</b></div>
+ <div class="pl"><span>Estado</span><b>${o.st?txt('st',o.st)+' '+o.sv:'—'}</b></div>
+ <div class="pl"><span>Defensa</span><b>+${o.def}</b></div><div class="pl"><span>Rareza</span><b>${o.rar+1}</b></div>
+ <div class="pl"><span>Precio</span><b>${Math.round(o.pre*1.5)} z</b></div>
+ <div class="pl"><span>Daño real</span><b>×${mult.toFixed(2)}</b></div>
+ <div class="sub" style="margin-top:6px">El daño real es el ataque dividido por el de la katana-molde (${m.atq}).</div>`;
+ $('aviso').textContent=(o.et&&o.et==5?'Elemento 5 (hielo) sin verificar. ':'')+(o.st>1?'Estados 2 y 3 sin verificar.':'')}
+$('nombre').oninput=()=>{cur.nombre=$('nombre').value.toUpperCase().replace(/[^A-Z0-9 .+\-']/g,'');dibuja()};
+$('tipo').onchange=cambiaTipo;$('slot').onchange=cargaSlot;
+$('bMolde').onclick=()=>{const id=+$('molde').value,m=base[cur.tipo].find(o=>o.id==id);if(!m)return;const nm=cur.nombre;Object.assign(cur,m,{tipo:cur.tipo,slot:cur.slot,nombre:nm});delete cur.id;campos();dibuja()};
+function linea(o){return [o.tipo,o.slot,o.atq,o.rar,o.pre,o.filo,o.def,o.et,o.ev,o.st,o.sv,o.ran,o.afi+100,o.esp].join(' ')+' | '+(o.nombre||'')+'\n'}
+function fname(o){return 't'+o.tipo+'_s'+String(o.slot).padStart(2,'0')+'.txt'}
+function guarda(){for(const k in cur)if(typeof cur[k]=='number')cur[k]=Math.round(cur[k]);const i=armas.findIndex(a=>a.tipo==cur.tipo&&a.slot==cur.slot);const c=Object.assign({},cur);if(i>=0)armas[i]=c;else armas.push(c);
+ try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(e){}lista();const s=$('slot').value;cambiaTipo();$('slot').value=s;cargaSlot();msg('Guardada en la lista.')}
+$('bGuarda').onclick=guarda;
+function lista(){$('lista').innerHTML=armas.length?armas.map((a,i)=>`<div class="it"><span><b>${a.nombre||'(sin nombre)'}</b><br><small>${TIPOS[a.tipo]} · ranura ${a.slot} · ataque ${a.atq}</small></span><button class="s" data-e="${i}">Editar</button><button class="d" data-b="${i}">✕</button></div>`).join(''):'<div class="sub">Aún no hay armas. Edita una arriba y pulsa Guardar.</div>';
+ $('lista').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{const a=armas[+b.dataset.e];$('tipo').value=a.tipo;cambiaTipo();$('slot').value=a.slot;cargaSlot();scrollTo(0,0)});
+ $('lista').querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{armas.splice(+b.dataset.b,1);try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(e){}lista();cambiaTipo()})}
+async function escribe(o,modo){const n=fname(o),t=linea(o);
+ if(dirH){const fh=await dirH.getFileHandle(n,{create:true});const w=await fh.createWritable();await w.write(t);await w.close();return 'carpeta'}
+ if(modo=='uno'&&window.showSaveFilePicker){try{const fh=await showSaveFilePicker({suggestedName:n,types:[{description:'Arma',accept:{'text/plain':['.txt']}}]});const w=await fh.createWritable();await w.write(t);await w.close();return 'elegido'}catch(e){if(e.name=='AbortError')return 'cancel'}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));a.download=n;document.body.appendChild(a);a.click();a.remove();return 'descarga'}
+$('bExp1').onclick=async()=>{guarda();const r=await escribe(cur,'uno');if(r!='cancel')msg(r=='descarga'?'Descargado '+fname(cur)+'. Cópialo a datos/armas del plugin.':'Exportado '+fname(cur)+' ('+r+')')};
+$('bExpT').onclick=async()=>{if(!armas.length){msg('No hay armas guardadas.');return}let m='';for(const a of armas){m=await escribe(a,'todas')}msg('Exportadas '+armas.length+' armas ('+m+'). En el juego: TOOLS → Forja → Recargar armas.')};
+$('bCarpeta').onclick=async()=>{if(!window.showDirectoryPicker){msg('Tu navegador no deja elegir carpeta. Se descargarán los archivos.');return}try{dirH=await showDirectoryPicker({mode:'readwrite'});$('carp').textContent=' carpeta: '+dirH.name}catch(e){}};
+$('fImp').onchange=async e=>{let n=0;for(const f of e.target.files){const t=await f.text();const [a,nm]=t.split('|');const v=a.trim().split(/\s+/).map(Number);if(v.length<14||v.some(isNaN)||!base[v[0]])continue;
+ const o={tipo:v[0],slot:v[1],atq:v[2],rar:v[3],pre:v[4],filo:v[5],def:v[6],et:v[7],ev:v[8],st:v[9],sv:v[10],ran:v[11],afi:v[12]-100,esp:v[13],nombre:(nm||'').trim()};
+ const i=armas.findIndex(x=>x.tipo==o.tipo&&x.slot==o.slot);if(i>=0)armas[i]=o;else armas.push(o);n++}
+ try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(e){}lista();cambiaTipo();msg('Importadas '+n+' armas.')};
+let baseTxt='';
+$('fBase').onchange=async e=>{const f=e.target.files[0];if(!f)return;baseTxt=await f.text();if(iniciar(baseTxt)){try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(x){}}};
+try{const g=JSON.parse(localStorage.getItem('mh3forja')||'null');if(g&&g.base){armas=g.armas||[];baseTxt=g.base;iniciar(baseTxt);lista()}}catch(e){}
+lista();
+</script></body></html>

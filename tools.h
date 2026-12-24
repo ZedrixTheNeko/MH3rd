@@ -105,6 +105,119 @@ static int hr_slen(const char *s) { int n = 0; while (s[n]) n++; return n; }
 
 #include "volcador.h"
 
+/* ---------- armas propias desde archivos (datos/armas/*.txt) y exportador de tablas para el HTML ---------- */
+static int fa_parsea(const char *b, int *n, char *nom, int nl)   /* "tipo ranura atq rar pre filo def et ev st sv ran afi+100 esp|NOMBRE" */
+{
+    int c = 0, i = 0, k;
+    for (k = 0; k < 14; k++) n[k] = 0;
+    for (;;) {
+        while (b[i] == ' ') i++;
+        if (b[i] < '0' || b[i] > '9') break;
+        if (c < 14) { for (; b[i] >= '0' && b[i] <= '9'; i++) if (n[c] < 100000000) n[c] = n[c] * 10 + (b[i] - '0'); c++; }
+        else { while (b[i] >= '0' && b[i] <= '9') i++; }
+    }
+    nom[0] = 0;
+    if (b[i] == '|') {
+        k = 0; i++;
+        while (b[i] && b[i] != '\n' && b[i] != '\r' && k < nl - 1) {
+            unsigned char ch = (unsigned char)b[i++];
+            if (ch >= 'a' && ch <= 'z') ch -= 32;
+            if (ch >= 32 && ch < 127) nom[k++] = (char)ch;
+        }
+        nom[k] = 0;
+    }
+    return c;
+}
+static void fa_exporta(void)                    /* tablas originales de las armas para el HTML */
+{
+    int f, t, id, j, mxf = 0;
+    FilaArma d;
+    unsigned char buf[28];
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/armas_base.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    hr_bn = 0; hr_bs("# MH3 FORJA tipo id atq rar pre filo def et ev st sv ran afi+100 esp | nombre\n"); hr_bflush(f);
+    for (t = 0; t < FA_NT; t++) {
+        if (fa_mx[t][2] > mxf) mxf = fa_mx[t][2];
+        for (id = 1; id < FA_NF[t]; id++) {
+            unsigned int a = FA_BASE[t] - 4u + (unsigned int)id * 28u;
+            const char *nm;
+            for (j = 0; j < fa_n; j++) if (fa_e[j].tipo == FA_TIPO[t] && fa_e[j].id == id && !fa_reub) {   /* fila editada sin copia: usar su original */
+                int q; for (q = 0; q < 28; q++) buf[q] = fa_e[j].orig[q];
+                a = (unsigned int)buf;
+            }
+            fa_lee_dir = a; fa_lee(FA_TIPO[t], id, &d); fa_lee_dir = 0;
+            hr_bn = 0;
+            hr_bd((unsigned int)d.tipo); hr_bs(" "); hr_bd((unsigned int)d.id); hr_bs(" "); hr_bd((unsigned int)d.atq); hr_bs(" "); hr_bd((unsigned int)d.rar); hr_bs(" ");
+            hr_bd((unsigned int)d.pre); hr_bs(" "); hr_bd((unsigned int)d.filo); hr_bs(" "); hr_bd((unsigned int)d.def); hr_bs(" "); hr_bd((unsigned int)d.et); hr_bs(" ");
+            hr_bd((unsigned int)d.ev); hr_bs(" "); hr_bd((unsigned int)d.st); hr_bs(" "); hr_bd((unsigned int)d.sv); hr_bs(" "); hr_bd((unsigned int)d.ran); hr_bs(" ");
+            hr_bd((unsigned int)(d.afi + 100)); hr_bs(" "); hr_bd((unsigned int)d.esp);
+            nm = fa_nombre(FA_TIPO[t], id);
+            if (nm) { hr_bs(" | "); hr_bs(nm); }
+            hr_bs("\n"); hr_bflush(f);
+        }
+    }
+    for (id = 0; id <= mxf; id++) {                                 /* tabla de filo */
+        unsigned int a = FA_FILO + (unsigned int)id * 12u;
+        hr_bn = 0; hr_bs("F "); hr_bd((unsigned int)id);
+        for (j = 0; j < 6; j++) { hr_bs(" "); hr_bd(*(volatile unsigned short *)(a + (unsigned int)j * 2u)); }
+        hr_bs("\n"); hr_bflush(f);
+    }
+    sceIoClose(f);
+}
+static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una arma por archivo, en la ranura que dice el archivo */
+{
+    SceIoDirent e;
+    int d, nuevas = 0;
+    static char b[300];
+    if (!fa_reub) return;
+    d = sceIoDopen(RUTA "datos/armas");
+    if (d < 0) return;
+    for (;;) {
+        char ruta[96], nom[24], *p, *z = (char *)&e;
+        int j, f, r, c, ti, n[14], k = 0, id;
+        for (j = 0; j < (int)sizeof(e); j++) z[j] = 0;
+        if (sceIoDread(d, &e) <= 0) break;
+        p = e.d_name;
+        for (j = 0; p[j]; j++) ;
+        if (j < 5 || j > 60 || p[j - 4] != '.' || (p[j - 3] | 32) != 't' || (p[j - 2] | 32) != 'x' || (p[j - 1] | 32) != 't') continue;
+        { const char *pre = RUTA "datos/armas/"; while (*pre) ruta[k++] = *pre++; for (j = 0; p[j]; j++) ruta[k++] = p[j]; ruta[k] = 0; }
+        f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+        if (f < 0) continue;
+        r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+        if (r <= 0) continue;
+        b[r] = 0;
+        c = fa_parsea(b, n, nom, 24);
+        ti = fa_ti(n[0]);
+        if (c < 14 || ti < 0 || n[1] < 1 || n[1] > FA_EXTRA) continue;
+        id = FA_NF[ti] + n[1] - 1;
+        {
+            FilaArma *w = 0;
+            for (j = 0; j < fa_n; j++) if (fa_e[j].tipo == n[0] && fa_e[j].id == id) w = &fa_e[j];
+            if (!w) {
+                if (fa_n >= FA_MAX) continue;
+                w = &fa_e[fa_n++];
+                for (j = 0; j < 28; j++) w->orig[j] = *(volatile unsigned char *)(fa_dir(n[0], id) + j);   /* molde: de ahi sale el multiplicador de dano */
+            }
+            w->prop = 1; w->tipo = n[0]; w->id = id; w->atq = n[2]; w->rar = n[3]; w->pre = n[4]; w->filo = n[5]; w->def = n[6]; w->et = n[7]; w->ev = n[8];
+            w->st = n[9]; w->sv = n[10]; w->ran = n[11]; w->afi = n[12] - 100; w->esp = n[13];
+            fa_limita(w);
+            fa_pon(w);
+            for (j = 0; j < 24; j++) fa_pnom[ti][n[1] - 1][j] = nom[j];
+            nuevas++;
+        }
+    }
+    sceIoDclose(d);
+    if (nuevas) { hr_msg = "ARMAS PROPIAS CARGADAS"; hr_msg_t = 90; }
+}
+static void fa_armas_inicio(void)
+{
+    int f = sceIoOpen(RUTA "datos/armas_base.txt", PSP_O_RDONLY, 0777);
+    if (f >= 0) sceIoClose(f); else fa_exporta();
+    sceIoMkdir(RUTA "datos/armas", 0777);
+    fa_armas_carga();
+}
+
 /* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
 static void hr_texto(const char *p, const char *t, int overwrite)
 {
@@ -649,7 +762,7 @@ static void hr_entrada(unsigned int nuevo)
     }
     {
         Herr *h = &hr_h[hr_cur];
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 4 ? 5 : h->tipo == 5 ? 4 : 2;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 4 ? 5 : h->tipo == 5 ? 6 : 2;
         if (nuevo & PSP_CTRL_UP) { if (hr_op > 0) hr_op--; }
         if (nuevo & PSP_CTRL_DOWN) { if (hr_op + 1 < nop) hr_op++; }
         if (nuevo & PSP_CTRL_CROSS) { hr_vista = 0; return; }
@@ -683,6 +796,8 @@ static void hr_entrada(unsigned int nuevo)
             if (hr_op == 0) { vs_on = 1; vs_vista = 5; fa_abre(); }
             else if (hr_op == 1) { vs_on = 1; vs_vista = 4; }
             else if (hr_op == 2) { fa_init(); if (!fa_ini) fa_prop_lee(); fa_prop_cambia(); hr_msg = fa_prop ? "ON: REINICIA EL JUEGO Y ABRE LA FORJA" : "OFF: SE APLICA AL REINICIAR"; hr_msg_t = 120; }
+            else if (hr_op == 3) { fa_init(); if (fa_ini) { fa_exporta(); hr_msg = "EXPORTADO: datos/armas_base.txt"; } else hr_msg = "ENTRA A LA PARTIDA PRIMERO"; hr_msg_t = 120; }
+            else if (hr_op == 4) { if (fa_reub) { fa_armas_carga(); if (hr_msg_t <= 0) { hr_msg = "NO HAY ARMAS NUEVAS"; hr_msg_t = 90; } } else { hr_msg = "ACTIVA ARMAS PROPIAS Y REINICIA"; hr_msg_t = 120; } }
             else hr_vista = 0;
         } else hr_vista = 0;
     }
@@ -767,10 +882,10 @@ static void tools_ui(Lienzo *l)
         static const char *OPL[2] = { "EXTRAER LA LISTA", "ATRAS" };
         static const char *OPI[1] = { "ATRAS" };
         static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR / TRUCOS (CHEAT ENGINE)", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
-        static const char *OPF[4] = { "EDITAR ARMA (VISTA PREVIA)", "NOMBRE, ATAQUE MOSTRADO, MULTIPLICADOR", "", "ATRAS" };
+        static const char *OPF[6] = { "EDITAR ARMA (VISTA PREVIA)", "NOMBRE, ATAQUE MOSTRADO, MULTIPLICADOR", "", "EXPORTAR TABLAS PARA EL HTML", "RECARGAR ARMAS DE datos/armas", "ATRAS" };
         OPF[2] = fa_reub ? "ARMAS PROPIAS: ACTIVAS" : fa_prop ? "ARMAS PROPIAS: ON (REINICIA EL JUEGO)" : "ARMAS PROPIAS: APAGADAS";
         const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : h->tipo == 4 ? OPV : h->tipo == 5 ? OPF : OPI;
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : h->tipo == 5 ? 4 : 1;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : h->tipo == 5 ? 6 : 1;
         if ((h->tipo == 4 || h->tipo == 5) && vs_on) { vs_ui(l); return; }
         texto(l, 52, 40, h->nom, 1, RGB(255,200,70));
         texto(l, 52, 54, h->desc, 1, RGB(150,200,150));
