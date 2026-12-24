@@ -648,6 +648,7 @@ static void hr_entrada(unsigned int nuevo)
         } else if (h->tipo == 5) {
             if (hr_op == 0) { vs_on = 1; vs_vista = 5; fa_abre(); }
             else if (hr_op == 1) { vs_on = 1; vs_vista = 4; }
+            else if (hr_op == 2) { fa_init(); if (!fa_ini) fa_prop_lee(); fa_prop_cambia(); hr_msg = fa_prop ? "ON: REINICIA EL JUEGO Y ABRE LA FORJA" : "OFF: SE APLICA AL REINICIAR"; hr_msg_t = 120; }
             else hr_vista = 0;
         } else hr_vista = 0;
     }
@@ -715,9 +716,10 @@ static void tools_ui(Lienzo *l)
         static const char *OPL[2] = { "EXTRAER LA LISTA", "ATRAS" };
         static const char *OPI[1] = { "ATRAS" };
         static const char *OPV[5] = { "VOLCADO AHORA (CIERRA EL MENU)", "SERIE: 6 VOLCADOS CADA 5 SEG", "BUSCADOR / TRUCOS (CHEAT ENGINE)", "REINICIAR CADENA (PROXIMO COMPLETO)", "ATRAS" };
-        static const char *OPF[3] = { "EDITAR ARMA (VISTA PREVIA)", "NOMBRE, ATAQUE MOSTRADO, MULTIPLICADOR", "ATRAS" };
+        static const char *OPF[4] = { "EDITAR ARMA (VISTA PREVIA)", "NOMBRE, ATAQUE MOSTRADO, MULTIPLICADOR", "", "ATRAS" };
+        OPF[2] = fa_reub ? "ARMAS PROPIAS (KATANA): ACTIVAS" : fa_prop ? "ARMAS PROPIAS: ON (REINICIA EL JUEGO)" : "ARMAS PROPIAS (KATANA): APAGADAS";
         const char **op = h->tipo == 0 ? OPE : h->tipo == 1 ? OPG : h->tipo == 2 ? OPL : h->tipo == 4 ? OPV : h->tipo == 5 ? OPF : OPI;
-        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : h->tipo == 5 ? 3 : 1;
+        int nop = h->tipo == 0 ? 5 : h->tipo == 1 ? 3 : h->tipo == 2 ? 2 : h->tipo == 4 ? 5 : h->tipo == 5 ? 4 : 1;
         if ((h->tipo == 4 || h->tipo == 5) && vs_on) { vs_ui(l); return; }
         texto(l, 52, 40, h->nom, 1, RGB(255,200,70));
         texto(l, 52, 54, h->desc, 1, RGB(150,200,150));

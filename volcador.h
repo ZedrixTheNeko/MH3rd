@@ -227,16 +227,64 @@ static const unsigned char FA_TIPO[FA_NT] = { 5, 6, 7, 8, 12, 13, 14, 16, 17 }; 
 static const unsigned int FA_BASE[FA_NT] = { 0x08997AA0u, 0x089953B0u, 0x08994054u, 0x0899669Cu, 0x08997138u, 0x08992F0Cu, 0x08995E14u, 0x08994A9Cu, 0x089936ECu };
 static const unsigned char FA_NF[FA_NT] = { 92, 95, 94, 97, 86, 72, 78, 83, 86 };            /* filas de cada tabla */
 typedef struct { int tipo, id, atq, rar, pre, filo, def, et, ev, st, sv, ran, afi, esp; unsigned char orig[28]; } FilaArma;
+#define FA_EXTRA 20                /* filas propias extra de la katana (ids 86..105) */
+#define FA_K0    86
+static unsigned int fa_bv[FA_NT];  /* base actual (0 = la original del juego) */
+static unsigned char fa_nfv[FA_NT];
+static unsigned char fa_copia[(FA_K0 + FA_EXTRA) * 28 + 16] __attribute__((aligned(16)));
+static int fa_prop = 0, fa_reub = 0, fa_resto_n = 0;   /* propias activadas en archivo / tabla ya reubicada */
+static char fa_resto[700];                              /* lineas de armas propias guardadas mientras la reubicacion esta apagada */
 static FilaArma fa_e[FA_MAX], fa_d;
 static int fa_n = 0, fa_sel = 0, fa_ini = 0, fa_t = 0, fa_mx[FA_NT][5];       /* maximos observados: elemento, estado, filo, rareza, especial */
 
+static unsigned int fa_basev(int i) { return fa_bv[i] ? fa_bv[i] : FA_BASE[i]; }
+static int fa_nf(int i) { return fa_nfv[i] ? fa_nfv[i] : FA_NF[i]; }
 static int fa_ti(int tipo) { int i; for (i = 0; i < FA_NT; i++) if (FA_TIPO[i] == tipo) return i; return -1; }
-static unsigned int fa_dir(int tipo, int id) { int i = fa_ti(tipo); return FA_BASE[i < 0 ? 4 : i] - 4u + (unsigned int)id * 28u; }
+static unsigned int fa_dir(int tipo, int id) { int i = fa_ti(tipo); return fa_basev(i < 0 ? 4 : i) - 4u + (unsigned int)id * 28u; }
 static int fa_ok(void)                         /* firma: campo +4 (no editable) de 5 katanas conocidas */
 {
     return *(volatile unsigned short *)(fa_dir(12, 2) + 4) == 14 && *(volatile unsigned short *)(fa_dir(12, 10) + 4) == 34 &&
            *(volatile unsigned short *)(fa_dir(12, 40) + 4) == 24 && *(volatile unsigned short *)(fa_dir(12, 5) + 4) == 20 &&
            *(volatile unsigned short *)(fa_dir(12, 35) + 4) == 22;
+}
+static void ar_codigo(unsigned int a, unsigned int v);
+static const unsigned int FA_SITIOS[4][2] = { { 0x0885CD18u, 0x0885CD20u }, { 0x0885D2B0u, 0x0885D2B4u }, { 0x0885D560u, 0x0885D568u }, { 0x0885D830u, 0x0885D838u } };
+static int fa_sitio_ok(int k)                  /* lui r,0x0899 ; addiu r,r,0x7138 (tabla de katanas) */
+{
+    unsigned int l = *(volatile unsigned int *)FA_SITIOS[k][0], a = *(volatile unsigned int *)FA_SITIOS[k][1];
+    return (l >> 26) == 0x0Fu && (l & 0xFFFFu) == ((FA_BASE[4] + 0x8000u) >> 16) && (a >> 26) == 9u &&
+           (a & 0xFFFFu) == (FA_BASE[4] & 0xFFFFu) && ((a >> 21) & 31u) == ((l >> 16) & 31u);
+}
+static void fa_reubica(void)                   /* copia la tabla de katanas con filas extra y apunta el juego a la copia (las originales quedan intactas) */
+{
+    unsigned int n = (unsigned int)fa_copia, i, k;
+    if (fa_reub || !fa_prop) return;
+    if (n < 0x08800000u || n + sizeof(fa_copia) >= 0x0C000000u) return;       /* debe estar en la RAM de usuario */
+    for (k = 0; k < 4; k++) if (!fa_sitio_ok((int)k)) return;                /* si algo no coincide no se toca nada */
+    for (i = 0; i < FA_K0 * 28u; i++) fa_copia[i] = *(volatile unsigned char *)(FA_BASE[4] + i);
+    for (k = 0; k < FA_EXTRA; k++) for (i = 0; i < 28u; i++) fa_copia[(FA_K0 + k) * 28u + i] = fa_copia[10u * 28u + i];   /* molde: katana de hierro */
+    sceKernelDcacheWritebackInvalidateRange((void *)n, sizeof(fa_copia));
+    for (k = 0; k < 4; k++) {
+        unsigned int l = *(volatile unsigned int *)FA_SITIOS[k][0], a = *(volatile unsigned int *)FA_SITIOS[k][1];
+        ar_codigo(FA_SITIOS[k][0], (l & 0xFFFF0000u) | (((n + 0x8000u) >> 16) & 0xFFFFu));
+        ar_codigo(FA_SITIOS[k][1], (a & 0xFFFF0000u) | (n & 0xFFFFu));
+    }
+    fa_bv[4] = n; fa_nfv[4] = FA_K0 + FA_EXTRA; fa_reub = 1;
+}
+static void fa_prop_lee(void)
+{
+    char c = '0';
+    int f = sceIoOpen(RUTA "datos/propias.txt", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoRead(f, &c, 1); sceIoClose(f); }
+    fa_prop = (c == '1');
+}
+static void fa_prop_cambia(void)
+{
+    int f;
+    fa_prop = !fa_prop;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/propias.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { sceIoWrite(f, fa_prop ? "1" : "0", 1); sceIoClose(f); }
 }
 static const unsigned int FA_NOM[FA_NT] = { 0x08A63EFAu, 0x08A659C3u, 0x08A67408u, 0x08A68E41u, 0x08A6CC42u, 0x08A6E29Fu, 0x08A6F51Au, 0x08A71FB7u, 0x08A73444u };   /* tabla de nombres de cada tipo (id 0 = "Nada equipado") */
 static const char *fa_nombre(int tipo, int id)
@@ -244,6 +292,7 @@ static const char *fa_nombre(int tipo, int id)
     const unsigned char *p;
     int i = fa_ti(tipo), k;
     if (i < 0 || id < 0 || id > 200) return 0;
+    if (id >= FA_NF[i]) return "ARMA PROPIA";
     p = (const unsigned char *)FA_NOM[i];
     for (k = 0; k < id; k++) { int n = 0; while (*p && n < 60) { p++; n++; } if (n >= 60) return 0; p++; }
     return (*p >= 32 && *p < 127) ? (const char *)p : 0;
@@ -254,7 +303,7 @@ static void fa_lee(int tipo, int id, FilaArma *d)
     unsigned int a;
     int i = fa_ti(tipo);
     if (i < 0) { tipo = 12; i = 4; }
-    id = fa_cl(id, 1, FA_NF[i] - 1);
+    id = fa_cl(id, 1, fa_nf(i) - 1);
     a = fa_dir(tipo, id);
     d->tipo = tipo; d->id = id;
     d->rar = *(volatile unsigned short *)(a + 6);
@@ -306,17 +355,20 @@ static void fa_guardar(void)
         hr_bd(e->def); hr_bs(" "); hr_bd(e->et); hr_bs(" "); hr_bd(e->ev); hr_bs(" "); hr_bd(e->st); hr_bs(" "); hr_bd(e->sv); hr_bs(" "); hr_bd(e->ran); hr_bs(" "); hr_bd(e->afi + 100); hr_bs(" "); hr_bd(e->esp); hr_bs("\n");
         hr_bflush(f);
     }
+    if (!fa_reub && fa_resto_n > 0) sceIoWrite(f, fa_resto, (unsigned int)fa_resto_n);
     sceIoClose(f);
 }
 static void fa_cargar(void)                     /* lineas de 14 numeros; las de 12 no traen afinidad ni especial, las de 11 ademas son katanas (tipo 12) */
 {
     static char b[3800];
-    int f = sceIoOpen(RUTA "datos/filas.txt", PSP_O_RDONLY, 0777), r, i = 0, k, n[14], c, j;
+    int f = sceIoOpen(RUTA "datos/filas.txt", PSP_O_RDONLY, 0777), r, i = 0, k, n[14], c, j, ls;
     if (f < 0) return;
     r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
     if (r <= 0) return;
     b[r] = 0;
+    fa_resto_n = 0;
     while (b[i] && fa_n < FA_MAX) {
+        ls = i;
         for (k = 0; k < 14; k++) n[k] = 0;
         c = 0;
         for (;;) {
@@ -329,7 +381,14 @@ static void fa_cargar(void)                     /* lineas de 14 numeros; las de 
         if (b[i]) i++;
         if (c == 11) { for (k = 11; k > 0; k--) n[k] = n[k - 1]; n[0] = 12; c = 12; }
         if (c == 12) { n[12] = (int)*(volatile signed char *)(fa_dir(n[0], n[1] > 0 ? n[1] : 1) + 17) + 100; n[13] = *(volatile unsigned char *)(fa_dir(n[0], n[1] > 0 ? n[1] : 1) + 23); c = 14; }
-        if (c == 14 && fa_ti(n[0]) >= 0 && n[1] >= 1 && n[1] < FA_NF[fa_ti(n[0])]) {
+        if (c == 14 && !fa_reub && n[0] == 12 && n[1] >= FA_K0 && n[1] < FA_K0 + FA_EXTRA) {      /* arma propia con la reubicacion apagada: se conserva el texto */
+            int len = i - ls;
+            if (len > 0 && fa_resto_n + len + 1 < (int)sizeof(fa_resto)) {
+                for (j = 0; j < len; j++) fa_resto[fa_resto_n++] = b[ls + j];
+                if (fa_resto[fa_resto_n - 1] != '\n') fa_resto[fa_resto_n++] = '\n';
+            }
+        }
+        if (c == 14 && fa_ti(n[0]) >= 0 && n[1] >= 1 && n[1] < fa_nf(fa_ti(n[0]))) {
             FilaArma *e = &fa_e[fa_n++];
             for (j = 0; j < 28; j++) e->orig[j] = *(volatile unsigned char *)(fa_dir(n[0], n[1]) + j);   /* original, antes de tocar la fila */
             e->tipo = n[0]; e->id = n[1]; e->atq = n[2]; e->rar = n[3]; e->pre = n[4]; e->filo = n[5]; e->def = n[6]; e->et = n[7]; e->ev = n[8]; e->st = n[9]; e->sv = n[10]; e->ran = n[11]; e->afi = n[12] - 100; e->esp = n[13];
@@ -342,6 +401,7 @@ static void fa_init(void)                       /* una sola vez, cuando la tabla
     FilaArma t;
     int ti, id;
     if (fa_ini || !fa_ok()) return;
+    fa_prop_lee();
     for (ti = 0; ti < FA_NT; ti++) {
         fa_mx[ti][0] = fa_mx[ti][1] = fa_mx[ti][2] = fa_mx[ti][3] = fa_mx[ti][4] = 0;
         for (id = 1; id < FA_NF[ti]; id++) {
@@ -358,6 +418,7 @@ static void fa_init(void)                       /* una sola vez, cuando la tabla
         if (fa_mx[ti][3] > 11) fa_mx[ti][3] = 11;
         if (fa_mx[ti][4] > 40) fa_mx[ti][4] = 40;
     }
+    fa_reubica();
     fa_ini = 1;
     fa_cargar();
 }
@@ -618,6 +679,15 @@ static void fa_entrada(unsigned int nuevo)
     if (nuevo & PSP_CTRL_TRIANGLE) fa_lee(fa_d.tipo, fa_d.id, &fa_d);
     if (nuevo & PSP_CTRL_CIRCLE) fa_aplicar_ui();
     if (nuevo & PSP_CTRL_SQUARE) fa_restaura();
+    if (nuevo & PSP_CTRL_START) {
+        int i = fa_ti(fa_d.tipo);
+        if (i >= 0 && fa_d.id >= 1 && fa_d.id < fa_nf(i)) {
+            *(volatile unsigned char *)(FA_EQ - 1) = (unsigned char)fa_d.tipo;
+            *(volatile unsigned short *)FA_EQ = (unsigned short)fa_d.id;
+            sceKernelDcacheWritebackInvalidateRange((void *)(FA_EQ - 1), 4);
+            vs_aviso("EQUIPADA: ABRE Y CIERRA EL EQUIPO");
+        }
+    }
 }
 
 /* ---------- entrada ---------- */
@@ -845,8 +915,8 @@ static void fa_ui(Lienzo *l)
     }
     texto(l, 52, 210, "ARRIBA/ABAJO FILA  IZQ/DER +-1  L/R +-10 (FILA 1: TIPO)", 1, RGB(200,190,175));
     texto(l, 52, 222, "CIRCULO: APLICAR  TRIANGULO: DESHACER", 1, RGB(200,190,175));
-    texto(l, 52, 234, "CUADRADO: RESTAURAR ORIGINAL  SELECT: EQUIPADA", 1, RGB(200,190,175));
-    texto(l, 52, 246, "CRUZ: SALIR (NADA SE APLICA SIN CIRCULO)", 1, RGB(150,200,150));
+    texto(l, 52, 234, "CUADRADO: RESTAURAR  SELECT: EQUIPADA  START: EQUIPAR ESTA", 1, RGB(200,190,175));
+    texto(l, 52, 246, fa_reub ? "ARMAS PROPIAS: KATANA 86 A 105 (CRUZ: SALIR)" : "CRUZ: SALIR (NADA SE APLICA SIN CIRCULO)", 1, RGB(150,200,150));
 }
 static void vs_ui(Lienzo *l)
 {
