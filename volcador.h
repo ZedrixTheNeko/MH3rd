@@ -96,6 +96,8 @@ static void vs_poke(unsigned int a, int t, unsigned int v)
     if (t == 0) *(volatile unsigned char *)a = (unsigned char)v;
     else if (t == 1) *(volatile unsigned short *)a = (unsigned short)v;
     else *(volatile unsigned int *)a = v;
+    sceKernelDcacheWritebackInvalidateRange((void *)a, 4);
+    sceKernelIcacheInvalidateRange((void *)a, 4);
 }
 static unsigned int vs_valor(void)
 {
@@ -346,6 +348,7 @@ static void fa_aplica(void)                     /* cada 3 s reescribe las filas 
     if (++fa_t < 180) return;
     fa_t = 0;
     if (!fa_ini) { fa_init(); if (!fa_ini) { fa_t = 120; return; } }
+    if (!fa_ok()) return;                                           /* otra version o tabla cambiada: no escribir */
     for (i = 0; i < fa_n; i++) fa_pon(&fa_e[i]);
 }
 static void fa_abre(void)
@@ -548,7 +551,7 @@ static void ar_entrada(unsigned int nuevo)
     if (ar_sel == 0) ar_flecha(nuevo, &ar_modo, 0, 5, 1);
     else if (ar_sel == 1) { ar_flecha(nuevo, &ar_fijo, 1, 9999, 1); if (nuevo & PSP_CTRL_LTRIGGER) { ar_fijo -= 50; if (ar_fijo < 1) ar_fijo = 1; } if (nuevo & PSP_CTRL_RTRIGGER) { ar_fijo += 50; if (ar_fijo > 9999) ar_fijo = 9999; } }
     else if (ar_sel == 2) { ar_flecha(nuevo, &ar_dm, 1, 50, 1); if (nuevo & PSP_CTRL_CIRCLE) { ar_dm_on = !ar_dm_on; ar_guardar(); } }
-    else if (ar_sel == 3) { int v = id; ar_flecha(nuevo, &v, 0, 600, 1); if (v != id) vs_poke(AR_ID, 1, (unsigned int)v); }
+    else if (ar_sel == 3) { int v = id, ti = fa_ti(*(volatile unsigned char *)(AR_ID - 1)); ar_flecha(nuevo, &v, 1, ti >= 0 ? FA_NF[ti] - 1 : id, 1); if (v != id) vs_poke(AR_ID, 1, (unsigned int)v); }
     else if (ar_sel == 4) {
         if ((nuevo & PSP_CTRL_CIRCLE) && nm) {
             int n = ar_len(nm), c;
