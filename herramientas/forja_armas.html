@@ -40,7 +40,7 @@ input[type=range]{flex:1;accent-color:var(--ac)}
 
 <div class="grid"><div class="card"><h2>3. Estadísticas</h2><div id="campos"></div><div class="warn" id="aviso"></div></div>
 <div class="card"><h2>Vista previa</h2><div id="prev"></div>
-<div style="margin-top:10px"><button id="bGuarda">💾 Guardar en la lista</button><button class="s" id="bExp1">📤 Exportar esta arma</button></div></div></div>
+<div style="margin-top:10px"><button id="bGuarda">💾 Guardar en la lista</button><button class="s" id="bExp1">📤 Exportar esta arma</button><button class="s" id="bCod">🔗 Copiar código</button><button class="s" id="bPeg">📥 Pegar código</button></div></div></div>
 
 <div class="card"><h2>4. Mis armas</h2><div id="lista" class="lst"></div>
 <button id="bExpT">📦 Exportar todas</button>
@@ -132,6 +132,12 @@ $('fImp').onchange=async e=>{let n=0;for(const f of e.target.files){const t=awai
  const i=armas.findIndex(x=>x.tipo==o.tipo&&x.slot==o.slot);if(i>=0)armas[i]=o;else armas.push(o);n++}
  try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(e){}lista();cambiaTipo();msg('Importadas '+n+' armas.')};
 let baseTxt='';
+function cod(o){return 'MH3A:'+btoa(unescape(encodeURIComponent(linea(o).trim())))}
+function deCod(c){try{c=c.trim();if(c.indexOf('MH3A:')!=0)return null;const t=decodeURIComponent(escape(atob(c.slice(5))));const [a,nm]=t.split('|');const v=a.trim().split(/\s+/).map(Number);
+ if(v.length<14||v.some(isNaN)||!base[v[0]])return null;return {tipo:v[0],slot:v[1],atq:v[2],rar:v[3],pre:v[4],filo:v[5],def:v[6],et:v[7],ev:v[8],st:v[9],sv:v[10],ran:v[11],afi:v[12]-100,esp:v[13],nombre:(nm||'').trim()}}catch(e){return null}}
+$('bCod').onclick=async()=>{const c=cod(cur);try{await navigator.clipboard.writeText(c);msg('Código copiado. Pásalo a tu amigo por mensaje.')}catch(e){prompt('Copia este código:',c)}};
+$('bPeg').onclick=()=>{const c=prompt('Pega el código de arma (empieza con MH3A:)');if(!c)return;const o=deCod(c);if(!o){msg('Código no válido (¿cargaste armas_base.txt?).');return}
+ const i=armas.findIndex(x=>x.tipo==o.tipo&&x.slot==o.slot);if(i>=0)armas[i]=o;else armas.push(o);try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(e){}lista();cambiaTipo();msg('Arma importada en ranura '+o.slot+' de '+(TIPOS[o.tipo]||o.tipo)+'. Si esa ranura estaba ocupada, se reemplazó.')};
 $('fBase').onchange=async e=>{const f=e.target.files[0];if(!f)return;baseTxt=await f.text();if(iniciar(baseTxt)){try{localStorage.setItem('mh3forja',JSON.stringify({armas,base:baseTxt}))}catch(x){}}};
 try{const g=JSON.parse(localStorage.getItem('mh3forja')||'null');if(g&&g.base){armas=g.armas||[];baseTxt=g.base;iniciar(baseTxt);lista()}}catch(e){}
 lista();
