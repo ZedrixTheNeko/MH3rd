@@ -20,7 +20,19 @@ button.s,label.b.s{background:#3a3a46}input[type=text],input[type=number],select
 <label class="b s" for="f2">Importar OBJ / ZIP…</label><input id="f2" type="file" accept=".obj,.zip" style="display:none">
 <div style="margin-top:6px">Alinear con el donante <select id="aln" style="width:auto"><option value="1">Centrar (recomendado)</option><option value="2">Centrar y ajustar tamaño</option><option value="0">No tocar</option></select></div><div style="margin-top:6px"><label><input type="checkbox" id="aju" checked> Ajustar al hueco: si el modelo pesa demasiado, se simplifica solo hasta que quepa</label></div><div style="margin-top:6px"><label><input type="checkbox" id="smo" checked> Suavizar normales (recomendado: ahorra tamaño)</label></div><div style="margin-top:6px">Escala <input id="esc" type="number" step="0.1" value="1"> Ejes <input id="swp" type="text" value="xyz" style="width:55px"></div>
 <div class="sub" style="margin:4px 0 0">Ejes: orden de x,y,z del OBJ hacia el juego (el largo del arma es Z). Blender Y-arriba: <b>xzY</b> o <b>xZy</b>. Los objetos llamados mat0, mat1… eligen el material.</div>
-<div id="partes" class="sub"></div></div>
+<div id="partes" class="sub"></div>
+<div class="sub" style="margin:10px 0 4px"><b>🛠 Editor 3D</b> (estirar / girar el arma; ves el cambio al instante y «Aplicar» lo hornea en el modelo)</div>
+<div id="xfp">
+<div>Largo (Z) <input id="sz" type="range" min="0.3" max="3" step="0.01" value="1" style="width:55%"> <span id="vz">1.00</span></div>
+<div>Ancho (X) <input id="sx" type="range" min="0.3" max="3" step="0.01" value="1" style="width:55%"> <span id="vx">1.00</span></div>
+<div>Grosor (Y) <input id="sy" type="range" min="0.3" max="3" step="0.01" value="1" style="width:55%"> <span id="vy">1.00</span></div>
+<div><label><input type="checkbox" id="unif"> Escala uniforme (mueve Largo)</label></div>
+<div>Girar X <input id="rx" type="range" min="-180" max="180" step="1" value="0" style="width:55%"> <span id="vrx">0</span>°</div>
+<div>Girar Y <input id="ry" type="range" min="-180" max="180" step="1" value="0" style="width:55%"> <span id="vry">0</span>°</div>
+<div>Girar Z <input id="rz" type="range" min="-180" max="180" step="1" value="0" style="width:55%"> <span id="vrz">0</span>°</div>
+<div style="margin-top:6px"><button class="s" id="xAp">✔ Aplicar al modelo</button><button class="s" id="xRe">↺ Reiniciar</button><button class="s" id="xY90">Girar 90° Y</button><button class="s" id="xX90">Girar 90° X</button><button class="s" id="xFx">Espejo X</button></div>
+<div style="margin-top:6px"><label><input type="checkbox" id="vw"> Ver malla (wireframe)</label> <label><input type="checkbox" id="vnt"> Sin textura</label> <label><input type="checkbox" id="vfl"> Sombreado plano</label></div>
+</div></div>
 <div class="c"><h3>3. Texturas</h3><div id="texs" class="sub">Abre un .pac.</div>
 <label class="b s" for="f3">Reemplazar textura (PNG)…</label><input id="f3" type="file" accept="image/*" style="display:none">
 <select id="tsel" style="width:auto"></select>
@@ -224,11 +236,18 @@ let dr=false,lx=0,ly=0;cv.onpointerdown=e=>{dr=true;lx=e.clientX;ly=e.clientY;cv
 cv.onpointermove=e=>{if(!dr)return;yaw+=(e.clientX-lx)*.01;pit=Math.max(-1.4,Math.min(1.4,pit+(e.clientY-ly)*.01));lx=e.clientX;ly=e.clientY};
 cv.addEventListener('wheel',e=>{dist=Math.max(30,Math.min(3000,dist+e.deltaY*.5));e.preventDefault()},{passive:false});
 (function an(){requestAnimationFrame(an);cam.position.set(dist*Math.sin(yaw)*Math.cos(pit),cy+dist*Math.sin(pit),dist*Math.cos(yaw)*Math.cos(pit));cam.lookAt(0,cy,0);R.render(S,cam);})();
-function mostrar(ps){S.remove(grp);grp=new THREE.Group();let mn=1e9,mxz=-1e9;
- ps.forEach(m=>{const cp=document.getElementById('capa');if(cp&&cp.value!=='t'&&+cp.value!==(m.face|0))return;const pos=[],uv=[];for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;for(const i of t){const v=m.V[i];pos.push(v[0],v[2],-v[1]);mn=Math.min(mn,v[2]);mxz=Math.max(mxz,v[2]);const u=m.U[i]||[0,0];uv.push(u[0],u[1]);}}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
-  const tex=texCache[0];const mt=new THREE.MeshStandardMaterial({color:tex?0xffffff:0xaaaaaa,map:tex||null,side:THREE.DoubleSide});grp.add(new THREE.Mesh(g,mt));});
- S.add(grp);if(mxz>mn){cy=(mn+mxz)/2;dist=(mxz-mn)*1.6;}}
+let xf={s:[1,1,1],r:[0,0,0],fx:false},xfc=[0,0,0];
+function xfRot(v){let[x,y,z]=v;const[a,b,c]=xf.r.map(d=>d*Math.PI/180);let t;
+ t=y*Math.cos(a)-z*Math.sin(a);z=y*Math.sin(a)+z*Math.cos(a);y=t;
+ t=x*Math.cos(b)+z*Math.sin(b);z=-x*Math.sin(b)+z*Math.cos(b);x=t;
+ t=x*Math.cos(c)-y*Math.sin(c);y=x*Math.sin(c)+y*Math.cos(c);x=t;return[x,y,z];}
+function xfv(v){let q=[(v[0]-xfc[0])*xf.s[0]*(xf.fx?-1:1),(v[1]-xfc[1])*xf.s[1],(v[2]-xfc[2])*xf.s[2]];q=xfRot(q);return[q[0]+xfc[0],q[1]+xfc[1],q[2]+xfc[2]];}
+function xfId(){return xf.s.every(a=>a==1)&&xf.r.every(a=>a==0)&&!xf.fx;}
+function mostrar(ps,keep){S.remove(grp);grp=new THREE.Group();let mn=1e9,mxz=-1e9;
+ ps.forEach(m=>{const cp=document.getElementById('capa');if(cp&&cp.value!=='t'&&+cp.value!==(m.face|0))return;const pos=[],uv=[];for(const t0 of m.tris){const t=m.face?[t0[0],t0[2],t0[1]]:t0;for(const i of t){const v=xfId()?m.V[i]:xfv(m.V[i]);pos.push(v[0],v[2],-v[1]);mn=Math.min(mn,v[2]);mxz=Math.max(mxz,v[2]);const u=m.U[i]||[0,0];uv.push(u[0],u[1]);}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));if($('vfl')&&$('vfl').checked){const gg=g.toNonIndexed?g:g;}g.computeVertexNormals();
+  const tex=texCache[0];const nt=$('vnt')&&$('vnt').checked;const mt=new THREE.MeshStandardMaterial({color:(tex&&!nt)?0xffffff:0xaaaaaa,map:nt?null:(tex||null),side:THREE.DoubleSide,wireframe:!!($('vw')&&$('vw').checked),flatShading:!!($('vfl')&&$('vfl').checked)});grp.add(new THREE.Mesh(g,mt));});
+ S.add(grp);if(!keep&&mxz>mn){cy=(mn+mxz)/2;dist=(mxz-mn)*1.6;}}
 let texCache={};
 function texturas(){texCache={};$('texs').innerHTML='';$('tsel').innerHTML='';if(!tmh)return;let info;try{info=tmhInfo(tmh);}catch(e){$('texs').textContent='Sin textura legible';return;}
  info.forEach((bl,i)=>{const rgba=tmhDecode(tmh,bl);const o=document.createElement('option');o.value=i;o.textContent='#'+i+' '+bl.w+'x'+bl.h;$('tsel').appendChild(o);
@@ -282,4 +301,24 @@ $('f3').onchange=async e=>{const f=e.target.files[0];if(!f||!tmh)return st('Abre
  const im=await createImageBitmap(f);const c=document.createElement('canvas');c.width=bl.w;c.height=bl.h;const x=c.getContext('2d');x.drawImage(im,0,0,bl.w,bl.h);
  const rgba=x.getImageData(0,0,bl.w,bl.h).data;tmhOut=tmhEncode(tmhOut||tmh,bl,rgba);tmh=tmhOut;texturas();mostrar(parts);tamano();st('✅ Textura #'+i+' reemplazada');}catch(x){st('❌ '+x.message);}};
 $('bPac').onclick=()=>{if(!orig)return st('Abre un .pac primero');const out=armar();dl('e'+($('idh').value||'0000').toUpperCase()+'.pac',out);st('✅ Descargado ('+out.length+' bytes)');};
+/* ---- Editor 3D: estirar / girar ---- */
+function xfLeer(){let z=+$('sz').value;if($('unif').checked){$('sx').value=z;$('sy').value=z;}
+ xf.s=[+$('sx').value,+$('sy').value,z];xf.r=[+$('rx').value,+$('ry').value,+$('rz').value];
+ $('vx').textContent=xf.s[0].toFixed(2);$('vy').textContent=xf.s[1].toFixed(2);$('vz').textContent=z.toFixed(2);
+ $('vrx').textContent=xf.r[0];$('vry').textContent=xf.r[1];$('vrz').textContent=xf.r[2];
+ if(parts){xfc=(()=>{const b=bboxParts(parts);return[0,1,2].map(k=>(b.mn[k]+b.mx[k])/2);})();mostrar(parts,true);}}
+function xfReset(){xf={s:[1,1,1],r:[0,0,0],fx:false};['sx','sy','sz'].forEach(i=>$(i).value=1);['rx','ry','rz'].forEach(i=>$(i).value=0);xfLeer();}
+['sx','sy','sz','rx','ry','rz','unif'].forEach(i=>$(i).oninput=xfLeer);
+['vw','vnt','vfl'].forEach(i=>$(i).onchange=()=>{if(parts)mostrar(parts,true);});
+$('xRe').onclick=xfReset;
+$('xY90').onclick=()=>{$('ry').value=((+$('ry').value+90+180)%360)-180;xfLeer();};
+$('xX90').onclick=()=>{$('rx').value=((+$('rx').value+90+180)%360)-180;xfLeer();};
+$('xFx').onclick=()=>{xf.fx=!xf.fx;xfLeer();};
+$('xAp').onclick=async()=>{if(!parts||!orig)return st('Abre un .pac primero');if(xfId())return st('No hay cambios que aplicar');
+ try{const b=bboxParts(parts);xfc=[0,1,2].map(k=>(b.mn[k]+b.mx[k])/2);
+  const obj=readOBJ(toOBJ(parts),1,'xyz');obj.P=obj.P.map(xfv);const flip=xf.fx;
+  const ps=pacSplit(orig);const resto=pacBuild([new Uint8Array(0),ps[1],tmhOut||ps[2],...ps.slice(3)]).length,pres=cap-resto;
+  const r=buildPMOAjustado(ps[0],obj,pres,$('smo').checked,$('aju').checked);
+  pmoParts=r.pmo;parts=parsePMO(pmoParts).parts;xf={s:[1,1,1],r:[0,0,0],fx:false};['sx','sy','sz'].forEach(i=>$(i).value=1);['rx','ry','rz'].forEach(i=>$(i).value=0);xfLeer();
+  mostrar(parts);tamano();st('✅ Transformación aplicada'+(flip?' (espejo: revisa la cara de los triángulos)':''));}catch(x){st('❌ '+x.message);}};
 </script></body></html>
