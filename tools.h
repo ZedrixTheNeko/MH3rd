@@ -218,6 +218,88 @@ static void fa_armas_inicio(void)
     fa_armas_carga();
 }
 
+/* ---------- ARMAS PROPIAS: se compran con Gz y se equipan desde TOOLS ---------- */
+static int pr_k[FA_MAX], pr_n = 0, pr_cur = 0, pr_ok = 0;
+static void pr_cargar(void)
+{
+    static char b[1000]; int f, r, i = 0, v;
+    pr_n = 0; pr_ok = 1;
+    f = sceIoOpen(RUTA "datos/propias_compradas.txt", PSP_O_RDONLY, 0777);
+    if (f < 0) return;
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0;
+    while (b[i] && pr_n < FA_MAX) {
+        while (b[i] && (b[i] < '0' || b[i] > '9')) i++;
+        if (!b[i]) break;
+        for (v = 0; b[i] >= '0' && b[i] <= '9'; i++) if (v < 1000000) v = v * 10 + (b[i] - '0');
+        pr_k[pr_n++] = v;
+    }
+}
+static void pr_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/propias_compradas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    for (i = 0; i < pr_n; i++) { hr_bn = 0; hr_bd((unsigned int)pr_k[i]); hr_bs("\n"); hr_bflush(f); }
+    sceIoClose(f);
+}
+static int pr_tiene(const FilaArma *w) { int i, k = w->tipo * 1000 + w->id; for (i = 0; i < pr_n; i++) if (pr_k[i] == k) return 1; return 0; }
+static int pr_precio(const FilaArma *w) { return w->atq * w->atq / 200 + (w->rar + 1) * 10; }
+static int pr_lista(int *ix) { int i, n = 0; for (i = 0; i < fa_n; i++) if (fa_e[i].prop) ix[n++] = i; return n; }
+static void pr_equipa(const FilaArma *w)
+{
+    *(volatile unsigned char *)(FA_EQ - 1) = (unsigned char)w->tipo;
+    *(volatile unsigned short *)FA_EQ = (unsigned short)w->id;
+    sceKernelDcacheWritebackInvalidateRange((void *)(FA_EQ - 1), 4);
+}
+static void pr_entrada(unsigned int nuevo)
+{
+    int ix[FA_MAX], n;
+    if (!pr_ok) pr_cargar();
+    fa_init();
+    n = pr_lista(ix);
+    if (n == 0) { if (nuevo & PSP_CTRL_CROSS) hr_vista = 0; return; }
+    if (pr_cur >= n) pr_cur = n - 1;
+    if (nuevo & PSP_CTRL_UP) pr_cur = (pr_cur + n - 1) % n;
+    if (nuevo & PSP_CTRL_DOWN) pr_cur = (pr_cur + 1) % n;
+    if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
+    if (nuevo & PSP_CTRL_CIRCLE) {
+        FilaArma *w = &fa_e[ix[pr_cur]];
+        hr_msg_t = 120;
+        if (pr_tiene(w)) { pr_equipa(w); hr_msg = "EQUIPADA. CAMBIA DE ZONA PARA VERLA"; }
+        else if (gz < pr_precio(w)) hr_msg = "NO TE ALCANZAN LOS GZ";
+        else if (pr_n >= FA_MAX) hr_msg = "LISTA LLENA";
+        else { gz_suma(-pr_precio(w)); pr_k[pr_n++] = w->tipo * 1000 + w->id; pr_guardar(); hr_msg = "COMPRADA! PULSA CIRCULO PARA EQUIPAR"; }
+    }
+}
+static void pr_ui(Lienzo *l)
+{
+    int ix[FA_MAX], n, top, i;
+    char t[16];
+    if (!pr_ok) pr_cargar();
+    n = pr_lista(ix);
+    texto(l, 52, 36, "ARMAS PROPIAS", 1, RGB(255,200,70));
+    par(l, 52, 48, "TUS GZ ", gz, "");
+    if (n == 0) { texto(l, 52, 80, "NO HAY ARMAS. CREALAS EN EL HTML Y PON", 1, RGB(200,190,175)); texto(l, 52, 92, "LOS ARCHIVOS EN datos/armas", 1, RGB(200,190,175)); texto(l, 52, 104, "ACTIVA ARMAS PROPIAS EN LA FORJA", 1, RGB(200,190,175)); return; }
+    if (pr_cur >= n) pr_cur = n - 1;
+    top = pr_cur < 4 ? 0 : pr_cur - 4;
+    for (i = 0; i < 9; i++) {
+        int q = top + i, y = 66 + i * 14;
+        FilaArma *w;
+        if (q >= n) break;
+        w = &fa_e[ix[q]];
+        if (q == pr_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+        texto(l, 60, y, fa_nombre(w->tipo, w->id), 1, q == pr_cur ? RGB(255,255,255) : RGB(200,190,175));
+        if (pr_tiene(w)) texto(l, 290, y, "TUYA", 1, RGB(120,220,140));
+        else { vd_dec(t, (unsigned int)pr_precio(w)); texto(l, 290, y, t, 1, RGB(255,215,90)); texto(l, 330, y, "GZ", 1, RGB(255,215,90)); }
+    }
+    if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+    texto(l, 52, 222, "CIRCULO: COMPRAR / EQUIPAR", 1, RGB(150,200,150));
+    centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
+}
+
 /* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
 static void hr_texto(const char *p, const char *t, int overwrite)
 {
@@ -303,9 +385,11 @@ static void hr_escanear(void)
     fb_cadena(hr_h[3].desc, "EDITA ARMAS CON VISTA PREVIA Y DANO REAL", 60); hr_h[3].tipo = 5; hr_h[3].lista[0] = 0;
     fb_cadena(hr_h[4].id, "gz", 24); fb_cadena(hr_h[4].nom, "TIENDA GZ (FUERA DE MISION)", 28);
     fb_cadena(hr_h[4].desc, "GASTA LAS MONEDAS GZ QUE GANAS AL CAZAR", 60); hr_h[4].tipo = 6; hr_h[4].lista[0] = 0;
-    hr_nh = 5;
+    fb_cadena(hr_h[5].id, "propias", 24); fb_cadena(hr_h[5].nom, "ARMAS PROPIAS (GZ)", 28);
+    fb_cadena(hr_h[5].desc, "COMPRA Y EQUIPA TUS ARMAS CREADAS CON GZ", 60); hr_h[5].tipo = 7; hr_h[5].lista[0] = 0;
+    hr_nh = 6;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7;
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -753,6 +837,7 @@ static void hr_entrada(unsigned int nuevo)
         return;
     }
     if ((hr_h[hr_cur].tipo == 4 || hr_h[hr_cur].tipo == 5) && vs_on) { vs_entrada(nuevo); return; }
+    if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
         if (nuevo & PSP_CTRL_UP) gz_cur = (gz_cur + N_ART - 1) % N_ART;
         if (nuevo & PSP_CTRL_DOWN) gz_cur = (gz_cur + 1) % N_ART;
@@ -858,6 +943,7 @@ static void tools_ui(Lienzo *l)
         centrado(l, 240, "CIRCULO ABRIR  CRUZ CERRAR", 1, RGB(200,190,175));
         return;
     }
+    if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
     if (hr_h[hr_cur].tipo == 6) {
         int top = gz_cur < 4 ? 0 : gz_cur > N_ART - 5 ? N_ART - 9 : gz_cur - 4, i;
         char t[16];
