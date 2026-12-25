@@ -1058,10 +1058,62 @@ static void asesino_vida(void)
     hp_mult((est.a_fant > 0 || s_dash_f > 0 || est.a_humo > 0) ? 0 : 333);
 }
 
+/* SANADOR: aura vital (cura pasiva), Curacion, Cataplasma, Escudo vital y Bendicion (SELECT + TRI/CIR/CUAD/CRUZ) */
+static int san_cd[4], san_f = 0, san_cat = 0, san_esc = 0, san_bend = 0;
+static const int SAN_NV[4] = { 1, 5, 10, 20 }, SAN_CD[4] = { 1200, 1800, 2400, 7200 };
+static void san_cura(int pct)
+{
+    int mx = JUG_VIDA_MAX, v = JUG_VIDA > JUG_ROJA ? JUG_VIDA : JUG_ROJA;
+    if (JUG_VIDA <= 0 || mx <= 0) return;
+    v += mx * pct / 100; if (v > mx) v = mx;
+    JUG_VIDA = v; if (JUG_ROJA < v) JUG_ROJA = v;
+}
+static void sanador_hab(int k)
+{
+    int n = est.prog[G_SANADOR].nivel;
+    if (est.gremio != G_SANADOR || !est.en_caza) return;
+    if (n < SAN_NV[k]) { msg = "AUN NO DESBLOQUEADA"; msg_t = 45; return; }
+    if (san_cd[k] > 0) { msg = "EN RECARGA"; msg_t = 30; return; }
+    san_cd[k] = SAN_CD[k];
+    if (k == 0) { san_cura(30 + n); msg = "CURACION!"; est.flash = 6; }
+    else if (k == 1) { san_cat = 480; msg = "CATAPLASMA: CURA CONTINUA"; }
+    else if (k == 2) { san_esc = 420; msg = "ESCUDO VITAL: MITAD DE DANO"; est.flash = 6; }
+    else { san_cura(100); san_bend = 300; msg = "BENDICION! INVULNERABLE 5 S"; est.flash = 12; }
+    msg_t = 70;
+}
+static void sanador_tick(void)
+{
+    int k, n = est.prog[G_SANADOR].nivel;
+    if (est.gremio != G_SANADOR || !est.en_caza) { for (k = 0; k < 4; k++) san_cd[k] = 0; san_cat = san_esc = san_bend = san_f = 0; return; }
+    for (k = 0; k < 4; k++) if (san_cd[k] > 0) san_cd[k]--;
+    if (san_esc > 0) san_esc--;
+    if (san_bend > 0) san_bend--;
+    if (san_cat > 0) { san_cat--; if (san_cat % 12 == 0) san_cura(1); }                 /* ~5 % por segundo mientras dura... de la mitad: 1 % cada 12 cuadros */
+    if (++san_f >= 120) { san_f = 0; san_cura(n >= 20 ? 3 : n >= 10 ? 2 : 1); }        /* aura vital pasiva */
+}
+static void sanador_vida(void)
+{
+    sanador_tick();
+    if (est.en_caza) hp_mult(san_bend > 0 ? 0 : san_esc > 0 ? 128 : 256);
+}
+static void sanador_ui(Lienzo *l)
+{
+    static const char *const T[4] = { "TRI CURACION ", "CIR CATAPLASMA ", "CUA ESCUDO ", "X BENDICION " };
+    int k, n = est.prog[G_SANADOR].nivel;
+    if (est.gremio != G_SANADOR || !est.en_caza || est.menu || est.resumen) return;
+    for (k = 0; k < 4; k++) {
+        int y = 150 + k * 10;
+        if (n < SAN_NV[k]) { texto(l, 6, y, T[k], 1, RGB(110,110,120)); par(l, 120, y, "NV ", SAN_NV[k], ""); }
+        else if (san_cd[k] > 0) { texto(l, 6, y, T[k], 1, RGB(180,150,110)); par(l, 120, y, "", (san_cd[k] + 59) / 60, " S"); }
+        else { texto(l, 6, y, T[k], 1, RGB(130,230,150)); texto(l, 120, y, "LISTO", 1, RGB(130,230,150)); }
+    }
+}
+
 static void vigilar_vida(void)
 {
     int v, d, nueva;
     if (hp_ok && est.gremio != G_GUARDIAN && est.gremio != G_SAMURAI && est.gremio != G_ASESINO && est.gremio != G_LUCKY) hp_mult(256);
+    if (est.gremio == G_SANADOR) { sanador_vida(); return; }
     if (est.gremio == G_GUARDIAN) { guardian_vida(); return; }
     if (est.gremio == G_SAMURAI) { samurai_vida(); return; }
     if (est.gremio == G_ASESINO) { asesino_vida(); return; }
@@ -3317,6 +3369,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         else if (est.ver_valores && !est.resumen) valores(&l, &est);
         if (!est.menu) { cartel_dinero(&l, &est); aviso_logros(&l, &est); botin_ui(&l); }
         if (est.en_caza && !est.menu && !est.resumen) hud_jugador(&l, &est);
+        sanador_ui(&l);
         if (est.comio > 0 && !est.menu) efecto_cazador(&l, &est);
         if (est.subio > 0) { if (!est.menu) aviso_nivel(&l, &est); est.subio--; }
         if (msg_t > 0) { centrado(&l, 200, msg, 1, RGB(255,255,255)); msg_t--; }
@@ -3705,7 +3758,7 @@ static void botones(SceCtrlData *pad, int num)
                             for (k = 0; k < 5; k++) g->p[k] = 0;
                             prog_cambiado = 1;
                         }
-                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN || est.gremio == G_SAMURAI || est.gremio == G_ASESINO) &&
+                    } else if (paso > 0 && (c <= 2 || est.gremio == G_VAMPIRO || est.gremio == G_CAZADOR || est.gremio == G_GUARDIAN || est.gremio == G_SAMURAI || est.gremio == G_ASESINO || est.gremio == G_SANADOR) &&
                                puntos_libres(g) > 0 && g->p[c - 1] < PUNTOS_MAX) {
                         g->p[c - 1]++;
                         prog_cambiado = 1;
@@ -3754,6 +3807,19 @@ static void botones(SceCtrlData *pad, int num)
             } else if (nuevo & (PSP_CTRL_SQUARE | PSP_CTRL_SELECT)) grito_guardia();
             t_select = sceKernelGetSystemTimeLow();
             pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE);
+            pulsado = 0;
+            continue;
+        }
+        if (!est.menu && est.gremio == G_SANADOR && (b & PSP_CTRL_SELECT) &&
+            (b & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS))) {   /* curacion / cataplasma / escudo / bendicion */
+            if (nuevo & (PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS | PSP_CTRL_SELECT)) {
+                if (b & PSP_CTRL_TRIANGLE) sanador_hab(0);
+                else if (b & PSP_CTRL_CIRCLE) sanador_hab(1);
+                else if (b & PSP_CTRL_SQUARE) sanador_hab(2);
+                else sanador_hab(3);
+            }
+            t_select = sceKernelGetSystemTimeLow();
+            pad[i].Buttons &= ~(PSP_CTRL_TRIANGLE | PSP_CTRL_CIRCLE | PSP_CTRL_SQUARE | PSP_CTRL_CROSS);
             pulsado = 0;
             continue;
         }

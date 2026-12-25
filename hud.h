@@ -349,6 +349,7 @@ static const char *const GREMIOS[9] = { "NINGUNO", "CAZADOR", "GUARDIAN", "SANAD
 #define IMP_COSTE 50
 #define G_CAZADOR 1
 #define G_GUARDIAN 2
+#define G_SANADOR 3
 #define G_SAMURAI 4
 #define G_ASESINO 5
 #define G_LUCKY 6
