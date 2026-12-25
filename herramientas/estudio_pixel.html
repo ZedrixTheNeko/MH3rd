@@ -309,6 +309,11 @@ setPalette(PRESETS['DB32'].split(' '));toolsRender();tabsRender();
 (async()=>{let ok=false;try{const s=JSON.parse(localStorage.getItem('mh3pixel')||'null');if(s&&s.L){await cargaProj(s);ok=true}}catch(e){}
  if(!ok)nuevoDoc(64,64);resize();fit();render();tabRender();
  if(location.hash==='#test')selfTest()})();
+
+/* ---- puente con la Forja de armas (postMessage) ---- */
+window.addEventListener('message',e=>{const d=e.data||{};
+ if(d.mh==='get'){comp();const id=cctx.getImageData(0,0,W,H);parent.postMessage({mh:'sprite',w:W,h:H,rgba:id.data.buffer},'*',[id.data.buffer])}
+ else if(d.mh==='set'){nuevoDoc(d.w,d.h);layers[0].ctx.putImageData(new ImageData(new Uint8ClampedArray(d.rgba),d.w,d.h),0,0);comp();render();try{autosave()}catch(_){}}});
 /* ---------- autoprueba (#test): comprueba las herramientas y escribe el resultado en #res ---------- */
 function selfTest(){const R=[];const ok=(n,c)=>R.push((c?'OK ':'FALLA ')+n);
  try{nuevoDoc(16,16);const g=(x,y)=>L().ctx.getImageData(x,y,1,1).data;
