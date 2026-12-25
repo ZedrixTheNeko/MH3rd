@@ -338,6 +338,80 @@ static void pr_ui(Lienzo *l)
     centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
 }
 
+
+/* ---- BAUL (PRUEBA): añade un arma REAL del juego a la lista del baul para confirmar donde esta ----
+   Entradas de 12 bytes: [01 | tipo<<8 | id<<16][segunda][0]. Se busca la lista en RAM por su forma. */
+static int bx_t = 7, bx_id = 35, bx_n = 0;
+static unsigned int bx_ini = 0, bx_libre = 0;
+static const char *bx_msg = "";
+static const int BX_TIPOS[13] = { 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 };
+static int bx_ti = 2;
+static int bx_valida(unsigned int a)
+{
+    unsigned int w0 = *(volatile unsigned int *)a, w1 = *(volatile unsigned int *)(a + 4), w2 = *(volatile unsigned int *)(a + 8);
+    return w0 && (w0 & 0xFF) == 1 && w1 < 0x10000 && w2 == 0;
+}
+static void bx_busca(void)
+{
+    unsigned int a, mejor = 0; int mn = 0;
+    bx_ini = bx_libre = 0; bx_n = 0;
+    for (a = 0x09E00000u; a < 0x09FFB000u; a += 4) {
+        int n = 0;
+        unsigned int b = a;
+        while (b + 12 < 0x09FFC000u && bx_valida(b)) { n++; b += 12; }
+        if (n > mn) { mn = n; mejor = a; }
+        if (n > 1) a += (n - 1) * 12;
+    }
+    if (mn < 10) { bx_msg = "NO ENCUENTRO LA LISTA (ABRE EL BAUL Y VUELVE)"; return; }
+    bx_ini = mejor; bx_n = mn;
+    {
+        unsigned int b = mejor + mn * 12;
+        if (*(volatile unsigned int *)b == 0 && *(volatile unsigned int *)(b + 4) == 0 && *(volatile unsigned int *)(b + 8) == 0) bx_libre = b;
+    }
+    bx_msg = bx_libre ? "LISTA ENCONTRADA" : "LISTA SIN HUECO AL FINAL";
+}
+static void bx_entrada(unsigned int nuevo)
+{
+    if (nuevo & PSP_CTRL_UP) bx_ti = (bx_ti + 12) % 13;
+    if (nuevo & PSP_CTRL_DOWN) bx_ti = (bx_ti + 1) % 13;
+    bx_t = BX_TIPOS[bx_ti];
+    if (nuevo & PSP_CTRL_LEFT) { if (bx_id > 1) bx_id--; }
+    if (nuevo & PSP_CTRL_RIGHT) { if (bx_id < 250) bx_id++; }
+    if (nuevo & PSP_CTRL_TRIANGLE) bx_busca();
+    if (nuevo & PSP_CTRL_CIRCLE) {
+        unsigned int w0 = 1u | ((unsigned int)bx_t << 8) | ((unsigned int)bx_id << 16), b;
+        int dup = 0;
+        hr_msg_t = 150;
+        bx_busca();
+        if (!bx_ini) { hr_msg = bx_msg; return; }
+        for (b = bx_ini; b < bx_ini + bx_n * 12; b += 12) if (*(volatile unsigned int *)b == w0) dup = 1;
+        if (dup) hr_msg = "ESA ARMA YA ESTA EN LA LISTA";
+        else if (!bx_libre) hr_msg = "NO HAY HUECO LIBRE";
+        else {
+            *(volatile unsigned int *)(bx_libre + 4) = 0;
+            *(volatile unsigned int *)(bx_libre + 8) = 0;
+            *(volatile unsigned int *)bx_libre = w0;
+            hr_msg = "ANADIDA. ABRE EL BAUL EN LA CASA A VER SI SALE";
+            bx_busca();
+        }
+    }
+    if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
+}
+static void bx_ui(Lienzo *l)
+{
+    char t[16];
+    texto(l, 52, 36, "BAUL (PRUEBA)", 1, RGB(255,200,70));
+    texto(l, 52, 52, "ANADE UN ARMA REAL DEL JUEGO A LA LISTA DEL BAUL", 1, RGB(200,190,175));
+    par(l, 52, 78, "TIPO ", bx_t, "   (ARRIBA/ABAJO)");
+    par(l, 52, 92, "ARMA ", bx_id, "   (IZQ/DER)");
+    texto(l, 52, 106, fa_nombre(bx_t, bx_id), 1, RGB(255,255,255));
+    if (bx_ini) { vd_hex(t, bx_ini); texto(l, 52, 130, "LISTA EN ", 1, RGB(150,200,150)); texto(l, 112, 130, t, 1, RGB(255,255,255)); par(l, 52, 142, "ENTRADAS ", bx_n, ""); }
+    else texto(l, 52, 130, "LISTA SIN BUSCAR (TRIANGULO)", 1, RGB(200,190,175));
+    if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+    texto(l, 52, 222, "CIRCULO: ANADIR   TRIANGULO: BUSCAR LISTA", 1, RGB(150,200,150));
+    centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
+}
+
 /* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
 static void hr_texto(const char *p, const char *t, int overwrite)
 {
@@ -427,9 +501,11 @@ static void hr_escanear(void)
     fb_cadena(hr_h[5].desc, "COMPRA Y EQUIPA TUS ARMAS CREADAS CON GZ", 60); hr_h[5].tipo = 7; hr_h[5].lista[0] = 0;
     fb_cadena(hr_h[6].id, "dificultad", 24); fb_cadena(hr_h[6].nom, "DIFICULTAD", 28);
     fb_cadena(hr_h[6].desc, "MAS RIESGO, MAS GZ. ELIGE ANTES DE LA MISION", 60); hr_h[6].tipo = 8; hr_h[6].lista[0] = 0;
-    hr_nh = 7;
+    fb_cadena(hr_h[7].id, "baul", 24); fb_cadena(hr_h[7].nom, "BAUL (PRUEBA)", 28);
+    fb_cadena(hr_h[7].desc, "ANADE UN ARMA REAL AL BAUL PARA PROBAR", 60); hr_h[7].tipo = 9; hr_h[7].lista[0] = 0;
+    hr_nh = 8;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7; hr_h[6].tipo = 8;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7; hr_h[6].tipo = 8; hr_h[7].tipo = 9;
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -886,6 +962,7 @@ static void hr_entrada(unsigned int nuevo)
         if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
         return;
     }
+    if (hr_h[hr_cur].tipo == 9) { bx_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
         if (nuevo & PSP_CTRL_UP) gz_cur = (gz_cur + N_ART - 1) % N_ART;
@@ -1004,6 +1081,7 @@ static void tools_ui(Lienzo *l)
         centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
+    if (hr_h[hr_cur].tipo == 9) { bx_ui(l); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
     if (hr_h[hr_cur].tipo == 6) {
         int top = gz_cur < 4 ? 0 : gz_cur > N_ART - 5 ? N_ART - 9 : gz_cur - 4, i;
