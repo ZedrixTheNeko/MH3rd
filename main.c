@@ -157,6 +157,32 @@ static void botin_tick(void)
         if (bt_n) bt_t = 420;
     }
 }
+/* nombres de objetos del juego: cadenas UTF-8 seguidas; "Pocion" es el id 8 */
+#define NOM_OBJ_8 0x08A4E88Cu
+static int obj_nombre(int id, char *out, int n)
+{
+    const unsigned char *p = (const unsigned char *)NOM_OBJ_8;
+    int k, j = 0;
+    if (id < 8 || id > 0x3FF || p[0] != 'P' || p[1] != 'o' || p[2] != 'c' || p[3] != 'i') return 0;
+    for (k = 8; k < id; k++) {
+        int c = 0;
+        while (*p && c < 48) { p++; c++; }
+        if (*p) return 0;
+        p++;
+    }
+    while (*p && j < n - 1 && j < 40) {
+        unsigned char c = *p++;
+        if (c >= 'a' && c <= 'z') c -= 32;
+        if (c == 0xC3 && *p) {                         /* letras con tilde y enie -> sin tilde */
+            unsigned char d = *p++;
+            const char *m = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTSAAAAAAACEEEEIIIIDNOOOOO/OUUUUYTY";
+            if (d >= 0x80 && d <= 0xBF) c = (unsigned char)m[d - 0x80]; else continue;
+        }
+        if (c >= 32 && c < 127) out[j++] = (char)c;
+    }
+    out[j] = 0;
+    return j > 0;
+}
 static void botin_ui(Lienzo *l)
 {
     int i, k;
@@ -169,7 +195,9 @@ static void botin_ui(Lienzo *l)
         char t[40], *q = t;
         const char *nm = 0;
         for (k = 0; k < N_ART; k++) if (ARTICULOS[k].id == bt_id[i]) { nm = ARTICULOS[k].nombre; break; }
+        char on[44];
         if (nm) { while (*nm && q < t + 26) *q++ = *nm++; }
+        else if (obj_nombre(bt_id[i], on, 30)) { const char *o = on; while (*o && q < t + 26) *q++ = *o++; }
         else { const char *o = "OBJETO "; while (*o) *q++ = *o++; q = numero(q, bt_id[i]); }
         *q++ = ' '; *q++ = 'X'; q = numero(q, bt_c[i]); *q = 0;
         texto(l, 140, 80 + i * 12, t, 1, RGB(235,230,215));
