@@ -428,6 +428,8 @@ static void fin_caza(int captura)
     {                                                    /* Gz: 10 base, mas segun el rango de la caza, +5 si es captura */
         const char *rg = rango_caza(est.tiempo / 30, est.max_combo);
         static char gzm[28]; char *q = gzm; const char *s = "+"; int g = 10 + (rg[0] == 'S' ? 40 : rg[0] == 'A' ? 25 : rg[0] == 'B' ? 15 : 5) + (captura ? 5 : 0);
+        g = g * DIF_GZ[dif - 1] / 100; if (g < 1) g = 1;
+        dif_c[dif - 1]++; dif_guardar();
         gz_suma(g);
         while (*s) *q++ = *s++;
         q = numero(q, g); *q++ = ' '; *q++ = 'G'; *q++ = 'Z'; *q = 0;
@@ -992,7 +994,7 @@ static volatile unsigned int hp_dat[4] __attribute__((aligned(16))) = { 256, 0, 
 static unsigned int hp_stub[32] __attribute__((aligned(64)));
 static int hp_ok = 0;
 
-static void hp_mult(int m256) { if (hp_ok) hp_dat[0] = m256 < 0 ? 0 : m256 * (est.alfa_on ? 384 : 256) / 256; }   /* el alfa pega 50% mas */
+static void hp_mult(int m256) { if (hp_ok) hp_dat[0] = m256 < 0 ? 0 : m256 * (est.alfa_on ? 384 : 256) / 256 * DIF_DANO[dif - 1] / 100; }   /* el alfa pega 50% mas */
 static unsigned int hp_hits(void) { return hp_dat[2]; }
 static int hp_last(void) { return (int)hp_dat[1]; }
 
@@ -2991,6 +2993,19 @@ static void actualizar(void)
             *(volatile short *)(m + 0x246) = hp;
         }
     }
+    {   /* DIFICULTAD: vida efectiva del monstruo (si sube, se le devuelve parte del golpe; si baja, se le suma) */
+        int f = DIF_HP[dif - 1];
+        if (f != 100 && dmg > 0 && hp > 1 && est.en_caza && golpe_propio(ahora)) {
+            if (f > 100) {
+                int back = dmg - dmg * 100 / f, mx = leer16(m + 0x288);
+                if (back > 0) { hp += back; if (hp > mx) hp = mx; *(volatile short *)(m + 0x246) = hp; }
+            } else {
+                int extra = dmg * (10000 / f - 100) / 100;
+                if (extra >= hp) extra = hp - 1;
+                if (extra > 0) { hp -= extra; dmg += extra; *(volatile short *)(m + 0x246) = hp; }
+            }
+        }
+    }
     est.hp = hp;
     if (dmg > 0) {
         if (golpe_propio(ahora)) golpe_cazador(dmg);
@@ -3994,7 +4009,7 @@ int module_start(SceSize args, void *argp)
     cargar_ajustes();
     est.abajo = 1;
     cargar_records();
-    cargar_logros(); gz_cargar();
+    cargar_logros(); gz_cargar(); dif_cargar();
     cargar_usados();
     cargar_progreso();
     cargar_maestria();

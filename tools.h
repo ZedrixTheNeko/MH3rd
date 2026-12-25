@@ -41,6 +41,44 @@ static void gz_guardar(void)
     for (i = 0; i < n; i++) b[i] = t[n - 1 - i];
     sceIoWrite(f, b, (unsigned int)n); sceIoClose(f);
 }
+/* ---- DIFICULTAD (1 facil .. 5 infernal): vida y dano del monstruo, y Gz ganados ---- */
+static int dif = 2, dif_c[5];
+static const int DIF_HP[5] = { 80, 100, 150, 200, 300 }, DIF_DANO[5] = { 70, 100, 140, 190, 260 }, DIF_GZ[5] = { 50, 100, 150, 250, 400 };
+static const char *const DIF_NOM[5] = { "FACIL", "NORMAL", "DIFICIL", "EXTREMO", "INFERNAL" };
+static int dif_num(char *b, int n, int v)
+{
+    char t[12]; int k = 0, i;
+    if (v <= 0) t[k++] = '0';
+    while (v > 0 && k < 11) { t[k++] = (char)('0' + v % 10); v /= 10; }
+    for (i = 0; i < k; i++) b[n++] = t[k - 1 - i];
+    return n;
+}
+static void dif_guardar(void)
+{
+    char b[80]; int f, i, n;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/dificultad.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    n = dif_num(b, 0, dif);
+    for (i = 0; i < 5; i++) { b[n++] = ' '; n = dif_num(b, n, dif_c[i]); }
+    b[n++] = '\n';
+    sceIoWrite(f, b, (unsigned int)n); sceIoClose(f);
+}
+static void dif_cargar(void)
+{
+    char b[80]; int f, r, i = 0, k, v;
+    f = sceIoOpen(RUTA "datos/dificultad.txt", PSP_O_RDONLY, 0777);
+    if (f < 0) return;
+    r = sceIoRead(f, b, 79); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0;
+    for (k = 0; k < 6; k++) {
+        while (b[i] && (b[i] < '0' || b[i] > '9')) i++;
+        if (!b[i]) break;
+        for (v = 0; b[i] >= '0' && b[i] <= '9'; i++) if (v < 1000000) v = v * 10 + (b[i] - '0');
+        if (k == 0) dif = v < 1 ? 1 : v > 5 ? 5 : v; else dif_c[k - 1] = v;
+    }
+}
 static void gz_suma(int n) { gz += n; if (gz > 99999999) gz = 99999999; gz_guardar(); }
 static int hr_on = 0, hr_cur = 0, hr_vista = 0, hr_op = 0, hr_msg_t = 0;
 static const char *hr_msg = "";
@@ -387,9 +425,11 @@ static void hr_escanear(void)
     fb_cadena(hr_h[4].desc, "GASTA LAS MONEDAS GZ QUE GANAS AL CAZAR", 60); hr_h[4].tipo = 6; hr_h[4].lista[0] = 0;
     fb_cadena(hr_h[5].id, "propias", 24); fb_cadena(hr_h[5].nom, "ARMAS PROPIAS (GZ)", 28);
     fb_cadena(hr_h[5].desc, "COMPRA Y EQUIPA TUS ARMAS CREADAS CON GZ", 60); hr_h[5].tipo = 7; hr_h[5].lista[0] = 0;
-    hr_nh = 6;
+    fb_cadena(hr_h[6].id, "dificultad", 24); fb_cadena(hr_h[6].nom, "DIFICULTAD", 28);
+    fb_cadena(hr_h[6].desc, "MAS RIESGO, MAS GZ. ELIGE ANTES DE LA MISION", 60); hr_h[6].tipo = 8; hr_h[6].lista[0] = 0;
+    hr_nh = 7;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7; hr_h[6].tipo = 8;
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -837,6 +877,15 @@ static void hr_entrada(unsigned int nuevo)
         return;
     }
     if ((hr_h[hr_cur].tipo == 4 || hr_h[hr_cur].tipo == 5) && vs_on) { vs_entrada(nuevo); return; }
+    if (hr_h[hr_cur].tipo == 8) {
+        if ((nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT)) && !est.en_caza) {
+            dif += (nuevo & PSP_CTRL_RIGHT) ? 1 : -1;
+            if (dif < 1) dif = 1; if (dif > 5) dif = 5;
+            dif_guardar();
+        }
+        if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
+        return;
+    }
     if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
         if (nuevo & PSP_CTRL_UP) gz_cur = (gz_cur + N_ART - 1) % N_ART;
@@ -941,6 +990,18 @@ static void tools_ui(Lienzo *l)
         if (hr_cur < hr_nh) texto(l, 52, 214, hr_h[hr_cur].desc, 1, RGB(150,200,150));
         if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
         centrado(l, 240, "CIRCULO ABRIR  CRUZ CERRAR", 1, RGB(200,190,175));
+        return;
+    }
+    if (hr_h[hr_cur].tipo == 8) {
+        int i;
+        texto(l, 52, 36, "DIFICULTAD", 1, RGB(255,200,70));
+        centrado(l, 56, DIF_NOM[dif - 1], 3, RGB(255,120 + 20 * (5 - dif), 60));
+        par(l, 52, 92, "VIDA DEL MONSTRUO: ", DIF_HP[dif - 1], " %");
+        par(l, 52, 104, "DANO QUE RECIBES: ", DIF_DANO[dif - 1], " %");
+        par(l, 52, 116, "GZ GANADOS: ", DIF_GZ[dif - 1], " %");
+        for (i = 0; i < 5; i++) { texto(l, 52 + i * 78, 142, DIF_NOM[i], 1, i == dif - 1 ? RGB(255,255,255) : RGB(150,150,160)); par(l, 52 + i * 78, 154, "CAZAS ", dif_c[i], ""); }
+        texto(l, 52, 190, est.en_caza ? "NO SE PUEDE CAMBIAR EN MISION" : "IZQUIERDA / DERECHA: CAMBIAR", 1, RGB(150,200,150));
+        centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
     if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
