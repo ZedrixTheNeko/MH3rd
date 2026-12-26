@@ -21,6 +21,10 @@ static int hr_nh = 0;
 /* ---- moneda propia: GZ (se gana al cazar; tienda fuera de la mision) ---- */
 static int gz = 0, gz_cur = 0;
 static void gz_comprar(int n);
+static int obj_nombre(int id, char *out, int n);
+static void go_comprar(void);
+static int go_precio(int id);
+static int go_on = 0, go_id = 8, go_q = 1;       /* catalogo de TODOS los objetos (TRIANGULO en la tienda) */
 static int gz_precio(int n) { const Articulo *a = &ARTICULOS[n]; return a->precio * a->lote / 20 + 1; }
 static void gz_cargar(void)
 {
@@ -965,9 +969,20 @@ static void hr_entrada(unsigned int nuevo)
     if (hr_h[hr_cur].tipo == 9) { bx_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
+        if (nuevo & PSP_CTRL_TRIANGLE) go_on = !go_on;
+        if (go_on) {
+            if (nuevo & PSP_CTRL_UP) { go_id--; if (go_id < 8) go_id = 0x2FF; }
+            if (nuevo & PSP_CTRL_DOWN) { go_id++; if (go_id > 0x2FF) go_id = 8; }
+            if (nuevo & PSP_CTRL_LTRIGGER) { go_id -= 20; if (go_id < 8) go_id += 0x2F8; }
+            if (nuevo & PSP_CTRL_RTRIGGER) { go_id += 20; if (go_id > 0x2FF) go_id -= 0x2F8; }
+            if (nuevo & PSP_CTRL_LEFT) { go_q -= (go_q > 10) ? 10 : 1; if (go_q < 1) go_q = 1; }
+            if (nuevo & PSP_CTRL_RIGHT) { go_q += (go_q >= 10) ? 10 : 1; if (go_q > 99) go_q = 99; }
+            if (nuevo & PSP_CTRL_CIRCLE) go_comprar();
+        } else {
         if (nuevo & PSP_CTRL_UP) gz_cur = (gz_cur + N_ART - 1) % N_ART;
         if (nuevo & PSP_CTRL_DOWN) gz_cur = (gz_cur + 1) % N_ART;
         if (nuevo & PSP_CTRL_CIRCLE) gz_comprar(gz_cur);
+        }
         if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
         return;
     }
@@ -1083,6 +1098,27 @@ static void tools_ui(Lienzo *l)
     }
     if (hr_h[hr_cur].tipo == 9) { bx_ui(l); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
+    if (hr_h[hr_cur].tipo == 6 && go_on) {
+        int i;
+        char t[16], nm[44];
+        texto(l, 52, 36, "CATALOGO DE OBJETOS", 1, RGB(255,200,70));
+        par(l, 52, 48, "TUS GZ ", gz, "");
+        for (i = -3; i <= 3; i++) {
+            int id = go_id + i, y = 100 + (i + 3) * 14;
+            if (id < 8 || id > 0x2FF) continue;
+            if (i == 0) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            if (!obj_nombre(id, nm, 40)) { nm[0] = '?'; nm[1] = '?'; nm[2] = '?'; nm[3] = 0; }
+            vd_dec(t, (unsigned int)id); texto(l, 56, y, t, 1, RGB(150,150,160));
+            texto(l, 92, y, nm, 1, i == 0 ? RGB(255,255,255) : RGB(200,190,175));
+            if (i == 0) { vd_dec(t, (unsigned int)go_precio(id)); texto(l, 330, y, t, 1, RGB(255,215,90)); texto(l, 372, y, "GZ", 1, RGB(255,215,90)); }
+        }
+        par(l, 52, 60, "CANTIDAD ", go_q, "");
+        par(l, 52, 72, "TOTAL ", go_precio(go_id) * go_q, " GZ");
+        if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        texto(l, 52, 222, "L/R SALTA 20  IZQ/DER CANTIDAD  TRIANGULO LISTA CORTA", 1, RGB(150,200,150));
+        centrado(l, 240, "CIRCULO COMPRAR  CRUZ ATRAS", 1, RGB(200,190,175));
+        return;
+    }
     if (hr_h[hr_cur].tipo == 6) {
         int top = gz_cur < 4 ? 0 : gz_cur > N_ART - 5 ? N_ART - 9 : gz_cur - 4, i;
         char t[16];

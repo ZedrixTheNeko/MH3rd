@@ -256,6 +256,53 @@ static void gz_comprar(int n)                    /* tienda Gz: solo fuera de la 
     hr_msg = "COMPRADO CON GZ!";
 }
 
+/* precio en Gz de un objeto del catalogo: datos/precios.txt ("id precio" por linea) o 150 por defecto */
+static int go_precio(int id)
+{
+    static char b[2048]; static int ld = 0, n = 0;
+    int i = 0, v;
+    if (!ld) {
+        int f = sceIoOpen(RUTA "datos/precios.txt", PSP_O_RDONLY, 0777);
+        ld = 1;
+        if (f >= 0) { n = sceIoRead(f, b, 2047); sceIoClose(f); if (n < 0) n = 0; }
+    }
+    while (i < n) {
+        int a = 0, p = 0;
+        while (i < n && b[i] >= '0' && b[i] <= '9') a = a * 10 + (b[i++] - '0');
+        while (i < n && b[i] == ' ') i++;
+        while (i < n && b[i] >= '0' && b[i] <= '9') p = p * 10 + (b[i++] - '0');
+        while (i < n && b[i] != '\n') i++;
+        i++;
+        if (a == id && p > 0) return p;
+    }
+    v = 150;
+    return v;
+}
+static void go_comprar(void)                      /* catalogo completo: solo fuera de la mision */
+{
+    char nm[44];
+    int k, tiene, hueco, cant, p;
+    hr_msg_t = 90;
+    if (est.en_caza || !bolsa_valida()) { hr_msg = "SOLO FUERA DE MISION"; return; }
+    if (!obj_nombre(go_id, nm, 40)) { hr_msg = "OBJETO NO DISPONIBLE"; return; }
+    k = ranura_de(go_id);
+    tiene = k >= 0 ? BOLSA_N(k) : 0;
+    hueco = 99 - tiene;
+    if (hueco <= 0) { hr_msg = "NO PUEDES LLEVAR MAS"; return; }
+    cant = go_q < hueco ? go_q : hueco;
+    p = go_precio(go_id) * cant;
+    if (gz < p) { hr_msg = "NO TE ALCANZAN LOS GZ"; return; }
+    if (k >= 0) BOLSA_N(k) = BOLSA_N(k) + cant;
+    else {
+        for (k = 0; k < 24 && (BOLSA_ID(k) || BOLSA_N(k)); k++) ;
+        if (k == 24) { hr_msg = "MOCHILA LLENA"; return; }
+        BOLSA_ID(k) = go_id;
+        BOLSA_N(k) = cant;
+    }
+    gz_suma(-p);
+    hr_msg = "COMPRADO CON GZ!";
+}
+
 static void volcar(const char *ruta)
 {
     int f;
