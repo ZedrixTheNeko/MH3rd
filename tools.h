@@ -521,6 +521,7 @@ static void am_ui(Lienzo *l)
             texto(l, 60, y, nm ? nm : "?", 1, id == am_cur ? RGB(255,255,255) : RGB(200,190,175));
             vd_dec(t, (unsigned int)o.atq); texto(l, 250, y, t, 1, RGB(235,230,215));
             if (o.et) texto(l, 290, y, fa_net(o.et, 0), 1, RGB(240,160,80));
+            if (w && va_nivel(tipo, id) > 0) { vd_dec(t, (unsigned int)va_nivel(tipo, id)); texto(l, 330, y, "NV", 1, RGB(120,200,255)); texto(l, 346, y, t, 1, RGB(120,200,255)); }
             if (w) { if (pr_tiene(w)) texto(l, 370, y, "TUYA", 1, RGB(120,220,140)); else { vd_dec(t, (unsigned int)pr_precio(w)); texto(l, 370, y, t, 1, RGB(255,215,90)); } }
         }
         if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }

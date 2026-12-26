@@ -3037,6 +3037,8 @@ static void actualizar(void)
     }
     if (dmg > 0 && est.en_caza && golpe_propio(ahora)) {          /* maestria del arma: xp y dano extra */
         int extra = maestria_golpe(dmg), pb = bono_mon(m);
+        va_golpe(dmg);
+        if (va_aviso_t > 0) { if (va_aviso_t == 150) { msg = "ARMA VIVA SUBE DE NIVEL!"; msg_t = 90; } va_aviso_t--; }
         if (est.gremio == G_FURIBUNDO) {
             int rk = est.rg / 20; if (rk > 4) rk = 4;
             pb += rk * 6;

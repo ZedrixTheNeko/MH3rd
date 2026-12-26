@@ -500,6 +500,88 @@ static void fa_init(void)                       /* una sola vez, cuando la tabla
     fa_armas_inicio();
     fa_cargar();
 }
+
+/* ---------- ARMAS VIVAS: las armas propias suben de nivel con el dano que haces con ellas ---------- */
+#define VA_MAX 40
+#define VA_NV  30
+typedef struct { short tipo, id; int nv, xp; } ArmaViva;
+static ArmaViva va_t[VA_MAX];
+static int va_n = 0, va_ok = 0, va_sucio = 0, va_aviso_t = 0;
+static int va_necesita(int nv) { return 40000 + nv * 10000; }       /* dano para pasar de nv a nv+1 */
+static void va_cargar(void)
+{
+    static char b[1500]; int f, r, i = 0, k, x[4];
+    va_ok = 1; va_n = 0;
+    f = sceIoOpen(RUTA "datos/vivas.txt", PSP_O_RDONLY, 0777);
+    if (f < 0) return;
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return;
+    b[r] = 0;
+    while (b[i] && va_n < VA_MAX) {
+        for (k = 0; k < 4; k++) {
+            while (b[i] && (b[i] < '0' || b[i] > '9')) i++;
+            if (!b[i]) break;
+            for (x[k] = 0; b[i] >= '0' && b[i] <= '9'; i++) if (x[k] < 100000000) x[k] = x[k] * 10 + (b[i] - '0');
+        }
+        if (k < 4) break;
+        va_t[va_n].tipo = (short)x[0]; va_t[va_n].id = (short)x[1]; va_t[va_n].nv = x[2] > VA_NV ? VA_NV : x[2]; va_t[va_n].xp = x[3]; va_n++;
+    }
+}
+static void va_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/vivas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    for (i = 0; i < va_n; i++) { hr_bn = 0; hr_bd(va_t[i].tipo); hr_bs(" "); hr_bd(va_t[i].id); hr_bs(" "); hr_bd(va_t[i].nv); hr_bs(" "); hr_bd(va_t[i].xp); hr_bs("\n"); hr_bflush(f); }
+    sceIoClose(f);
+    va_sucio = 0;
+}
+static ArmaViva *va_busca(int tipo, int id, int crear)
+{
+    int i;
+    if (!va_ok) va_cargar();
+    for (i = 0; i < va_n; i++) if (va_t[i].tipo == tipo && va_t[i].id == id) return &va_t[i];
+    if (!crear || va_n >= VA_MAX) return 0;
+    va_t[va_n].tipo = (short)tipo; va_t[va_n].id = (short)id; va_t[va_n].nv = 0; va_t[va_n].xp = 0;
+    return &va_t[va_n++];
+}
+static int va_nivel(int tipo, int id) { ArmaViva *a = va_busca(tipo, id, 0); return a ? a->nv : 0; }
+static void va_aplica(void)                     /* escribe en la tabla las stats subidas (ataque, afinidad, elemento) de cada arma propia con nivel */
+{
+    int i;
+    for (i = 0; i < fa_n; i++) {
+        FilaArma w;
+        int nv;
+        if (!fa_e[i].prop) continue;
+        nv = va_nivel(fa_e[i].tipo, fa_e[i].id);
+        if (nv <= 0) continue;
+        w = fa_e[i];
+        w.atq += nv * 3;
+        w.afi += nv < 20 ? nv : 20;
+        if (w.et) w.ev += nv;
+        fa_limita(&w);
+        fa_pon(&w);
+    }
+}
+static void va_golpe(int dmg)                   /* xp para el arma propia equipada */
+{
+    int tipo = *(volatile unsigned char *)(FA_EQ - 1), id = *(volatile unsigned short *)FA_EQ, i, hay = 0;
+    ArmaViva *a;
+    if (dmg <= 0 || !fa_ini) return;
+    for (i = 0; i < fa_n; i++) if (fa_e[i].prop && fa_e[i].tipo == tipo && fa_e[i].id == id) hay = 1;
+    if (!hay) return;
+    a = va_busca(tipo, id, 1);
+    if (!a || a->nv >= VA_NV) return;
+    a->xp += dmg; va_sucio = 1;
+    while (a->nv < VA_NV && a->xp >= va_necesita(a->nv)) {
+        a->xp -= va_necesita(a->nv);
+        a->nv++;
+        va_aviso_t = 150;
+        va_aplica();
+        va_guardar();
+    }
+}
 static void fa_aplica(void)                     /* cada 3 s reescribe las filas editadas (por si el juego recarga la tabla) */
 {
     int i;
@@ -508,7 +590,9 @@ static void fa_aplica(void)                     /* cada 3 s reescribe las filas 
     if (!fa_ini) { fa_init(); if (!fa_ini) { fa_t = 120; return; } }
     if (!fa_ok()) return;                                           /* otra version o tabla cambiada: no escribir */
     for (i = 0; i < fa_n; i++) fa_pon(&fa_e[i]);
+    va_aplica();
     nm_aplica();
+    if (va_sucio) va_guardar();
 }
 static void fa_abre(void)
 {
