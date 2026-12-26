@@ -954,7 +954,7 @@ static int arma_tipo(void)
         if (n < 1) continue;
         for (c = 0; c < EQ_NCATS; c++)
             for (k = 0; k < EQ_CATS[c].n; k++)
-                if (EQ_CATS[c].v[k].id == n - 1) arma_det = c;
+                if (EQ_CATS[c].v[k].id == n - 1) { arma_det = c; arma_arch = n; }
     }
     return arma_det;
 }

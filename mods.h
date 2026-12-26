@@ -35,7 +35,7 @@ static const unsigned char MH_TAB[256] = {
 static unsigned char MH_INV[256];
 static unsigned int mh_idx[MH_IDX_MAX];
 static int mh_cnt = 0;
-typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal, via; } Mod;
+typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal, via; short at, ai; } Mod;      /* at/ai: solo con esa arma propia equipada (tipo, id); 0 = siempre */
 static int mod_mal = 0;
 static Mod mods[MOD_MAX];
 static int mod_n = 0;
@@ -122,7 +122,15 @@ static void mods_scan_base(void)
         if (sceIoDread(d, &e) <= 0) break;
         p = e.d_name;
         if (e.d_stat.st_mode & 0x1000) continue;
-        if ((p[0] == 'e' || p[0] == 'E') && p[5] == '.') {
+        mods[mod_n].at = 0; mods[mod_n].ai = 0;
+        if (p[0] == 'a' && p[3] == '_' && p[7] == '_' && p[12] == '.') {            /* aTT_III_NNNN.ext: modelo del archivo NNNN solo con el arma propia (tipo TT, id III) equipada */
+            int ok = 1, tt = 0, ii = 0;
+            for (q = 1; q < 3; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; tt = tt * 10 + p[q] - '0'; }
+            for (q = 4; q < 7; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; ii = ii * 10 + p[q] - '0'; }
+            for (q = 8; q < 12; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; n = n * 10 + p[q] - '0'; }
+            if (!ok) continue;
+            mods[mod_n].at = (short)tt; mods[mod_n].ai = (short)ii;
+        } else if ((p[0] == 'e' || p[0] == 'E') && p[5] == '.') {
             for (q = 1; q < 5; q++) {
                 char c = p[q];
                 int v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
@@ -180,6 +188,7 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
         cap = (mh_idx[mods[m].n] - sec) * 2048u;
         L = mods[m].size < cap ? mods[m].size : cap;
         if (mods[m].mal || mods[m].via) continue;
+        if (mods[m].at && !(*(volatile unsigned char *)0x09F4FCE5u == mods[m].at && *(volatile unsigned short *)0x09F4FCE6u == mods[m].ai)) continue;     /* modelo de arma propia: solo si esta equipada */
         if (pos + len <= ini || pos >= ini + L) continue;
         lo = pos > ini ? pos : ini;
         hi = pos + len < ini + L ? pos + len : ini + L;

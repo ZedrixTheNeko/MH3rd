@@ -432,11 +432,13 @@ static void bx_ui(Lienzo *l)
 /* ---- ARMERIA: un solo menu para tipo -> arma -> editar/equipar/comprar/baul ---- */
 static const char *const AM_TIPO[FA_NT] = { "ESPADA GRANDE", "ESPADA Y ESCUDO", "MARTILLO", "LANZA", "KATANA", "HACHA ESPADA", "LANZA PISTOLA", "DUALES", "CORNAMUSA" };
 static int am_p = 0, am_ti = 0, am_cur = 1, am_f = 0;
+static int arma_arch = 0;                       /* ultimo archivo de modelo de arma leido de DATA.BIN (lo pone main.c) */
+static void arma_reescanear(void);
 static const unsigned char AM_FILAS[11] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12 };      /* campos de fa_campo que se editan */
 static const char *const AM_ROT[11] = { "ATAQUE", "AFINIDAD %", "ELEMENTO", "PODER ELEMENTO", "ESTADO", "PODER ESTADO", "RANURAS", "FILO", "DEFENSA +", "RAREZA", "ESPECIAL" };
 static FilaArma *am_prop(int tipo, int id) { int i; for (i = 0; i < fa_n; i++) if (fa_e[i].prop && fa_e[i].tipo == tipo && fa_e[i].id == id) return &fa_e[i]; return 0; }
 static int bx_anade(int tipo, int id);
-static void am_abre(void) { fa_init(); if (!pr_ok) pr_cargar(); am_p = 0; }
+static void am_abre(void) { fa_init(); if (!pr_ok) pr_cargar(); am_p = 0; arma_reescanear(); }
 static void am_entrada(unsigned int nuevo)
 {
     int tipo = FA_TIPO[am_ti], nf;
@@ -559,6 +561,7 @@ static void am_ui(Lienzo *l)
         texto(l, 294, 126, fa_net(d->st, 1), 1, RGB(235,230,215));
         if (d->st) { vd_dec(t, (unsigned int)d->sv); texto(l, 372, 126, t, 1, RGB(235,230,215)); }
         texto(l, 294, 140, "AMARILLO: SIN APLICAR", 1, RGB(255,215,60));
+        if (arma_arch) { par(l, 294, 152, "MODELO: ARCHIVO ", arma_arch, ""); }
         if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
         texto(l, 52, 214, "IZQ/DER +-1  L/R +-10  CIRCULO APLICAR", 1, RGB(150,200,150));
         texto(l, 52, 226, "TRIANGULO DESHACER  CUADRADO RESTAURAR  START EQUIPAR", 1, RGB(150,200,150));
