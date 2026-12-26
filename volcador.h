@@ -313,6 +313,66 @@ static const char *fa_nombre(int tipo, int id)
     for (k = 0; k < id; k++) { int n = 0; while (*p && n < 60) { p++; n++; } if (n >= 60) return 0; p++; }
     return (*p >= 32 && *p < 127) ? (const char *)p : 0;
 }
+/* ---------- NOMBRES de armas propias en el juego ----------
+   Los textos del juego son un archivo cargado en RAM (X): una cabecera con el numero de secciones y los desplazamientos de cada una.
+   La seccion de nombres de cada tipo es [n desplazamientos u32][0xFFFFFFFF][cadenas]; el juego busca X + desplazamiento_de_seccion
+   y luego el desplazamiento del id. Copio cada seccion a memoria del plugin con n+FA_EXTRA entradas (los nombres propios al final)
+   y cambio SOLO la entrada de la cabecera para que apunte a la copia. Las secciones originales no se tocan. */
+#define NM_MAX 5120
+static unsigned char nm_buf[FA_NT][NM_MAX] __attribute__((aligned(16)));
+static unsigned int nm_x = 0, nm_da[FA_NT], nm_val[FA_NT], nm_suma = 0;
+static int nm_ok = 0, nm_listo = 0;
+static unsigned int nm_rd(unsigned int a) { return *(volatile unsigned int *)a; }
+static int nm_busca_x(void)
+{
+    unsigned int x, v0 = FA_NOM[0] - (FA_NF[0] + 1u) * 4u, k;
+    for (x = 0x08A00000u; x < 0x08A60000u; x += 4) {
+        unsigned int c = nm_rd(x);
+        if (c < 8 || c > 255) continue;
+        for (k = 0; k < c && k < 160; k++) if (nm_rd(x + 4 + 4 * k) == v0 - x) { nm_x = x; return 1; }
+    }
+    return 0;
+}
+static void nm_aplica(void)
+{
+    int t, j;
+    unsigned int suma = 0, k;
+    if (!fa_reub) return;
+    for (t = 0; t < FA_NT; t++) for (j = 0; j < FA_EXTRA; j++) suma = suma * 31u + (unsigned char)fa_pnom[t][j][0] + (unsigned char)fa_pnom[t][j][1];
+    if (nm_listo && suma == nm_suma) {                              /* ya hecho: solo vigilar que la cabecera siga apuntando a la copia */
+        for (t = 0; t < FA_NT; t++) if (nm_da[t] && nm_rd(nm_da[t]) != nm_val[t]) { *(volatile unsigned int *)nm_da[t] = nm_val[t]; sceKernelDcacheWritebackInvalidateRange((void *)nm_da[t], 4); }
+        return;
+    }
+    if (!nm_ok) { if (!nm_busca_x()) { nm_listo = 1; nm_suma = suma; return; } nm_ok = 1; }
+    for (t = 0; t < FA_NT; t++) {
+        unsigned int n = FA_NF[t], T = FA_NOM[t] - (n + 1u) * 4u, rel = T - nm_x, fin = 0xFFFFFFFFu, da = 0, L, i, pos, ne = n + FA_EXTRA;
+        unsigned char *b = nm_buf[t];
+        if (nm_rd(T + n * 4u) != 0xFFFFFFFFu || nm_rd(T) != (n + 1u) * 4u) continue;
+        for (k = 0; k < nm_rd(nm_x) && k < 160; k++) {
+            unsigned int v = nm_rd(nm_x + 4 + 4 * k);
+            if (v == rel) da = nm_x + 4 + 4 * k;
+            else if (v > rel && v < fin) fin = v;
+        }
+        if (!da || fin == 0xFFFFFFFFu || fin - rel > 6000u) continue;
+        L = fin - rel;
+        if ((ne + 1u) * 4u + (L - (n + 1u) * 4u) + FA_EXTRA * 24u > NM_MAX) continue;
+        for (i = 0; i < n; i++) *(unsigned int *)(b + 4 * i) = nm_rd(T + 4 * i) + FA_EXTRA * 4u;
+        *(unsigned int *)(b + 4 * ne) = 0xFFFFFFFFu;
+        for (i = 0; i < L - (n + 1u) * 4u; i++) b[(ne + 1u) * 4u + i] = *(volatile unsigned char *)(T + (n + 1u) * 4u + i);
+        pos = (ne + 1u) * 4u + (L - (n + 1u) * 4u);
+        for (j = 0; j < FA_EXTRA; j++) {
+            const char *s = fa_pnom[t][j][0] ? fa_pnom[t][j] : "Arma propia";
+            *(unsigned int *)(b + 4 * (n + j)) = pos;
+            for (i = 0; s[i] && i < 23; i++) b[pos++] = (unsigned char)s[i];
+            b[pos++] = 0;
+        }
+        sceKernelDcacheWritebackInvalidateRange((void *)b, NM_MAX);
+        nm_da[t] = da; nm_val[t] = (unsigned int)b - nm_x;
+        *(volatile unsigned int *)da = nm_val[t];
+        sceKernelDcacheWritebackInvalidateRange((void *)da, 4);
+    }
+    nm_listo = 1; nm_suma = suma;
+}
 static int fa_cl(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static void fa_lee(int tipo, int id, FilaArma *d)
 {
@@ -448,6 +508,7 @@ static void fa_aplica(void)                     /* cada 3 s reescribe las filas 
     if (!fa_ini) { fa_init(); if (!fa_ini) { fa_t = 120; return; } }
     if (!fa_ok()) return;                                           /* otra version o tabla cambiada: no escribir */
     for (i = 0; i < fa_n; i++) fa_pon(&fa_e[i]);
+    nm_aplica();
 }
 static void fa_abre(void)
 {
