@@ -303,6 +303,30 @@ static void go_comprar(void)                      /* catalogo completo: solo fue
     hr_msg = "COMPRADO CON GZ!";
 }
 
+/* ELEMENTO RAPIDO (SELECT + L): cambia el elemento del arma equipada (fuego, agua, trueno, ...) sin menus */
+static void elem_cicla(void)
+{
+    FilaArma w; int t = *(volatile unsigned char *)(FA_EQ - 1), id = *(volatile unsigned short *)FA_EQ, i, k, mx;
+    static char tx[28];
+    const char *n;
+    fa_init();
+    i = fa_ti(t);
+    if (!fa_ini || i < 0 || id < 1 || id >= fa_nf(i)) { msg = "ARMA NO COMPATIBLE"; msg_t = 90; return; }
+    fa_lee(t, id, &w);
+    mx = fa_mx[i][0];
+    if (mx < 1) { msg = "ESTE TIPO NO USA ELEMENTO"; msg_t = 90; return; }
+    w.et = w.et >= mx ? 1 : w.et + 1;
+    if (w.ev < 10) w.ev = 20;
+    w.st = 0; w.sv = 0;
+    fa_pon(&w);
+    for (k = 0; k < fa_n; k++) if (fa_e[k].tipo == t && fa_e[k].id == id) { fa_e[k].et = w.et; fa_e[k].ev = w.ev; fa_e[k].st = 0; fa_e[k].sv = 0; }
+    n = fa_net(w.et, 0);
+    for (k = 0; k < 20 && "ELEMENTO: "[k]; k++) tx[k] = "ELEMENTO: "[k];
+    for (i = 0; n[i] && k < 27; i++) tx[k++] = n[i];
+    tx[k] = 0;
+    msg = tx; msg_t = 120;
+}
+
 static void volcar(const char *ruta)
 {
     int f;
@@ -3699,6 +3723,7 @@ static void botones(SceCtrlData *pad, int num)
                 recolectando = pad[i].TimeStamp - desde > 400000;
             } else { desde = 0; recolectando = 0; }
         }
+        if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LTRIGGER) && !(b & PSP_CTRL_RTRIGGER)) elem_cicla();
         if (!est.menu && est.en_caza && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
         if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) &&
