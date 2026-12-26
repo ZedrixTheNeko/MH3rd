@@ -933,6 +933,13 @@ static void cargar_maestria(void)
 static unsigned int arma_vistos = 0;
 static int arma_det = -1;
 
+static int es_modelo_arma(int n)
+{
+    int c, k;
+    for (c = 0; c < EQ_NCATS; c++) for (k = 1; k < EQ_CATS[c].n; k++) if (EQ_CATS[c].v[k].id == n - 1) return 1;
+    return 0;
+}
+
 static int archivo_de(unsigned int sec)
 {
     int lo = 0, hi = mh_cnt - 1;

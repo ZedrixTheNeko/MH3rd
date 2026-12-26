@@ -35,10 +35,12 @@ static const unsigned char MH_TAB[256] = {
 static unsigned char MH_INV[256];
 static unsigned int mh_idx[MH_IDX_MAX];
 static int mh_cnt = 0;
-typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal, via; short at, ai; } Mod;      /* at/ai: solo con esa arma propia equipada (tipo, id); 0 = siempre */
+typedef struct { int n; unsigned int size; char nom[112]; unsigned char mal, via; short at, ai; unsigned char aut; } Mod;      /* at/ai: solo con esa arma propia equipada (tipo, id); 0 = siempre */
 static int mod_mal = 0;
 static Mod mods[MOD_MAX];
 static int mod_n = 0;
+static int archivo_de(unsigned int sec);
+static int es_modelo_arma(int n);
 static void io_log(int op, int slot, unsigned int a, unsigned int b, unsigned int c);
 static void taller_aplicar(void);
 static void taller_cargar(void);
@@ -123,6 +125,18 @@ static void mods_scan_base(void)
         p = e.d_name;
         if (e.d_stat.st_mode & 0x1000) continue;
         mods[mod_n].at = 0; mods[mod_n].ai = 0;
+        mods[mod_n].aut = 0;
+        if (p[0] == 'a' && p[3] == '_' && p[7] == '.') {                             /* aTT_III.ext: modelo SIN numero de archivo: sustituye el modelo de arma que cargue el juego con esa arma equipada */
+            int ok = 1, tt = 0, ii = 0;
+            for (q = 1; q < 3; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; tt = tt * 10 + p[q] - '0'; }
+            for (q = 4; q < 7; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; ii = ii * 10 + p[q] - '0'; }
+            if (!ok || mod_n >= MOD_MAX) continue;
+            mods[mod_n].at = (short)tt; mods[mod_n].ai = (short)ii; mods[mod_n].aut = 1;
+            mods[mod_n].n = 0; mods[mod_n].size = (unsigned int)e.d_stat.st_size; mods[mod_n].mal = 0; mods[mod_n].via = 0;
+            { const char *r = RUTA "mods/"; int j = 0; while (r[j]) { mods[mod_n].nom[j] = r[j]; j++; } for (k = 0; p[k] && k < 40; k++) mods[mod_n].nom[j + k] = p[k]; mods[mod_n].nom[j + k] = 0; }
+            mod_n++;
+            continue;
+        }
         if (p[0] == 'a' && p[3] == '_' && p[7] == '_' && p[12] == '.') {            /* aTT_III_NNNN.ext: modelo del archivo NNNN solo con el arma propia (tipo TT, id III) equipada */
             int ok = 1, tt = 0, ii = 0;
             for (q = 1; q < 3; q++) { if (p[q] < '0' || p[q] > '9') ok = 0; tt = tt * 10 + p[q] - '0'; }
@@ -180,13 +194,22 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
     int m;
     int tocado = 0;
     for (m = 0; m < mod_n; m++) {
-        unsigned int ini = (unsigned int)mh_inicio(mods[m].n) * 2048u, cap, L, lo, hi, j0, i, nw;
-        unsigned int sec = (unsigned int)mh_inicio(mods[m].n);
+        int fn = mods[m].n;
+        unsigned int ini, cap, L, lo, hi, j0, i, nw;
+        unsigned int sec;
         unsigned int la, ua, rest;
         int f;
         unsigned char *p;
-        cap = (mh_idx[mods[m].n] - sec) * 2048u;
+        if (mods[m].aut) {                                                    /* modelo automatico: el archivo es el que lee el juego ahora */
+            if (!(*(volatile unsigned char *)0x09F4FCE5u == mods[m].at && *(volatile unsigned short *)0x09F4FCE6u == mods[m].ai)) continue;
+            fn = archivo_de(pos / 2048u);
+            if (fn < 1 || !es_modelo_arma(fn)) continue;
+        }
+        sec = (unsigned int)mh_inicio(fn);
+        ini = sec * 2048u;
+        cap = (mh_idx[fn] - sec) * 2048u;
         L = mods[m].size < cap ? mods[m].size : cap;
+        if (mods[m].aut && mods[m].size > cap) continue;
         if (mods[m].mal || mods[m].via) continue;
         if (mods[m].at && !(*(volatile unsigned char *)0x09F4FCE5u == mods[m].at && *(volatile unsigned short *)0x09F4FCE6u == mods[m].ai)) continue;     /* modelo de arma propia: solo si esta equipada */
         if (pos + len <= ini || pos >= ini + L) continue;
@@ -221,7 +244,7 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
             if (i < nw) { for (k = 0; k < 4; k++) p[i * 4 + k] = t[k]; }
             else { for (k = 0; k < (int)rest; k++) p[i * 4 + k] = t[k]; }
         }
-        io_log('M', slot, mods[m].n, lo, hi - lo);
+        io_log('M', slot, fn, lo, hi - lo);
         tocado = 1;
     }
     if (tocado) sceKernelDcacheWritebackInvalidateRange(buf, len);
