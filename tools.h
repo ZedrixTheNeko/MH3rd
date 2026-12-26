@@ -374,6 +374,18 @@ static void bx_busca(void)
     }
     bx_msg = bx_libre ? "LISTA ENCONTRADA" : "LISTA SIN HUECO AL FINAL";
 }
+static int bx_anade(int tipo, int id)
+{
+    unsigned int w0 = 1u | ((unsigned int)tipo << 8) | ((unsigned int)id << 16), b;
+    bx_busca();
+    if (!bx_ini || !bx_libre) return 0;
+    for (b = bx_ini; b < bx_ini + bx_n * 12; b += 12) if (*(volatile unsigned int *)b == w0) return 1;
+    *(volatile unsigned int *)(bx_libre + 4) = 0;
+    *(volatile unsigned int *)(bx_libre + 8) = 0;
+    *(volatile unsigned int *)bx_libre = w0;
+    bx_busca();
+    return 1;
+}
 static void bx_entrada(unsigned int nuevo)
 {
     if (nuevo & PSP_CTRL_UP) bx_ti = (bx_ti + 12) % 13;
@@ -414,6 +426,143 @@ static void bx_ui(Lienzo *l)
     if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
     texto(l, 52, 222, "CIRCULO: ANADIR   TRIANGULO: BUSCAR LISTA", 1, RGB(150,200,150));
     centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
+}
+
+
+/* ---- ARMERIA: un solo menu para tipo -> arma -> editar/equipar/comprar/baul ---- */
+static const char *const AM_TIPO[FA_NT] = { "ESPADA GRANDE", "ESPADA Y ESCUDO", "MARTILLO", "LANZA", "KATANA", "HACHA ESPADA", "LANZA PISTOLA", "DUALES", "CORNAMUSA" };
+static int am_p = 0, am_ti = 0, am_cur = 1, am_f = 0;
+static const unsigned char AM_FILAS[11] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12 };      /* campos de fa_campo que se editan */
+static const char *const AM_ROT[11] = { "ATAQUE", "AFINIDAD %", "ELEMENTO", "PODER ELEMENTO", "ESTADO", "PODER ESTADO", "RANURAS", "FILO", "DEFENSA +", "RAREZA", "ESPECIAL" };
+static FilaArma *am_prop(int tipo, int id) { int i; for (i = 0; i < fa_n; i++) if (fa_e[i].prop && fa_e[i].tipo == tipo && fa_e[i].id == id) return &fa_e[i]; return 0; }
+static int bx_anade(int tipo, int id);
+static void am_abre(void) { fa_init(); if (!pr_ok) pr_cargar(); am_p = 0; }
+static void am_entrada(unsigned int nuevo)
+{
+    int tipo = FA_TIPO[am_ti], nf;
+    if (!fa_ini) { if (nuevo & PSP_CTRL_CROSS) hr_vista = 0; return; }
+    nf = fa_nf(am_ti);
+    if (am_p == 0) {
+        if (nuevo & PSP_CTRL_UP) am_ti = (am_ti + FA_NT - 1) % FA_NT;
+        if (nuevo & PSP_CTRL_DOWN) am_ti = (am_ti + 1) % FA_NT;
+        if (nuevo & PSP_CTRL_CIRCLE) { am_p = 1; am_cur = 1; }
+        if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
+        return;
+    }
+    if (am_p == 1) {
+        FilaArma *w;
+        if (nuevo & PSP_CTRL_UP) { am_cur--; if (am_cur < 1) am_cur = nf - 1; }
+        if (nuevo & PSP_CTRL_DOWN) { am_cur++; if (am_cur > nf - 1) am_cur = 1; }
+        if (nuevo & PSP_CTRL_LTRIGGER) { am_cur -= 8; if (am_cur < 1) am_cur = 1; }
+        if (nuevo & PSP_CTRL_RTRIGGER) { am_cur += 8; if (am_cur > nf - 1) am_cur = nf - 1; }
+        w = am_prop(tipo, am_cur);
+        if (nuevo & PSP_CTRL_CROSS) { am_p = 0; return; }
+        hr_msg_t = 120;
+        if (nuevo & PSP_CTRL_CIRCLE) { fa_lee(tipo, am_cur, &fa_d); am_f = 0; am_p = 2; }
+        if (nuevo & PSP_CTRL_TRIANGLE) {                                  /* EQUIPAR (las propias, solo si ya son tuyas) */
+            if (w && !pr_tiene(w)) hr_msg = "PRIMERO COMPRALA CON CUADRADO";
+            else { *(volatile unsigned char *)(FA_EQ - 1) = (unsigned char)tipo; *(volatile unsigned short *)FA_EQ = (unsigned short)am_cur; sceKernelDcacheWritebackInvalidateRange((void *)(FA_EQ - 1), 4); hr_msg = "EQUIPADA. CAMBIA DE ZONA PARA VERLA"; }
+        }
+        if (nuevo & PSP_CTRL_SQUARE) {
+            if (w && !pr_tiene(w)) {                                       /* COMPRAR con Gz */
+                if (gz < pr_precio(w)) hr_msg = "NO TE ALCANZAN LOS GZ";
+                else if (pr_n >= FA_MAX) hr_msg = "LISTA LLENA";
+                else { gz_suma(-pr_precio(w)); pr_k[pr_n++] = w->tipo * 1000 + w->id; pr_guardar(); hr_msg = "COMPRADA!"; }
+            } else if (bx_anade(tipo, am_cur)) hr_msg = "ANADIDA AL BAUL"; else hr_msg = "NO PUDE ANADIR AL BAUL (ABRELO ANTES)";
+        }
+        return;
+    }
+    {
+        int s = AM_FILAS[am_f], *c, antes, pq = (s == 2) ? 5 : 1, gr = 10;
+        if (nuevo & PSP_CTRL_CROSS) { am_p = 1; return; }
+        if (nuevo & PSP_CTRL_UP) { if (am_f > 0) am_f--; }
+        if (nuevo & PSP_CTRL_DOWN) { if (am_f < 10) am_f++; }
+        c = fa_campo(s); antes = *c;
+        if (nuevo & PSP_CTRL_LEFT) *c -= pq;
+        if (nuevo & PSP_CTRL_RIGHT) *c += pq;
+        if (nuevo & PSP_CTRL_LTRIGGER) *c -= gr;
+        if (nuevo & PSP_CTRL_RTRIGGER) *c += gr;
+        if (*c != antes) { fa_limita(&fa_d); if (s == 3 && fa_d.et && !fa_d.ev) fa_d.ev = 10; if (s == 5 && fa_d.st && !fa_d.sv) fa_d.sv = 10; }
+        if (nuevo & PSP_CTRL_TRIANGLE) fa_lee(fa_d.tipo, fa_d.id, &fa_d);
+        if (nuevo & PSP_CTRL_CIRCLE) { fa_aplicar_ui(); hr_msg = "APLICADO Y GUARDADO"; hr_msg_t = 120; }
+        if (nuevo & PSP_CTRL_SQUARE) { fa_restaura(); hr_msg = "ARMA ORIGINAL RESTAURADA"; hr_msg_t = 120; }
+        if (nuevo & PSP_CTRL_START) { *(volatile unsigned char *)(FA_EQ - 1) = (unsigned char)fa_d.tipo; *(volatile unsigned short *)FA_EQ = (unsigned short)fa_d.id; sceKernelDcacheWritebackInvalidateRange((void *)(FA_EQ - 1), 4); hr_msg = "EQUIPADA. CAMBIA DE ZONA PARA VERLA"; hr_msg_t = 120; }
+    }
+}
+static void am_ui(Lienzo *l)
+{
+    static const unsigned int FC[6] = { RGB(220,50,50), RGB(240,130,30), RGB(240,220,50), RGB(90,200,70), RGB(70,120,235), RGB(240,240,240) };
+    char t[16];
+    int i, tipo = FA_TIPO[am_ti];
+    if (!fa_ini) { texto(l, 52, 60, "ENTRA A LA PARTIDA Y VUELVE A ABRIR", 1, RGB(230,110,110)); centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175)); return; }
+    par(l, 300, 36, "GZ ", gz, "");
+    if (am_p == 0) {
+        texto(l, 52, 36, "ARMERIA  1/3  TIPO DE ARMA", 1, RGB(255,200,70));
+        for (i = 0; i < FA_NT; i++) {
+            int y = 56 + i * 15;
+            if (i == am_ti) rect(l, 50, y - 3, 260, 14, RGB(30,70,110));
+            texto(l, 60, y, AM_TIPO[i], 1, i == am_ti ? RGB(255,255,255) : RGB(200,190,175));
+        }
+        centrado(l, 240, "CIRCULO ELEGIR  CRUZ ATRAS", 1, RGB(200,190,175));
+        return;
+    }
+    if (am_p == 1) {
+        int nf = fa_nf(am_ti), top = am_cur < 5 ? 1 : am_cur - 4;
+        texto(l, 52, 36, "ARMERIA  2/3  ", 1, RGB(255,200,70)); texto(l, 140, 36, AM_TIPO[am_ti], 1, RGB(255,200,70));
+        for (i = 0; i < 9; i++) {
+            int id = top + i, y = 52 + i * 14;
+            FilaArma o; FilaArma *w;
+            const char *nm;
+            if (id > nf - 1) break;
+            fa_lee(tipo, id, &o);
+            w = am_prop(tipo, id);
+            nm = fa_nombre(tipo, id);
+            if (id == am_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            texto(l, 60, y, nm ? nm : "?", 1, id == am_cur ? RGB(255,255,255) : RGB(200,190,175));
+            vd_dec(t, (unsigned int)o.atq); texto(l, 250, y, t, 1, RGB(235,230,215));
+            if (o.et) texto(l, 290, y, fa_net(o.et, 0), 1, RGB(240,160,80));
+            if (w) { if (pr_tiene(w)) texto(l, 370, y, "TUYA", 1, RGB(120,220,140)); else { vd_dec(t, (unsigned int)pr_precio(w)); texto(l, 370, y, t, 1, RGB(255,215,90)); } }
+        }
+        if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        texto(l, 52, 214, "CIRCULO EDITAR  TRIANGULO EQUIPAR", 1, RGB(150,200,150));
+        texto(l, 52, 226, "CUADRADO: COMPRAR (PROPIA) / AL BAUL", 1, RGB(150,200,150));
+        centrado(l, 240, "L/R SALTA 8  CRUZ ATRAS", 1, RGB(200,190,175));
+        return;
+    }
+    {
+        FilaArma o, *d = &fa_d;
+        unsigned int a;
+        int p = 0, k;
+        const char *nm = fa_nombre(d->tipo, d->id);
+        fa_lee(d->tipo, d->id, &o);
+        texto(l, 52, 36, "ARMERIA  3/3  ", 1, RGB(255,200,70)); texto(l, 140, 36, nm ? nm : "?", 1, RGB(255,255,255));
+        for (i = 0; i < 11; i++) {
+            int s = AM_FILAS[i], v = *fa_campo(s), y = 54 + i * 12, ch;
+            FilaArma *dd = &o; int ov = s == 1 ? dd->atq : s == 2 ? dd->afi : s == 3 ? dd->et : s == 4 ? dd->ev : s == 5 ? dd->st : s == 6 ? dd->sv : s == 7 ? dd->ran : s == 8 ? dd->filo : s == 9 ? dd->def : s == 10 ? dd->rar : dd->esp;
+            ch = v != ov;
+            if (i == am_f) rect(l, 50, y - 2, 230, 11, RGB(30,70,110));
+            texto(l, 56, y, s == 12 ? fa_esp_nom(d->tipo) : AM_ROT[i], 1, i == am_f ? RGB(255,255,255) : RGB(200,190,175));
+            if (s == 3) texto(l, 170, y, fa_net(v, 0), 1, ch ? RGB(255,215,60) : RGB(235,230,215));
+            else if (s == 5) texto(l, 170, y, fa_net(v, 1), 1, ch ? RGB(255,215,60) : RGB(235,230,215));
+            else { fa_num(t, s == 10 ? v + 1 : v); texto(l, 170, y, t, 1, ch ? RGB(255,215,60) : RGB(235,230,215)); }
+        }
+        rect(l, 288, 54, 146, 100, RGB(18,22,30));
+        texto(l, 294, 58, "ATAQUE", 1, RGB(120,160,220));
+        vd_dec(t, (unsigned int)d->atq); texto(l, 350, 58, t, 2, d->atq != o.atq ? RGB(255,215,60) : RGB(255,255,255));
+        rect(l, 293, 82, 132, 10, RGB(0,0,0));
+        a = FA_FILO + (unsigned int)d->filo * 12u;
+        for (k = 0; k < 6; k++) { int c = *(volatile unsigned short *)(a + k * 2), x1 = c * 130 / 400; if (x1 > 130) x1 = 130; if (x1 > p) { rect(l, 294 + p, 83, x1 - p, 8, FC[k]); p = x1; } }
+        for (k = 0; k < 3; k++) texto(l, 294 + k * 14, 98, k < d->ran ? "O" : "-", 1, RGB(235,230,215));
+        texto(l, 294, 112, fa_net(d->et, 0), 1, RGB(235,230,215));
+        if (d->et) { vd_dec(t, (unsigned int)d->ev); texto(l, 372, 112, t, 1, RGB(235,230,215)); }
+        texto(l, 294, 126, fa_net(d->st, 1), 1, RGB(235,230,215));
+        if (d->st) { vd_dec(t, (unsigned int)d->sv); texto(l, 372, 126, t, 1, RGB(235,230,215)); }
+        texto(l, 294, 140, "AMARILLO: SIN APLICAR", 1, RGB(255,215,60));
+        if (hr_msg_t > 0) { centrado(l, 196, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        texto(l, 52, 214, "IZQ/DER +-1  L/R +-10  CIRCULO APLICAR", 1, RGB(150,200,150));
+        texto(l, 52, 226, "TRIANGULO DESHACER  CUADRADO RESTAURAR  START EQUIPAR", 1, RGB(150,200,150));
+        centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
+    }
 }
 
 /* escribe un archivo de texto entero (si overwrite=0, solo si no existe) */
@@ -507,9 +656,12 @@ static void hr_escanear(void)
     fb_cadena(hr_h[6].desc, "MAS RIESGO, MAS GZ. ELIGE ANTES DE LA MISION", 60); hr_h[6].tipo = 8; hr_h[6].lista[0] = 0;
     fb_cadena(hr_h[7].id, "baul", 24); fb_cadena(hr_h[7].nom, "BAUL (PRUEBA)", 28);
     fb_cadena(hr_h[7].desc, "ANADE UN ARMA REAL AL BAUL PARA PROBAR", 60); hr_h[7].tipo = 9; hr_h[7].lista[0] = 0;
-    hr_nh = 8;
+    fb_cadena(hr_h[8].id, "armeria", 24); fb_cadena(hr_h[8].nom, "ARMERIA", 28);
+    fb_cadena(hr_h[8].desc, "ELIGE, EDITA, COMPRA Y EQUIPA ARMAS", 60); hr_h[8].tipo = 10; hr_h[8].lista[0] = 0;
+    hr_nh = 9;
     hr_leer_ini(&hr_h[0]); hr_leer_ini(&hr_h[1]);
-    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7; hr_h[6].tipo = 8; hr_h[7].tipo = 9;
+    hr_h[0].tipo = 0; hr_h[1].tipo = 1; hr_h[2].tipo = 4; hr_h[3].tipo = 5; hr_h[4].tipo = 6; hr_h[5].tipo = 7; hr_h[6].tipo = 8; hr_h[7].tipo = 9; hr_h[8].tipo = 10;
+    { Herr tmp = hr_h[0]; hr_h[0] = hr_h[8]; hr_h[8] = tmp; }                /* ARMERIA va primero */
     d = sceIoDopen(RUTA "Tools");
     if (d < 0) return;
     for (;;) {
@@ -952,7 +1104,7 @@ static void hr_entrada(unsigned int nuevo)
     if (hr_vista == 0) {
         if (nuevo & PSP_CTRL_UP) { if (hr_cur > 0) hr_cur--; }
         if (nuevo & PSP_CTRL_DOWN) { if (hr_cur + 1 < hr_nh) hr_cur++; }
-        if (nuevo & PSP_CTRL_CIRCLE) { hr_vista = 1; hr_op = 0; }
+        if (nuevo & PSP_CTRL_CIRCLE) { hr_vista = 1; hr_op = 0; if (hr_h[hr_cur].tipo == 10) am_abre(); }
         if (nuevo & PSP_CTRL_CROSS) { hr_on = 0; }
         return;
     }
@@ -966,6 +1118,7 @@ static void hr_entrada(unsigned int nuevo)
         if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
         return;
     }
+    if (hr_h[hr_cur].tipo == 10) { am_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 9) { bx_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
@@ -1096,6 +1249,7 @@ static void tools_ui(Lienzo *l)
         centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
+    if (hr_h[hr_cur].tipo == 10) { am_ui(l); return; }
     if (hr_h[hr_cur].tipo == 9) { bx_ui(l); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
     if (hr_h[hr_cur].tipo == 6 && go_on) {
