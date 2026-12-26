@@ -1729,7 +1729,7 @@ static void envios_tab(Lienzo *l, Estado *e, int onda)
 /* menu reducido: solo dentro de una caceria */
 /* tienda: id en la bolsa, compras por caza, tope en la mochila y precio (+50%) */
 typedef struct { const char *nombre; short id, limite, pila, precio, lote, ic; unsigned int color; unsigned char cat; } Articulo;
-#define N_ART 18
+#define N_ART 20
 #define C_VERDE RGB(95,200,95)
 #define C_NARANJA RGB(240,145,50)
 #define C_ROJO RGB(225,70,60)
@@ -1747,7 +1747,9 @@ static const Articulo ARTICULOS[N_ART] = {
     { "TRAMPA DE CAIDA",  72, 1,  1, 600, 1, IC_TRAMPA,  RGB(200,150,90), 1 },
     { "TRAMPA ELECTRICA", 73, 1,  1, 600, 1, IC_TRAMPA,  C_AMARILLO, 1 },
     { "PICO DE HIERRO",   85, 12,  5, 240, 1, IC_PICO,    RGB(150,175,200), 1 },
+    { "MEGA PICO",        86, 12,  5, 600, 1, IC_PICO,    C_AMARILLO, 1 },   /* id 86 sin verificar: comprobar el nombre en la bolsa */
     { "RED DE BICHOS",    88, 12,  5, 120, 1, IC_RED,     C_VERDE,    1 },
+    { "MEGA RED",         89, 12,  5, 450, 1, IC_RED,     C_AMARILLO, 1 },   /* id 89 sin verificar */
     { "NORMAL NV2",       95, 3, 60,   6, 10, IC_BALA,   C_BLANCO,   2 },
     { "PERFORANTE NV1",   97, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
     { "PERDIGON NV1",    100, 3, 60,  12, 10, IC_BALA,   C_BLANCO,   2 },
