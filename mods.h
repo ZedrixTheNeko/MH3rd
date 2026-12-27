@@ -209,11 +209,17 @@ static void mods_cargar(void)
     mods_scan();
 }
 
+static int mod_fl[MOD_MAX];                     /* archivo de modelo al que se ata cada arma propia (0 = aun no visto) */
+static unsigned int eq_ult = 0xFFFFFFFFu;
 /* tras la lectura real de DATA.BIN [pos, pos+len): cambia lo que toque por nuestro contenido cifrado */
 static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf, unsigned int len)
 {
     int m;
     int tocado = 0;
+    {
+        unsigned int eq = ((unsigned int)*(volatile unsigned char *)0x09F4FCE5u << 16) | *(volatile unsigned short *)0x09F4FCE6u;
+        if (eq != eq_ult) { int q; eq_ult = eq; for (q = 0; q < MOD_MAX; q++) mod_fl[q] = 0; }
+    }
     for (m = 0; m < mod_n; m++) {
         int fn = mods[m].n;
         unsigned int ini, cap, L, lo, hi, j0, i, nw;
@@ -225,6 +231,10 @@ static void mods_aplicar(unsigned int slot, unsigned int pos, unsigned char *buf
             if (!(*(volatile unsigned char *)0x09F4FCE5u == mods[m].at && *(volatile unsigned short *)0x09F4FCE6u == mods[m].ai)) continue;
             fn = archivo_de(pos / 2048u);
             if (fn < 1 || !es_modelo_arma(fn)) continue;
+            if (mods[m].aut == 2) {                                           /* paquete: solo UN archivo de modelo (el primero tras equipar), no todas las armas */
+                if (!mod_fl[m]) mod_fl[m] = fn;
+                else if (mod_fl[m] != fn) continue;
+            }
         }
         sec = (unsigned int)mh_inicio(fn);
         ini = sec * 2048u;
