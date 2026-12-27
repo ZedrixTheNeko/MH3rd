@@ -225,7 +225,7 @@ static void fg_guardar(void)
 }
 static int fg_lee_nums(const char *ruta, int *x, int max)       /* numeros de un archivo */
 {
-    static char b[2400]; int f, r, i = 0, k = 0;
+    static char b[7000]; int f, r, i = 0, k = 0;
     f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
     if (f < 0) return 0;
     r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
@@ -239,10 +239,22 @@ static int fg_lee_nums(const char *ruta, int *x, int max)       /* numeros de un
     }
     return k;
 }
+static void fg_exporta_obj(void);
+static int fg_mn = 0;
+static short fg_mid[400], fg_mel[400];             /* datos/materiales.txt: "id elemento" por linea */
+static void fg_mat_carga(void)
+{
+    int x[800], n, i;
+    n = fg_lee_nums(RUTA "datos/materiales.txt", x, 800) / 2;
+    for (i = 0; i < n && i < 400; i++) { fg_mid[i] = (short)x[i * 2]; fg_mel[i] = (short)x[i * 2 + 1]; }
+    fg_mn = n > 400 ? 400 : n;
+}
 static void fg_cargar(void)
 {
     int x[4 * FG_MAX], n, i;
     fg_ok = 1; fg_n = 0;
+    fg_mat_carga();
+    fg_exporta_obj();
     for (i = 0; i < 6; i++) fg_rn[i] = 0;
     n = fg_lee_nums(RUTA "datos/runas.txt", x, 5);
     for (i = 0; i < n; i++) fg_rn[i + 1] = x[i];

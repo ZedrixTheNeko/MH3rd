@@ -331,9 +331,9 @@ static void elem_cicla(void)
 /* ---------- FRAGUA ELEMENTAL: materiales de monstruos por elemento (se reconocen por el nombre del objeto en la mochila) ---------- */
 static const char *const FG_KW[6][7] = {
     { 0 },
-    { "RATHALOS", "RATHIAN", "TEOSTRA", "KUT-KU", "FUEGO", "LLAMA", "MAGMA" },
-    { "LUDROTH", "PLESIOTH", "AGUA", "GOBUL", "ROYAL", 0, 0 },
-    { "ZINOGRE", "LAGIACRUS", "KIRIN", "KHEZU", "RAYO", "TRUENO", 0 },
+    { "RATHALOS", "RATHIAN", "AGNAKTOR", "KUT-KU", "FUEGO", "LLAMA", "MAGMA" },
+    { "LUDROTH", "PLESIOTH", "AGUA", "GOBUL", 0, 0, 0 },
+    { "ZINOGRE", "KIRIN", "KHEZU", "RAYO", "TRUENO", 0, 0 },
     { "DEVILJHO", "DRAGON", "LAO", "CHAMELEOS", "ALATREON", 0, 0 },
     { "HIELO", "ESCARCHA", "HELAD", "NIEVE", 0, 0, 0 } };
 static int fg_contiene(const char *s, const char *k)
@@ -349,7 +349,15 @@ static int fg_mats(int el, int consumir)          /* cuenta (o gasta 5) los mate
     if (el < 1 || el > 5 || !bolsa_valida()) return 0;
     for (k = 0; k < 24; k++) {
         int id = BOLSA_ID(k), c = BOLSA_N(k), ok = 0;
-        if (id < 8 || c <= 0 || !obj_nombre(id, nm, sizeof(nm))) continue;
+        if (id < 8 || c <= 0) continue;
+        if (fg_mn > 0) {                                  /* tabla por ID (datos/materiales.txt): manda sobre los nombres */
+            for (j = 0; j < fg_mn; j++) if (fg_mid[j] == id && fg_mel[j] == el) ok = 1;
+            if (!ok) continue;
+            n += c;
+            if (consumir && quedan > 0) { int g = c < quedan ? c : quedan; BOLSA_N(k) = BOLSA_N(k) - g; if (!BOLSA_N(k)) BOLSA_ID(k) = 0; quedan -= g; }
+            continue;
+        }
+        if (!obj_nombre(id, nm, sizeof(nm))) continue;
         if (!fg_contiene(nm, "ESCAMA") && !fg_contiene(nm, "GARRA") && !fg_contiene(nm, "COLMILLO") && !fg_contiene(nm, "PIEL") && !fg_contiene(nm, "CARAPACHO") &&
             !fg_contiene(nm, "CUERNO") && !fg_contiene(nm, "COLA") && !fg_contiene(nm, "ALA") && !fg_contiene(nm, "HUESO") && !fg_contiene(nm, "CORTEZA") && !fg_contiene(nm, "GLANDULA") &&
             !fg_contiene(nm, "CRESTA") && !fg_contiene(nm, "PICO") && !fg_contiene(nm, "SACO") && !fg_contiene(nm, "PLACA") && !fg_contiene(nm, "CABEZA")) continue;   /* solo partes de monstruo */
@@ -359,6 +367,20 @@ static int fg_mats(int el, int consumir)          /* cuenta (o gasta 5) los mate
         if (consumir && quedan > 0) { int g = c < quedan ? c : quedan; BOLSA_N(k) = BOLSA_N(k) - g; if (!BOLSA_N(k)) BOLSA_ID(k) = 0; quedan -= g; }
     }
     return n;
+}
+static void fg_exporta_obj(void)                  /* datos/objetos.txt: "id nombre" de todos los objetos (para armar datos/materiales.txt) */
+{
+    int f, id;
+    char nm[48];
+    f = sceIoOpen(RUTA "datos/objetos.txt", PSP_O_RDONLY, 0777);
+    if (f >= 0) { sceIoClose(f); return; }
+    f = sceIoOpen(RUTA "datos/objetos.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    for (id = 8; id < 0x300; id++) {
+        if (!obj_nombre(id, nm, sizeof(nm))) continue;
+        hr_bn = 0; hr_bd((unsigned int)id); hr_bs(" "); hr_bs(nm); hr_bs("\n"); hr_bflush(f);
+    }
+    sceIoClose(f);
 }
 static void fg_hacer(int a)                       /* 1 crear runa, 2 forjar en el arma, 3 extraer del arma */
 {
