@@ -85,6 +85,7 @@ static void dif_cargar(void)
 }
 static void gz_suma(int n) { gz += n; if (gz > 99999999) gz = 99999999; gz_guardar(); }
 static int hr_on = 0, hr_cur = 0, hr_vista = 0, hr_op = 0, hr_msg_t = 0;
+static int hr_desde_menu = 0;                      /* la herramienta se abrio desde el menu: CRUZ vuelve a el */
 static const char *hr_msg = "";
 static unsigned int hr_marca = 0;                 /* la grabadora v2 la vacia: marca manual (L+R+START o menu) */
 
@@ -348,7 +349,7 @@ static void pr_ui(Lienzo *l)
         FilaArma *w;
         if (q >= n) break;
         w = &fa_e[ix[q]];
-        if (q == pr_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+        if (q == pr_cur) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
         texto(l, 60, y, fa_nombre(w->tipo, w->id), 1, q == pr_cur ? RGB(255,255,255) : RGB(200,190,175));
         if (pr_tiene(w)) texto(l, 290, y, "TUYA", 1, RGB(120,220,140));
         else { vd_dec(t, (unsigned int)pr_precio(w)); texto(l, 290, y, t, 1, RGB(255,215,90)); texto(l, 330, y, "GZ", 1, RGB(255,215,90)); }
@@ -518,7 +519,7 @@ static void am_ui(Lienzo *l)
         texto(l, 52, 36, "ARMERIA  1/3  TIPO DE ARMA", 1, RGB(255,200,70));
         for (i = 0; i < FA_NT; i++) {
             int y = 56 + i * 15;
-            if (i == am_ti) rect(l, 50, y - 3, 260, 14, RGB(30,70,110));
+            if (i == am_ti) rect(l, 50, y - 3, 260, 14, RGB(90,38,20));
             texto(l, 60, y, AM_TIPO[i], 1, i == am_ti ? RGB(255,255,255) : RGB(200,190,175));
         }
         centrado(l, 240, "CIRCULO ELEGIR  CRUZ ATRAS", 1, RGB(200,190,175));
@@ -535,7 +536,7 @@ static void am_ui(Lienzo *l)
             fa_lee(tipo, id, &o);
             w = am_prop(tipo, id);
             nm = fa_nombre(tipo, id);
-            if (id == am_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            if (id == am_cur) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
             texto(l, 60, y, nm ? nm : "?", 1, id == am_cur ? RGB(255,255,255) : RGB(200,190,175));
             vd_dec(t, (unsigned int)o.atq); texto(l, 250, y, t, 1, RGB(235,230,215));
             if (o.et) texto(l, 290, y, fa_net(o.et, 0), 1, RGB(240,160,80));
@@ -559,7 +560,7 @@ static void am_ui(Lienzo *l)
             int s = AM_FILAS[i], v = *fa_campo(s), y = 54 + i * 12, ch;
             FilaArma *dd = &o; int ov = s == 1 ? dd->atq : s == 2 ? dd->afi : s == 3 ? dd->et : s == 4 ? dd->ev : s == 5 ? dd->st : s == 6 ? dd->sv : s == 7 ? dd->ran : s == 8 ? dd->filo : s == 9 ? dd->def : s == 10 ? dd->rar : dd->esp;
             ch = v != ov;
-            if (i == am_f) rect(l, 50, y - 2, 230, 11, RGB(30,70,110));
+            if (i == am_f) rect(l, 50, y - 2, 230, 11, RGB(90,38,20));
             texto(l, 56, y, s == 12 ? fa_esp_nom(d->tipo) : AM_ROT[i], 1, i == am_f ? RGB(255,255,255) : RGB(200,190,175));
             if (s == 3) texto(l, 170, y, fa_net(v, 0), 1, ch ? RGB(255,215,60) : RGB(235,230,215));
             else if (s == 5) texto(l, 170, y, fa_net(v, 1), 1, ch ? RGB(255,215,60) : RGB(235,230,215));
@@ -1217,11 +1218,9 @@ static void hr_mb(char *t, unsigned int b)
 static void tools_ui(Lienzo *l)
 {
     int i;
-    rect(l, 0, 0, 480, 272, RGB(10,8,14));
-    rect(l, 40, 18, 400, 236, RGB(30,20,22));
-    rect(l, 42, 20, 396, 232, RGB(18,14,18));
-    rect(l, 40, 18, 400, 3, RGB(110,200,255));
-    centrado(l, 26, "TOOLS", 2, RGB(110,200,255));
+    fondo_pagina(l);
+    rect(l, 40, 18, 400, 3, RGB(255,200,70));
+    centrado(l, 26, "TOOLS", 2, RGB(255,200,70));
     if (hr_job) {
         char t[20];
         unsigned int hechos = hr_job == 3 ? hr_vis : hr_st.sig;
@@ -1249,7 +1248,7 @@ static void tools_ui(Lienzo *l)
         texto(l, 52, 44, "ELIGE UNA HERRAMIENTA (CARPETA Tools/)", 1, RGB(255,170,100));
         for (i = 0; i < hr_nh && i < 9; i++) {
             int y = 62 + i * 16, sel = i == hr_cur;
-            if (sel) { rect(l, 50, y - 3, 380, 14, RGB(30,70,110)); rect(l, 50, y - 3, 4, 14, RGB(110,200,255)); }
+            if (sel) { rect(l, 50, y - 3, 380, 14, RGB(90,38,20)); rect(l, 50, y - 3, 4, 14, RGB(255,200,70)); }
             texto(l, 60, y, hr_h[i].nom, 1, sel ? RGB(255,255,255) : RGB(190,180,165));
         }
         if (hr_cur < hr_nh) texto(l, 52, 214, hr_h[hr_cur].desc, 1, RGB(150,200,150));
@@ -1280,7 +1279,7 @@ static void tools_ui(Lienzo *l)
         for (i = -3; i <= 3; i++) {
             int id = go_id + i, y = 100 + (i + 3) * 14;
             if (id < 8 || id > 0x2FF) continue;
-            if (i == 0) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            if (i == 0) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
             if (!obj_nombre(id, nm, 40)) { nm[0] = '?'; nm[1] = '?'; nm[2] = '?'; nm[3] = 0; }
             vd_dec(t, (unsigned int)id); texto(l, 56, y, t, 1, RGB(150,150,160));
             texto(l, 92, y, nm, 1, i == 0 ? RGB(255,255,255) : RGB(200,190,175));
@@ -1301,7 +1300,7 @@ static void tools_ui(Lienzo *l)
         for (i = 0; i < 9; i++) {
             int n = top + i, y = 66 + i * 14;
             if (n >= N_ART) break;
-            if (n == gz_cur) rect(l, 50, y - 3, 380, 13, RGB(30,70,110));
+            if (n == gz_cur) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
             texto(l, 60, y, ARTICULOS[n].nombre, 1, n == gz_cur ? RGB(255,255,255) : RGB(200,190,175));
             vd_dec(t, (unsigned int)gz_precio(n)); texto(l, 250, y, t, 1, RGB(255,215,90)); texto(l, 290, y, "GZ", 1, RGB(255,215,90));
         }
@@ -1338,7 +1337,7 @@ static void tools_ui(Lienzo *l)
         }
         for (i = 0; i < nop; i++) {
             int y = 104 + i * 18;
-            if (i == hr_op) rect(l, 50, y - 3, 380, 15, RGB(30,70,110));
+            if (i == hr_op) rect(l, 50, y - 3, 380, 15, RGB(90,38,20));
             texto(l, 60, y, op[i], 1, i == hr_op ? RGB(255,255,255) : RGB(200,190,175));
         }
         if (hr_msg_t > 0) { centrado(l, 214, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
@@ -1347,3 +1346,82 @@ static void tools_ui(Lienzo *l)
 }
 
 #endif
+
+
+/* ---------- paginas nuevas del menu: ARMERIA (10), TIENDA GZ (11), DIFICULTAD (12), HERRAMIENTAS (13) ---------- */
+static void elem_cicla(void);
+static const char *const NP_FILA[4][5] = {
+    { "ABRIR LA ARMERIA", "CAMBIAR ELEMENTO DEL ARMA" },
+    { "ABRIR LA TIENDA GZ", "CATALOGO DE TODOS LOS OBJETOS" },
+    { 0 },
+    { "EXPLORADOR DE ARCHIVOS", "GRABADORA (REC)", "TODAS LAS HERRAMIENTAS" } };
+static const char *const NP_DESC[4][5] = {
+    { "ELIGE, EDITA, COMPRA Y EQUIPA ARMAS", "CICLA EL ELEMENTO DEL ARMA EQUIPADA" },
+    { "OBJETOS Y ARMAS PROPIAS CON GZ", "COMPRA CUALQUIER OBJETO DEL JUEGO" },
+    { 0 },
+    { "NAVEGA POR LOS ARCHIVOS. SELECT CIERRA", "ACTIVA O DETIENE LA GRABADORA", "EXTRACTOR, VOLCADOR Y BAUL DE PRUEBA" } };
+
+static void nuevas_tab(Lienzo *l, Estado *e, int onda)
+{
+    int p = e->pestana, i, n = FILAS[p], c = e->cursor;
+    char t[48], *q;
+    for (i = 0; i < n; i++) {
+        int y = 81 + i * 17, sel = i == c;
+        unsigned int col = sel ? RGB(255,240,200) : RGB(180,140,120);
+        if (p == 12) {
+            int cur = dif == i + 1;
+            texto(l, 78, y, DIF_NOM[i], 1, cur ? RGB(120,230,120) : col);
+            q = t; *q++ = 'V'; q = numero(q, DIF_HP[i]); *q++ = '%'; *q++ = ' ';
+            *q++ = 'D'; q = numero(q, DIF_DANO[i]); *q++ = '%'; *q++ = ' ';
+            *q++ = 'G'; q = numero(q, DIF_GZ[i]); *q = 0;
+            texto(l, 160, y, t, 1, sel ? RGB(235,200,170) : RGB(140,105,90));
+            if (cur) texto(l, 412 - 6 * 6, y, "ACTUAL", 1, RGB(120,230,120));
+            else { q = t; q = numero(q, dif_c[i]); *q++ = ' '; *q++ = 'C'; *q = 0; texto(l, 412 - largo(t) * 6, y, t, 1, RGB(120,95,85)); }
+        } else {
+            const char *v = "CIRCULO";
+            texto(l, 78, y, NP_FILA[p - 10][i], 1, col);
+            if (p == 13 && i == 1) v = e->grabar ? "ACTIVA" : "NO";
+            texto(l, 412 - largo(v) * 6, y, v, 1, p == 13 && i == 1 && e->grabar ? RGB(255,90,70) : col);
+        }
+    }
+    icono(l, 224, 150, p == 10 ? I_ESPADA : p == 11 ? I_VIDA : p == 12 ? I_LLAMA : I_REINICIO, 3, RGB(48 + onda * 3,34 + onda,28));
+    if (p == 11) { texto(l, 78, 184, "TUS GZ: ", 1, RGB(165,125,110)); q = numero(t, gz); *q = 0; texto(l, 126, 184, t, 1, RGB(255,215,80)); }
+    if (p == 12) {
+        centrado(l, 190, e->en_caza ? "SOLO SE CAMBIA FUERA DE MISION" : "V VIDA  D DANO  G GZ GANADOS  C CAZAS HECHAS", 1, e->en_caza ? RGB(255,110,90) : RGB(160,120,100));
+        centrado(l, 205, "MAS DIFICIL: MAS RECOMPENSA", 1, RGB(200,150,120));
+    } else if (NP_DESC[p - 10][c])
+        centrado(l, 205, NP_DESC[p - 10][c], 1, RGB(235,200,170));
+}
+
+static void abrir_herr(int tipo, int catalogo)
+{
+    int k;
+    hr_on = 1; hr_abrir();
+    for (k = 0; k < hr_nh; k++) if (hr_h[k].tipo == tipo) break;
+    if (k >= hr_nh) return;
+    hr_cur = k; hr_vista = 1; hr_op = 0;
+    if (tipo == 10) am_abre();
+    if (tipo == 6) go_on = catalogo;
+    hr_desde_menu = 1;
+}
+
+static void nuevas_entrada(unsigned int nuevo, int p, int c)
+{
+    if (p == 12) {
+        if (est.en_caza) return;
+        if (nuevo & PSP_CTRL_CIRCLE) dif = c + 1;
+        else dif += (nuevo & PSP_CTRL_RIGHT) ? 1 : -1;
+        if (dif < 1) dif = 1;
+        if (dif > 5) dif = 5;
+        dif_guardar();
+        return;
+    }
+    if (!(nuevo & PSP_CTRL_CIRCLE)) return;
+    if (p == 10) { if (c == 0) abrir_herr(10, 0); else elem_cicla(); }
+    else if (p == 11) abrir_herr(6, c);
+    else if (p == 13) {
+        if (c == 0) { fb_on = 1; fb_abrir(); }
+        else if (c == 1) { est.grabar = !est.grabar; if (!est.grabar) msg_t = 0; }
+        else { hr_on = 1; hr_abrir(); hr_desde_menu = 1; }
+    }
+}

@@ -32,7 +32,6 @@ static const char *msg = 0;
 #include "archivos.h"
 #include "taller.h"
 #include "tools.h"
-#include "menu.h"
 
 static void guardar_ajustes(void)
 {
@@ -3459,7 +3458,6 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         vd_tick();
         if (vd_msg_t > 0) { centrado(&l, 184, vd_txt, 1, RGB(255,255,255)); vd_msg_t--; }
         if (hr_on) { hr_tick(); tools_ui(&l); }
-        if (mu_on) mu_ui(&l);
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -3756,17 +3754,11 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
-        if (!est.menu && !fb_on && !hr_on && !mu_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {     /* MENU UNICO */
-            mu_abre();
-            pad[i].Buttons = 0; pulsado = 0;
-            continue;
-        }
-        if (mu_on) { mu_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
         if (hr_on) {
             hr_entrada(nuevo);
-            if (mu_vuelve) {            /* venia del menu unico: CRUZ vuelve a el */
-                if (!hr_on) mu_vuelve = 0;
-                else if (!hr_job && hr_vista == 0) { hr_on = 0; hr_cerrar(); mu_vuelve = 0; mu_on = 1; }
+            if (hr_desde_menu) {            /* venia del menu: CRUZ vuelve a el (el menu sigue abierto debajo) */
+                if (!hr_on) hr_desde_menu = 0;
+                else if (!hr_job && hr_vista == 0) { hr_on = 0; hr_desde_menu = 0; }
             }
             if (!hr_on) hr_cerrar();
             pad[i].Buttons = 0; pulsado = 0; continue;
@@ -3776,7 +3768,7 @@ static void botones(SceCtrlData *pad, int num)
         if (!est.menu && est.grabar && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)) ==
             (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START) && (nuevo & PSP_CTRL_START)) hr_marca++;   /* marca manual */
         if (fb_on && (nuevo & PSP_CTRL_SELECT)) {     /* SELECT cierra el explorador y vuelve al menu */
-            fb_on = 0; fb_cancelar(); fb_virt_cerrar(); fb_arm = 0; mu_on = 1;
+            fb_on = 0; fb_cancelar(); fb_virt_cerrar(); fb_arm = 0;
             pad[i].Buttons = 0; pulsado = 0; continue;
         }
         if (fb_on) { fb_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
@@ -3786,7 +3778,7 @@ static void botones(SceCtrlData *pad, int num)
                 est.menu_caza = est.en_caza;
                 est.cursor = est.pag = 0;
                 arma_reescanear();
-                if (!est.menu_caza && est.pestana > 9) est.pestana = 0;
+                if (!est.menu_caza && est.pestana >= NPEST) est.pestana = 0;
             }
             if (!est.menu) { guardar_ajustes(); if (prog_cambiado) guardar_progreso(); if (lg_sucio) guardar_logros(); if (mae_sucio) guardar_maestria(); }
         } else if (est.menu && est.menu_caza) {
@@ -3809,13 +3801,15 @@ static void botones(SceCtrlData *pad, int num)
                 int *v[7] = { &est.ver_barra, &est.ver_dano, &est.ver_combo, &est.abajo,
                               &est.recoger, &est.rapida, &est.ver_valores };
                 if (c < 7) *v[c] = !*v[c];
+                else if ((nuevo & PSP_CTRL_CIRCLE) && c == 9) { fb_on = 1; fb_abrir(); }
+                else if ((nuevo & PSP_CTRL_CIRCLE) && c == 10) { est.grabar = !est.grabar; if (!est.grabar) msg_t = 0; }
                 else if (nuevo & PSP_CTRL_CIRCLE) volcar(c == 7 ? RUTA "grabaciones/" "captura.bin" : RUTA "grabaciones/" "normal.bin");
             }
         } else if (est.menu) {
             int p = est.pestana, c;
             int tl = p == 6 && est.tl_modo;
-            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = (p + 9) % 10; est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
-            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = (p + 1) % 10; est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
+            if (!tl && (nuevo & PSP_CTRL_LTRIGGER)) { est.pestana = pest_sig(p, -1); est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
+            if (!tl && (nuevo & PSP_CTRL_RTRIGGER)) { est.pestana = pest_sig(p, 1); est.cursor = 0; if (est.pestana == 9) mods_cargar(); }
             p = est.pestana;
             if (p == 6) tl_entrada(tl ? nuevo : 0);
             { int nf = p == 9 ? (pq_n ? pq_n : 1) : FILAS[p];
@@ -3857,6 +3851,8 @@ static void botones(SceCtrlData *pad, int num)
                         int t = est.cursor + paso * 6;
                         est.cursor = t < 0 ? 0 : t >= N_LOG ? N_LOG - 1 : t;
                     }
+                } else if (p >= 10) {
+                    nuevas_entrada(nuevo, p, c);
                 } else if (p == 8) {
                     if (nuevo & PSP_CTRL_TRIANGLE) arma_reescanear();
                 } else if (p == 7) {

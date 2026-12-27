@@ -914,7 +914,15 @@ static void resumen(Lienzo *l, Estado *e)
     } else if (e->mejor) par(l, 145, 174, "RECORD: ", e->mejor, " S");
 }
 
-static const int FILAS[10] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1 };
+/* pestanas del menu: 0..9 las de siempre; 10 ARMERIA, 11 TIENDA GZ, 12 DIFICULTAD, 13 HERRAMIENTAS (se dibujan en tools.h) */
+#define NPEST 14
+static const int FILAS[NPEST] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1, 2, 2, 5, 3 };
+/* orden en la barra lateral, por grupos: equipo, tienda, cazador, ajustes, sistema */
+static const unsigned char ORD[NPEST] = { 10, 8, 11, 2, 4, 5, 12, 0, 1, 6, 7, 9, 3, 13 };
+static int pest_slot(int p) { int k; for (k = 0; k < NPEST; k++) if (ORD[k] == p) return k; return 0; }
+static int pest_sig(int p, int d) { return ORD[(pest_slot(p) + d + NPEST) % NPEST]; }
+static void nuevas_tab(Lienzo *l, Estado *e, int onda);
+static void nuevas_entrada(unsigned int nuevo, int p, int c);
 static void envios_tab(Lienzo *l, Estado *e, int onda);
 static void taller_tab(Lienzo *l, Estado *e, int onda);
 
@@ -1291,12 +1299,23 @@ static void marco_brasa(Lienzo *l, int reloj)
     dx_menu = ox;
 }
 
-/* barra lateral: 7 secciones visibles, la elegida se abre hacia el contenido */
-static void lateral(Lienzo *l, int p, int n, int onda)
+/* fondo de las paginas a pantalla completa (herramientas, armeria, explorador): mismo marco que el menu */
+static int fondo_t = 0;
+static void fondo_pagina(Lienzo *l)
 {
-    static const char *const NOM[10] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA", "TALLER" };
-    static const unsigned char IC[10] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA, I_RAYO };
-    int ox = dx_menu, i, ini = p - 3;
+    marco_brasa(l, fondo_t++);
+    rect(l, 40, 18, 400, 236, RGB(170,60,25));
+    rect(l, 41, 19, 398, 234, RGB(16,6,6));
+}
+
+/* barra lateral: 7 secciones visibles, la elegida se abre hacia el contenido */
+static void lateral(Lienzo *l, int pid, int n, int onda)
+{
+    static const char *const NOM[NPEST] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA", "TALLER",
+                                            "ARMERIA", "TIENDA GZ", "DIFICULTAD", "HERRAM." };
+    static const unsigned char IC[NPEST] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA, I_RAYO,
+                                             I_ESPADA, I_VIDA, I_LLAMA, I_REINICIO };
+    int ox = dx_menu, i, p = pest_slot(pid), ini = p - 3;
     dx_menu = 0;
     if (ini < 0) ini = 0;
     if (ini > n - 7) ini = n - 7;
@@ -1304,7 +1323,7 @@ static void lateral(Lienzo *l, int p, int n, int onda)
     rect(l, 12, 52, 94, 1, RGB(120,35,20));
     rect(l, 12, 231, 94, 1, RGB(120,35,20));
     for (i = 0; i < 7 && ini + i < n; i++) {
-        int k = ini + i, y = 55 + i * 25, sel = k == p;
+        int k = ini + i, y = 55 + i * 25, sel = k == p, id = ORD[k];
         if (sel) {
             rect(l, 12, y, 98, 23, RGB(190 + onda * 4,80 + onda * 2,30));      /* se prolonga hasta el panel */
             rect(l, 14, y + 2, 96, 19, RGB(105 + onda * 2,16,14));
@@ -1312,8 +1331,8 @@ static void lateral(Lienzo *l, int p, int n, int onda)
             rombo(l, 104 + onda / 6, y + 11, 4, RGB(255,200,90));
         } else
             rect(l, 14, y + 2, 90, 19, RGB(30,11,11));
-        icono(l, 22, y + 8, IC[k], 1, sel ? RGB(255,225,150) : RGB(140,95,80));
-        texto(l, 34, y + 8, NOM[k], 1, sel ? RGB(255,240,200) : RGB(165,125,110));
+        icono(l, 22, y + 8, IC[id], 1, sel ? RGB(255,225,150) : RGB(140,95,80));
+        texto(l, 34, y + 8, NOM[id], 1, sel ? RGB(255,240,200) : RGB(165,125,110));
     }
     if (ini > 0) rombo(l, 59, 49, 3, RGB(255,150,50));
     if (ini + 7 < n) rombo(l, 59, 235, 3, RGB(255,150,50));
@@ -1396,12 +1415,13 @@ static void menu(Lienzo *l, Estado *e)
     for (i = 0; i < 6; i++)                          /* brasas junto al titulo */
         rect(l, i < 3 ? 132 + i * 11 : 318 + i * 9 - 9,
              48 - (e->reloj / 2 + i * 13) % 30, 2, 2, RGB(255,120 + i * 15,40));
-    lateral(l, p, 10, onda);
+    lateral(l, p, NPEST, onda);
     rect(l, 106, 52, 350, 180, RGB(170,60,25));            /* panel de contenido */
     rect(l, 107, 53, 348, 178, RGB(16,6,6));
     dx_menu = 40;
     {
-        static const char *const TIT[10] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA", "TALLER DE MODS" };
+        static const char *const TIT[NPEST] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA", "TALLER DE MODS",
+                                                "ARMERIA Y ELEMENTO", "TIENDA GZ", "DIFICULTAD", "HERRAMIENTAS" };
         centrado(l, 58, TIT[p], 1, RGB(255,170,60));
         rect(l, 76, 69, 328, 1, RGB(95,30,18));
     }
@@ -1418,6 +1438,7 @@ static void menu(Lienzo *l, Estado *e)
     else if (p == 7) mods_tab(l, e, onda);
     else if (p == 8) maestria_tab(l, e, onda);
     else if (p == 9) taller_tab(l, e, onda);
+    else if (p >= 10) nuevas_tab(l, e, onda);
     else if (p == 4 && !vam) {
         centrado(l, 130, e->gremio == G_CAZADOR ? "CAZADOR: INSTINTO DEL DEPREDADOR" :
                  e->gremio == G_GUARDIAN ? "GUARDIAN: MURO DE ACERO" :
@@ -1591,7 +1612,7 @@ static void menu(Lienzo *l, Estado *e)
     else centrado(l, 238, "L R: SECCION    CIRCULO: ELEGIR", 1, RGB(200,150,120));
     centrado(l, 250, "SELECT Y ARRIBA: CERRAR", 1, RGB(150,100,85));
 
-    if (quieto > 45 && p != 5 && p != 6&& p != 7 && p != 8 && p != 9 && (p != 4 || vam)) {      /* 1,5 segundos */
+    if (quieto > 45 && p < 10 && p != 5 && p != 6&& p != 7 && p != 8 && p != 9 && (p != 4 || vam)) {      /* 1,5 segundos */
         int c = e->cursor, h = e->gremio == G_CAZADOR;
         const char *const *d = 0;
         static const char *const NO[2] = { "AUN NO DISPONIBLE", "PARA ESTE GREMIO" };
@@ -1758,13 +1779,13 @@ static const Articulo ARTICULOS[N_ART] = {
     { "LLAMA",           109, 3, 60,  24, 10, IC_BALA,   C_ROJO,     2 },
     { "AGUA",            110, 3, 60,  24, 10, IC_BALA,   RGB(110,190,255), 2 } };
 
-static const int FILAS_CAZA[5] = { 1, 6, 9, N_ART, 3 };
+static const int FILAS_CAZA[5] = { 1, 6, 11, N_ART, 3 };
 
 static void menu_caza(Lienzo *l, Estado *e)
 {
     static const char *const PEST[5] = { "ESTADO", "PODERES", "AJUSTES", "TIENDA", "CAMARA" };
-    static const char *const AJ[9] = { "BARRA", "DANO", "COMBO Y DPS", "POSICION", "AUTO RECOGER",
-        "RECOGIDA RAPIDA", "VER VALORES", "GUARDAR CAPTURA", "GUARDAR NORMAL" };
+    static const char *const AJ[11] = { "BARRA", "DANO", "COMBO Y DPS", "POSICION", "AUTO RECOGER",
+        "RECOGIDA RAPIDA", "VER VALORES", "GUARDAR CAPTURA", "GUARDAR NORMAL", "EXPLORADOR DE ARCHIVOS", "GRABADORA (REC)" };
     static const char *const HAB[6] = { "FURIA DE SANGRE", "IMPACTO DE SANGRE", "SED", "PACTO",
         "FRENESI", "LUNA CARMESI" };
     static const char *const BOT[2] = { "SELECT TRI", "SELECT CIR" };
@@ -1904,7 +1925,7 @@ static void menu_caza(Lienzo *l, Estado *e)
         centrado(l, 150, "IZQ DER: CAMBIAR", 1, RGB(215,208,195));
         centrado(l, 170, "EXPERIMENTAL. EL D-PAD TAMBIEN MUEVE LA CAMARA", 1, RGB(255,200,90));
     } else {
-        int paso = p == 1 ? 18 : 17;
+        int paso = p == 1 ? 18 : p == 2 ? 13 : 17;
         for (i = 0; i < FILAS_CAZA[p]; i++) {
             int sel = i == c, apagada = p == 1 && i >= 2 && nivel_vampiro(e) < 5 * (i - 1);
             unsigned int col = sel ? RGB(255,255,225) : apagada ? RGB(85,80,78) : RGB(180,170,155);

@@ -464,9 +464,7 @@ static void archivos_ui(Lienzo *l)
 {
     int i;
     char vis[FB_NOM + 2], tam[16];
-    rect(l, 0, 0, 480, 272, RGB(10,8,14));
-    rect(l, 40, 18, 400, 236, RGB(30,20,22));
-    rect(l, 42, 20, 396, 232, RGB(18,14,18));
+    fondo_pagina(l);
     rect(l, 40, 18, 400, 3, RGB(255,200,70));
     centrado(l, 26, "ARCHIVOS", 2, RGB(255,200,70));
     if (fb_arm) {
