@@ -1447,6 +1447,21 @@ static void nuevas_tab(Lienzo *l, Estado *e, int onda)
             texto(l, 412 - largo(v) * 6, y, v, 1, p == 13 && i == 1 && e->grabar ? RGB(255,90,70) : col);
         }
     }
+    if (p == 10) {                                  /* arma viva equipada */
+        int tp = *(volatile unsigned char *)(FA_EQ - 1), id = *(volatile unsigned short *)FA_EQ, j, el = 0, pr = 0;
+        ArmaViva *a;
+        for (j = 0; j < fa_n; j++) if (fa_e[j].prop && fa_e[j].tipo == tp && fa_e[j].id == id) { pr = 1; el = fa_e[j].et; }
+        a = pr ? va_busca(tp, id, 0) : 0;
+        if (!pr) texto(l, 78, 124, "LLEVAS UN ARMA DEL JUEGO: NO ES VIVA", 1, RGB(140,105,90));
+        else {
+            int nv = a ? a->nv : 0, xp = a ? a->xp : 0, ne = a && el > 0 && el < 8 ? a->en[el] : 0, ex = a && el > 0 && el < 8 ? a->ex[el] : 0;
+            texto(l, 78, 124, "ARMA VIVA", 1, RGB(255,200,70));
+            par(l, 150, 124, "NV ", nv, nv >= VA_NV ? " MAX" : "");
+            if (nv < VA_NV) { rect(l, 78, 136, 160, 5, RGB(50,22,16)); rect(l, 78, 136, xp * 160 / va_necesita(nv), 5, RGB(210,80,30)); }
+            if (el > 0 && el < 8) { par(l, 252, 124, "ELEMENTO NV ", ne, ne >= VA_NE ? " MAX" : ""); if (ne < VA_NE) { rect(l, 252, 136, 150, 5, RGB(50,22,16)); rect(l, 252, 136, ex * 150 / va_necesita_e(ne), 5, RGB(80,160,230)); } }
+            else texto(l, 252, 124, "SIN ELEMENTO", 1, RGB(140,105,90));
+        }
+    }
     icono(l, 224, 150, p == 10 ? I_ESPADA : p == 11 ? I_VIDA : p == 12 ? I_LLAMA : I_REINICIO, 3, RGB(48 + onda * 3,34 + onda,28));
     if (p == 11) { texto(l, 78, 184, "TUS GZ: ", 1, RGB(165,125,110)); q = numero(t, gz); *q = 0; texto(l, 126, 184, t, 1, RGB(255,215,80)); }
     if (p == 12) {
