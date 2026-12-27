@@ -2848,7 +2848,8 @@ static void actualizar(void)
             vida_antes = v;
         }
     }
-    est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
+    { int antes = est.en_caza; est.en_caza = en_caceria() && JUG_AGUANTE_MAX >= 150 && JUG_AGUANTE_MAX <= 1350;
+      if (est.en_caza && !antes && !est.menu_caza) { dsel = 1; dsel_c = dif - 1; } if (!est.en_caza) dsel = 0; }
     botin_tick();
     aplicar_mejoras();
     /* combate: desde el primer golpe hasta matar, salir o 2 minutos sin pegar */
@@ -3458,6 +3459,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         vd_tick();
         if (vd_msg_t > 0) { centrado(&l, 184, vd_txt, 1, RGB(255,255,255)); vd_msg_t--; }
         if (hr_on) { hr_tick(); tools_ui(&l); }
+        if (dsel) dsel_ui(&l);
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -3754,6 +3756,7 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
+        if (dsel) { dsel_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
         if (hr_on) {
             hr_entrada(nuevo);
             if (hr_desde_menu) {            /* venia del menu: CRUZ vuelve a el (el menu sigue abierto debajo) */

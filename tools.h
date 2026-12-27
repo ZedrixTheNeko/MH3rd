@@ -1425,3 +1425,32 @@ static void nuevas_entrada(unsigned int nuevo, int p, int c)
         else { hr_on = 1; hr_abrir(); hr_desde_menu = 1; }
     }
 }
+
+
+/* ---------- selector de dificultad al empezar una caza ---------- */
+static int dsel = 0, dsel_c = 0;
+static void dsel_ui(Lienzo *l)
+{
+    int i;
+    char t[48], *q;
+    fondo_pagina(l);
+    centrado(l, 30, "ELIGE LA DIFICULTAD", 2, RGB(255,200,70));
+    for (i = 0; i < 5; i++) {
+        int y = 66 + i * 24, sel = i == dsel_c;
+        if (sel) { rect(l, 60, y - 5, 360, 20, RGB(90,38,20)); rect(l, 60, y - 5, 3, 20, RGB(255,200,70)); }
+        texto(l, 74, y, DIF_NOM[i], 1, sel ? RGB(255,240,200) : RGB(180,140,120));
+        q = t; *q++ = 'V'; q = numero(q, DIF_HP[i]); *q++ = '%'; *q++ = ' ';
+        *q++ = 'D'; q = numero(q, DIF_DANO[i]); *q++ = '%'; *q++ = ' ';
+        *q++ = 'G'; q = numero(q, DIF_GZ[i]); *q++ = '%'; *q = 0;
+        texto(l, 410 - largo(t) * 6, y, t, 1, sel ? RGB(235,200,170) : RGB(140,105,90));
+    }
+    centrado(l, 200, "V VIDA  D DANO RECIBIDO  G GZ GANADOS", 1, RGB(160,120,100));
+    centrado(l, 222, "CIRCULO ELEGIR   CRUZ MANTENER LA ACTUAL", 1, RGB(235,200,170));
+}
+static void dsel_entrada(unsigned int nuevo)
+{
+    if (nuevo & PSP_CTRL_UP) dsel_c = (dsel_c + 4) % 5;
+    else if (nuevo & PSP_CTRL_DOWN) dsel_c = (dsel_c + 1) % 5;
+    else if (nuevo & PSP_CTRL_CIRCLE) { dif = dsel_c + 1; dif_guardar(); dsel = 0; }
+    else if (nuevo & PSP_CTRL_CROSS) dsel = 0;
+}
