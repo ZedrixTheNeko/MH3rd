@@ -208,6 +208,66 @@ static void fa_exporta(void)                    /* tablas originales de las arma
     }
     sceIoClose(f);
 }
+/* ---------- FRAGUA ELEMENTAL: runas (datos/runas.txt) y elemento forjado por arma propia (datos/fragua.txt) ---------- */
+#define FG_MAX 120
+static int fg_rn[6], fg_el = 1, fg_ok = 0, fg_n = 0;
+static short fg_t[FG_MAX], fg_i[FG_MAX], fg_et[FG_MAX], fg_ev[FG_MAX];
+static void fg_guardar(void)
+{
+    int f, i;
+    sceIoMkdir(RUTA "datos", 0777);
+    f = sceIoOpen(RUTA "datos/runas.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f >= 0) { hr_bn = 0; for (i = 1; i <= 5; i++) { hr_bd((unsigned int)fg_rn[i]); hr_bs(" "); } hr_bs("\n"); hr_bflush(f); sceIoClose(f); }
+    f = sceIoOpen(RUTA "datos/fragua.txt", PSP_O_WRONLY | PSP_O_CREAT | PSP_O_TRUNC, 0777);
+    if (f < 0) return;
+    for (i = 0; i < fg_n; i++) { hr_bn = 0; hr_bd(fg_t[i]); hr_bs(" "); hr_bd(fg_i[i]); hr_bs(" "); hr_bd(fg_et[i]); hr_bs(" "); hr_bd(fg_ev[i]); hr_bs("\n"); hr_bflush(f); }
+    sceIoClose(f);
+}
+static int fg_lee_nums(const char *ruta, int *x, int max)       /* numeros de un archivo */
+{
+    static char b[2400]; int f, r, i = 0, k = 0;
+    f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
+    if (f < 0) return 0;
+    r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
+    if (r <= 0) return 0;
+    b[r] = 0;
+    while (b[i] && k < max) {
+        while (b[i] && (b[i] < '0' || b[i] > '9')) i++;
+        if (!b[i]) break;
+        for (x[k] = 0; b[i] >= '0' && b[i] <= '9'; i++) if (x[k] < 100000) x[k] = x[k] * 10 + (b[i] - '0');
+        k++;
+    }
+    return k;
+}
+static void fg_cargar(void)
+{
+    int x[4 * FG_MAX], n, i;
+    fg_ok = 1; fg_n = 0;
+    for (i = 0; i < 6; i++) fg_rn[i] = 0;
+    n = fg_lee_nums(RUTA "datos/runas.txt", x, 5);
+    for (i = 0; i < n; i++) fg_rn[i + 1] = x[i];
+    n = fg_lee_nums(RUTA "datos/fragua.txt", x, 4 * FG_MAX) / 4;
+    for (i = 0; i < n; i++) { fg_t[i] = (short)x[i * 4]; fg_i[i] = (short)x[i * 4 + 1]; fg_et[i] = (short)x[i * 4 + 2]; fg_ev[i] = (short)x[i * 4 + 3]; }
+    fg_n = n;
+}
+static void fg_aplica(void)                     /* elemento forjado de cada arma propia (se pone sobre la fila al cargar) */
+{
+    int i, j;
+    if (!fg_ok) fg_cargar();
+    for (i = 0; i < fg_n; i++)
+        for (j = 0; j < fa_n; j++)
+            if (fa_e[j].prop && fa_e[j].tipo == fg_t[i] && fa_e[j].id == fg_i[i]) { fa_e[j].et = fg_et[i]; fa_e[j].ev = fg_ev[i]; if (fg_et[i]) { fa_e[j].st = 0; fa_e[j].sv = 0; } fa_pon(&fa_e[j]); }
+}
+static void fg_marca(int tipo, int id, int et, int ev)
+{
+    int i;
+    for (i = 0; i < fg_n; i++) if (fg_t[i] == tipo && fg_i[i] == id) break;
+    if (i == fg_n) { if (fg_n >= FG_MAX) return; fg_n++; }
+    fg_t[i] = (short)tipo; fg_i[i] = (short)id; fg_et[i] = (short)et; fg_ev[i] = (short)ev;
+}
+static void fg_hacer(int accion);
+static int fg_mats(int el, int consumir);
+
 /* ---------- COLECCION INCLUIDA: 20 armas por tipo (ranuras 17..36), sacadas de las filas reales del tipo ordenadas por ataque ---------- */
 #define FA_PRE0 17
 static const char *const PN_B[10] = { "COLMILLO", "LAMENTO", "JURAMENTO", "FILO", "GARRA", "CORONA", "PESADILLA", "ECO", "SENTENCIA", "VIGILIA" };
@@ -321,6 +381,7 @@ static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una a
     }
     sceIoDclose(d);
     nuevas += fa_presets();
+    fg_aplica();
     if (nuevas) { hr_msg = "ARMAS PROPIAS CARGADAS"; hr_msg_t = 90; }
 }
 static void fa_armas_inicio(void)
@@ -1413,16 +1474,18 @@ static void tools_ui(Lienzo *l)
 
 /* ---------- paginas nuevas del menu: ARMERIA (10), TIENDA GZ (11), DIFICULTAD (12), HERRAMIENTAS (13) ---------- */
 static void elem_cicla(void);
-static const char *const NP_FILA[4][5] = {
+static const char *const NP_FILA[5][5] = {
     { "ABRIR LA ARMERIA", "CAMBIAR ELEMENTO DEL ARMA" },
     { "ABRIR LA TIENDA GZ", "CATALOGO DE TODOS LOS OBJETOS", "ARMAS PROPIAS (180 ARMAS)" },
     { 0 },
-    { "EXPLORADOR DE ARCHIVOS", "GRABADORA (REC)", "TODAS LAS HERRAMIENTAS" } };
-static const char *const NP_DESC[4][5] = {
+    { "EXPLORADOR DE ARCHIVOS", "GRABADORA (REC)", "TODAS LAS HERRAMIENTAS" },
+    { "ELEMENTO", "CREAR RUNA", "FORJAR RUNA EN EL ARMA", "EXTRAER ELEMENTO DEL ARMA" } };
+static const char *const NP_DESC[5][5] = {
     { "ELIGE, EDITA, COMPRA Y EQUIPA ARMAS", "CICLA EL ELEMENTO DEL ARMA EQUIPADA" },
     { "OBJETOS CON GZ", "COMPRA CUALQUIER OBJETO DEL JUEGO", "COMPRA Y EQUIPA ARMAS CON GZ" },
     { 0 },
-    { "NAVEGA POR LOS ARCHIVOS. SELECT CIERRA", "ACTIVA O DETIENE LA GRABADORA", "EXTRACTOR, VOLCADOR Y BAUL DE PRUEBA" } };
+    { "NAVEGA POR LOS ARCHIVOS. SELECT CIERRA", "ACTIVA O DETIENE LA GRABADORA", "EXTRACTOR, VOLCADOR Y BAUL DE PRUEBA" },
+    { "IZQ/DER ELIGE EL ELEMENTO DE LA RUNA", "300 GZ + 5 MATERIALES DE ESE ELEMENTO", "USA 1 RUNA. SOLO ARMAS PROPIAS", "200 GZ: QUITA EL ELEMENTO Y DA SU RUNA" } };
 
 static void nuevas_tab(Lienzo *l, Estado *e, int onda)
 {
@@ -1442,7 +1505,9 @@ static void nuevas_tab(Lienzo *l, Estado *e, int onda)
             else { q = t; q = numero(q, dif_c[i]); *q++ = ' '; *q++ = 'C'; *q = 0; texto(l, 412 - largo(t) * 6, y, t, 1, RGB(120,95,85)); }
         } else {
             const char *v = "CIRCULO";
+            static const char *const EN2[6] = { "", "FUEGO", "AGUA", "TRUENO", "DRAGON", "HIELO" };
             texto(l, 78, y, NP_FILA[p - 10][i], 1, col);
+            if (p == 14 && i == 0) v = EN2[fg_el];
             if (p == 13 && i == 1) v = e->grabar ? "ACTIVA" : "NO";
             texto(l, 412 - largo(v) * 6, y, v, 1, p == 13 && i == 1 && e->grabar ? RGB(255,90,70) : col);
         }
@@ -1462,13 +1527,25 @@ static void nuevas_tab(Lienzo *l, Estado *e, int onda)
             else texto(l, 252, 124, "SIN ELEMENTO", 1, RGB(140,105,90));
         }
     }
+    if (p == 14) {
+        static const char *const EN[6] = { "", "FUEGO", "AGUA", "TRUENO", "DRAGON", "HIELO" };
+        static int mc = 0, mel = 0, mt = 0;
+        int j;
+        if (!fg_ok) fg_cargar();
+        if (mel != fg_el || ++mt >= 30) { mel = fg_el; mt = 0; mc = fg_mats(fg_el, 0); }
+        for (j = 1; j <= 5; j++) { par(l, 78 + (j - 1) * 66, 150, "", fg_rn[j], ""); texto(l, 96 + (j - 1) * 66 - (fg_rn[j] > 9 ? 0 : 6), 150, EN[j], 1, j == fg_el ? RGB(255,200,70) : RGB(140,105,90)); }
+        texto(l, 78, 166, "RUNAS", 1, RGB(165,125,110));
+        par(l, 78, 182, "MATERIALES DE ", fg_el, "");
+        texto(l, 78 + 14 * 6, 182, EN[fg_el], 1, RGB(255,200,70));
+        par(l, 250, 182, "TIENES ", mc, " DE 5");
+    }
     icono(l, 224, 150, p == 10 ? I_ESPADA : p == 11 ? I_VIDA : p == 12 ? I_LLAMA : I_REINICIO, 3, RGB(48 + onda * 3,34 + onda,28));
     if (p == 11) { texto(l, 78, 184, "TUS GZ: ", 1, RGB(165,125,110)); q = numero(t, gz); *q = 0; texto(l, 126, 184, t, 1, RGB(255,215,80)); }
     if (p == 12) {
         centrado(l, 190, e->en_caza ? "SOLO SE CAMBIA FUERA DE MISION" : "V VIDA  D DANO  G GZ GANADOS  C CAZAS HECHAS", 1, e->en_caza ? RGB(255,110,90) : RGB(160,120,100));
         centrado(l, 205, "MAS DIFICIL: MAS RECOMPENSA", 1, RGB(200,150,120));
     } else if (NP_DESC[p - 10][c])
-        centrado(l, 205, NP_DESC[p - 10][c], 1, RGB(235,200,170));
+        centrado(l, p == 14 ? 222 : 205, NP_DESC[p - 10][c], 1, RGB(235,200,170));
 }
 
 static void abrir_herr(int tipo, int catalogo)
@@ -1492,6 +1569,14 @@ static void nuevas_entrada(unsigned int nuevo, int p, int c)
         if (dif < 1) dif = 1;
         if (dif > 5) dif = 5;
         dif_guardar();
+        return;
+    }
+    if (p == 14) {
+        if (c == 0 && (nuevo & (PSP_CTRL_LEFT | PSP_CTRL_RIGHT | PSP_CTRL_CIRCLE))) {
+            fg_el += (nuevo & PSP_CTRL_LEFT) ? -1 : 1;
+            if (fg_el < 1) fg_el = 5;
+            if (fg_el > 5) fg_el = 1;
+        } else if (c > 0 && (nuevo & PSP_CTRL_CIRCLE)) fg_hacer(c);
         return;
     }
     if (!(nuevo & PSP_CTRL_CIRCLE)) return;

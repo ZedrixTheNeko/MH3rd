@@ -915,10 +915,10 @@ static void resumen(Lienzo *l, Estado *e)
 }
 
 /* pestanas del menu: 0..9 las de siempre; 10 ARMERIA, 11 TIENDA GZ, 12 DIFICULTAD, 13 HERRAMIENTAS (se dibujan en tools.h) */
-#define NPEST 14
-static const int FILAS[NPEST] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1, 2, 3, 5, 3 };
+#define NPEST 15
+static const int FILAS[NPEST] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1, 2, 3, 5, 3, 4 };
 /* orden en la barra lateral, por grupos: equipo, tienda, cazador, ajustes, sistema */
-static const unsigned char ORD[NPEST] = { 10, 8, 11, 2, 4, 5, 12, 0, 1, 6, 7, 9, 3, 13 };
+static const unsigned char ORD[NPEST] = { 10, 14, 8, 11, 2, 4, 5, 12, 0, 1, 6, 7, 9, 3, 13 };
 static int pest_slot(int p) { int k; for (k = 0; k < NPEST; k++) if (ORD[k] == p) return k; return 0; }
 static int pest_sig(int p, int d) { return ORD[(pest_slot(p) + d + NPEST) % NPEST]; }
 static void nuevas_tab(Lienzo *l, Estado *e, int onda);
@@ -1312,9 +1312,9 @@ static void fondo_pagina(Lienzo *l)
 static void lateral(Lienzo *l, int pid, int n, int onda)
 {
     static const char *const NOM[NPEST] = { "HUD", "CAZA", "GREMIO", "DEPURAR", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA", "TALLER",
-                                            "ARMERIA", "TIENDA GZ", "DIFICULTAD", "HERRAM." };
+                                            "ARMERIA", "TIENDA GZ", "DIFICULTAD", "HERRAM.", "FRAGUA" };
     static const unsigned char IC[NPEST] = { I_OJO, I_ESPADA, I_ESCUDO, I_RAYO, I_LLAMA, I_RELOJ, I_GOTA, I_REINICIO, I_ESPADA, I_RAYO,
-                                             I_ESPADA, I_VIDA, I_LLAMA, I_REINICIO };
+                                             I_ESPADA, I_VIDA, I_LLAMA, I_REINICIO, I_RAYO };
     int ox = dx_menu, i, p = pest_slot(pid), ini = p - 3;
     dx_menu = 0;
     if (ini < 0) ini = 0;
@@ -1421,7 +1421,7 @@ static void menu(Lienzo *l, Estado *e)
     dx_menu = 40;
     {
         static const char *const TIT[NPEST] = { "INTERFAZ", "CAZA", "GREMIO", "DEPURACION", "PODERES", "LOGROS", "ENVIOS", "MODS", "MAESTRIA DE ARMA", "TALLER DE MODS",
-                                                "ARMERIA Y ELEMENTO", "TIENDA GZ", "DIFICULTAD", "HERRAMIENTAS" };
+                                                "ARMERIA Y ELEMENTO", "TIENDA GZ", "DIFICULTAD", "HERRAMIENTAS", "FRAGUA ELEMENTAL" };
         centrado(l, 58, TIT[p], 1, RGB(255,170,60));
         rect(l, 76, 69, 328, 1, RGB(95,30,18));
     }

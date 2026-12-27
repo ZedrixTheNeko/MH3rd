@@ -328,6 +328,75 @@ static void elem_cicla(void)
     msg = tx; msg_t = 120;
 }
 
+/* ---------- FRAGUA ELEMENTAL: materiales de monstruos por elemento (se reconocen por el nombre del objeto en la mochila) ---------- */
+static const char *const FG_KW[6][7] = {
+    { 0 },
+    { "RATHALOS", "RATHIAN", "TEOSTRA", "KUT-KU", "FUEGO", "LLAMA", "MAGMA" },
+    { "LUDROTH", "PLESIOTH", "AGUA", "GOBUL", "ROYAL", 0, 0 },
+    { "ZINOGRE", "LAGIACRUS", "KIRIN", "KHEZU", "RAYO", "TRUENO", 0 },
+    { "DEVILJHO", "DRAGON", "LAO", "CHAMELEOS", "ALATREON", 0, 0 },
+    { "HIELO", "ESCARCHA", "HELAD", "NIEVE", 0, 0, 0 } };
+static int fg_contiene(const char *s, const char *k)
+{
+    int i, j;
+    for (i = 0; s[i]; i++) { for (j = 0; k[j] && s[i + j] == k[j]; j++) ; if (!k[j]) return 1; }
+    return 0;
+}
+static int fg_mats(int el, int consumir)          /* cuenta (o gasta 5) los materiales del elemento en la mochila */
+{
+    int k, n = 0, j, quedan = 5;
+    char nm[48];
+    if (el < 1 || el > 5 || !bolsa_valida()) return 0;
+    for (k = 0; k < 24; k++) {
+        int id = BOLSA_ID(k), c = BOLSA_N(k), ok = 0;
+        if (id < 8 || c <= 0 || !obj_nombre(id, nm, sizeof(nm))) continue;
+        if (!fg_contiene(nm, "ESCAMA") && !fg_contiene(nm, "GARRA") && !fg_contiene(nm, "COLMILLO") && !fg_contiene(nm, "PIEL") && !fg_contiene(nm, "CARAPACHO") &&
+            !fg_contiene(nm, "CUERNO") && !fg_contiene(nm, "COLA") && !fg_contiene(nm, "ALA") && !fg_contiene(nm, "HUESO") && !fg_contiene(nm, "CORTEZA") && !fg_contiene(nm, "GLANDULA") &&
+            !fg_contiene(nm, "CRESTA") && !fg_contiene(nm, "PICO") && !fg_contiene(nm, "SACO") && !fg_contiene(nm, "PLACA") && !fg_contiene(nm, "CABEZA")) continue;   /* solo partes de monstruo */
+        for (j = 0; j < 7 && FG_KW[el][j]; j++) if (fg_contiene(nm, FG_KW[el][j])) ok = 1;
+        if (!ok) continue;
+        n += c;
+        if (consumir && quedan > 0) { int g = c < quedan ? c : quedan; BOLSA_N(k) = BOLSA_N(k) - g; if (!BOLSA_N(k)) BOLSA_ID(k) = 0; quedan -= g; }
+    }
+    return n;
+}
+static void fg_hacer(int a)                       /* 1 crear runa, 2 forjar en el arma, 3 extraer del arma */
+{
+    int t = *(volatile unsigned char *)(FA_EQ - 1), id = *(volatile unsigned short *)FA_EQ, k, el = fg_el;
+    FilaArma *w = 0;
+    if (!fg_ok) fg_cargar();
+    msg_t = 120;
+    if (est.en_caza) { msg = "SOLO FUERA DE MISION"; return; }
+    if (a == 1) {
+        if (gz < 300) { msg = "FALTAN GZ (300)"; return; }
+        if (fg_mats(el, 0) < 5) { msg = "FALTAN 5 MATERIALES"; return; }
+        fg_mats(el, 1); gz_suma(-300); fg_rn[el]++; fg_guardar();
+        msg = "RUNA CREADA!"; return;
+    }
+    fa_init();
+    for (k = 0; k < fa_n; k++) if (fa_e[k].prop && fa_e[k].tipo == t && fa_e[k].id == id) w = &fa_e[k];
+    if (!w) { msg = "EQUIPA UN ARMA PROPIA"; return; }
+    if (a == 2) {
+        if (fg_rn[el] < 1) { msg = "NO TIENES ESA RUNA"; return; }
+        if (w->et == el) { msg = "YA TIENE ESE ELEMENTO"; return; }
+        fg_rn[el]--;
+        w->et = el; if (w->ev < 10) w->ev = 20; w->st = 0; w->sv = 0;
+        fa_limita(w);
+        fa_pon(w);
+        fg_marca(t, id, w->et, w->ev); fg_guardar();
+        msg = "ELEMENTO FORJADO!";
+    } else {
+        int e = w->et;
+        if (e < 1 || e > 5) { msg = "EL ARMA NO TIENE ELEMENTO"; return; }
+        if (gz < 200) { msg = "FALTAN GZ (200)"; return; }
+        gz_suma(-200); fg_rn[e]++;
+        w->et = 0; w->ev = 0;
+        fa_pon(w);
+        fg_marca(t, id, 0, 0); fg_guardar();
+        msg = "ELEMENTO EXTRAIDO: RUNA GANADA";
+    }
+}
+
 static void volcar(const char *ruta)
 {
     int f;
