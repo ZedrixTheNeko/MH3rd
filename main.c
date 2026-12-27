@@ -32,6 +32,7 @@ static const char *msg = 0;
 #include "archivos.h"
 #include "taller.h"
 #include "tools.h"
+#include "menu.h"
 
 static void guardar_ajustes(void)
 {
@@ -3458,6 +3459,7 @@ static int hook_frame(void *top, int ancho, int formato, int sync)
         vd_tick();
         if (vd_msg_t > 0) { centrado(&l, 184, vd_txt, 1, RGB(255,255,255)); vd_msg_t--; }
         if (hr_on) { hr_tick(); tools_ui(&l); }
+        if (mu_on) mu_ui(&l);
         if (n_vert) enviar((unsigned int)top, ancho, formato);
     }
     return sceDisplaySetFrameBuf(top, ancho, formato, sync);
@@ -3732,7 +3734,6 @@ static void botones(SceCtrlData *pad, int num)
                 recolectando = pad[i].TimeStamp - desde > 400000;
             } else { desde = 0; recolectando = 0; }
         }
-        if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LTRIGGER) && !(b & PSP_CTRL_RTRIGGER)) elem_cicla();
         if (!est.menu && est.en_caza && est.fauces >= 3 && !est.fauces_on &&
             (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_RIGHT)) est.fauces_on = 1;       /* FAUCES */
         if (!est.menu && est.en_caza && est.gremio == G_FURIBUNDO && (b & PSP_CTRL_SELECT) &&
@@ -3755,22 +3756,28 @@ static void botones(SceCtrlData *pad, int num)
             pulsado = 0;
             continue;
         }
-        if (!est.menu && !fb_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_LEFT)) {     /* TOOLS */
-            hr_on = !hr_on;
-            if (hr_on) hr_abrir(); else hr_cerrar();
+        if (!est.menu && !fb_on && !hr_on && !mu_on && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {     /* MENU UNICO */
+            mu_abre();
             pad[i].Buttons = 0; pulsado = 0;
             continue;
         }
-        if (hr_on) { hr_entrada(nuevo); if (!hr_on) hr_cerrar(); pad[i].Buttons = 0; pulsado = 0; continue; }
+        if (mu_on) { mu_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
+        if (hr_on) {
+            hr_entrada(nuevo);
+            if (mu_vuelve) {            /* venia del menu unico: CRUZ vuelve a el */
+                if (!hr_on) mu_vuelve = 0;
+                else if (!hr_job && hr_vista == 0) { hr_on = 0; hr_cerrar(); mu_vuelve = 0; mu_on = 1; }
+            }
+            if (!hr_on) hr_cerrar();
+            pad[i].Buttons = 0; pulsado = 0; continue;
+        }
         if (!est.menu && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_TRIANGLE)) ==
             (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_TRIANGLE) && (nuevo & PSP_CTRL_TRIANGLE)) vd_pedir = 1;   /* volcado de RAM */
         if (!est.menu && est.grabar && (b & (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START)) ==
             (PSP_CTRL_LTRIGGER | PSP_CTRL_RTRIGGER | PSP_CTRL_START) && (nuevo & PSP_CTRL_START)) hr_marca++;   /* marca manual */
-        if (!est.menu && (b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_DOWN)) {     /* explorador de archivos */
-            fb_on = !fb_on;
-            if (fb_on) fb_abrir(); else { fb_cancelar(); fb_virt_cerrar(); fb_arm = 0; }
-            pad[i].Buttons = 0; pulsado = 0;
-            continue;
+        if (fb_on && (nuevo & PSP_CTRL_SELECT)) {     /* SELECT cierra el explorador y vuelve al menu */
+            fb_on = 0; fb_cancelar(); fb_virt_cerrar(); fb_arm = 0; mu_on = 1;
+            pad[i].Buttons = 0; pulsado = 0; continue;
         }
         if (fb_on) { fb_entrada(nuevo); pad[i].Buttons = 0; pulsado = 0; continue; }
         if ((b & PSP_CTRL_SELECT) && (nuevo & PSP_CTRL_UP)) {
