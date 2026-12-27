@@ -208,6 +208,59 @@ static void fa_exporta(void)                    /* tablas originales de las arma
     }
     sceIoClose(f);
 }
+/* ---------- COLECCION INCLUIDA: 20 armas por tipo (ranuras 17..36), sacadas de las filas reales del tipo ordenadas por ataque ---------- */
+#define FA_PRE0 17
+static const char *const PN_B[10] = { "COLMILLO", "LAMENTO", "JURAMENTO", "FILO", "GARRA", "CORONA", "PESADILLA", "ECO", "SENTENCIA", "VIGILIA" };
+static const char *const PN_A[18] = { "ALBA", "CENIZA", "ESCARCHA", "TORMENTA", "ABISMO", "BRASA", "ECLIPSE", "VENENO", "TRUENO", "MARFIL", "OBSIDIANA", "LUNA", "ESPINA", "RUGIDO", "FURIA", "NIEBLA", "FACTRAL", "SOMBRA" };
+static void fa_don(int t, int id, FilaArma *d)       /* fila original del juego (sin las ediciones del usuario) */
+{
+    unsigned char buf[28];
+    unsigned int a = FA_BASE[t] - 4u + (unsigned int)id * 28u;
+    int j, q;
+    for (j = 0; j < fa_n; j++) if (fa_e[j].tipo == FA_TIPO[t] && fa_e[j].id == id) { for (q = 0; q < 28; q++) buf[q] = fa_e[j].orig[q]; a = (unsigned int)buf; }
+    fa_lee_dir = a; fa_lee(FA_TIPO[t], id, d); fa_lee_dir = 0;
+}
+static int fa_presets(void)
+{
+    int t, k, j, n = 0;
+    static unsigned char usada[FA_NT][FA_EXTRA + 1];
+    static int ya = 0;
+    if (ya || !fa_reub) return 0;
+    ya = 1;
+    for (t = 0; t < FA_NT; t++) for (k = 0; k < FA_EXTRA; k++) usada[t][k] = 0;
+    for (j = 0; j < fa_n; j++) if (fa_e[j].prop) {
+        int ti = fa_ti(fa_e[j].tipo);
+        if (ti >= 0) { int s = fa_e[j].id - FA_NF[ti]; if (s >= 0 && s < FA_EXTRA) usada[ti][s] = 1; }
+    }
+    for (t = 0; t < FA_NT; t++) {
+        int ids[100], at[100], m = 0, id, x, y;
+        for (id = 1; id < FA_NF[t] && m < 100; id++) { FilaArma d; fa_don(t, id, &d); ids[m] = id; at[m] = d.atq; m++; }
+        for (x = 1; x < m; x++) { int i2 = ids[x], a2 = at[x]; for (y = x - 1; y >= 0 && at[y] > a2; y--) { ids[y + 1] = ids[y]; at[y + 1] = at[y]; } ids[y + 1] = i2; at[y + 1] = a2; }
+        for (k = 0; k < 20; k++) {
+            int s = FA_PRE0 - 1 + k, nid = FA_NF[t] + s, nm = t * 20 + k;
+            FilaArma d, *w = 0;
+            const char *p; char *o;
+            if (usada[t][s] || FA_PRE0 + k > FA_EXTRA || fa_n >= FA_MAX) continue;
+            fa_don(t, ids[k * (m - 1) / 19], &d);
+            for (j = 0; j < fa_n; j++) if (fa_e[j].tipo == d.tipo && fa_e[j].id == nid) w = &fa_e[j];
+            if (!w) {
+                w = &fa_e[fa_n++];
+                for (j = 0; j < 28; j++) w->orig[j] = *(volatile unsigned char *)(fa_dir(d.tipo, nid) + j);
+            }
+            w->prop = 1; w->tipo = d.tipo; w->id = nid; w->atq = d.atq * 112 / 100 + 4; w->rar = d.rar; w->pre = d.pre; w->filo = d.filo; w->def = d.def;
+            w->et = d.et; w->ev = d.ev; w->st = d.st; w->sv = d.sv; w->ran = d.ran; w->afi = d.afi; w->esp = d.esp;
+            fa_limita(w);
+            fa_pon(w);
+            o = fa_pnom[t][s];
+            for (p = PN_B[nm / 18 % 10], j = 0; *p && j < 12; p++) o[j++] = *p;
+            for (p = " DE "; *p; p++) o[j++] = *p;
+            for (p = PN_A[nm % 18]; *p && j < 23; p++) o[j++] = *p;
+            o[j] = 0;
+            n++;
+        }
+    }
+    return n;
+}
 static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una arma por archivo, en la ranura que dice el archivo */
 {
     SceIoDirent e;
@@ -267,6 +320,7 @@ static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una a
         }
     }
     sceIoDclose(d);
+    nuevas += fa_presets();
     if (nuevas) { hr_msg = "ARMAS PROPIAS CARGADAS"; hr_msg_t = 90; }
 }
 static void fa_armas_inicio(void)
@@ -281,7 +335,7 @@ static void fa_armas_inicio(void)
 static int pr_k[FA_MAX], pr_n = 0, pr_cur = 0, pr_ok = 0;
 static void pr_cargar(void)
 {
-    static char b[1000]; int f, r, i = 0, v;
+    static char b[1800]; int f, r, i = 0, v;
     pr_n = 0; pr_ok = 1;
     f = sceIoOpen(RUTA "datos/propias_compradas.txt", PSP_O_RDONLY, 0777);
     if (f < 0) return;
@@ -323,6 +377,10 @@ static void pr_entrada(unsigned int nuevo)
     if (pr_cur >= n) pr_cur = n - 1;
     if (nuevo & PSP_CTRL_UP) pr_cur = (pr_cur + n - 1) % n;
     if (nuevo & PSP_CTRL_DOWN) pr_cur = (pr_cur + 1) % n;
+    if (nuevo & PSP_CTRL_RIGHT) pr_cur = pr_cur + 9 < n ? pr_cur + 9 : n - 1;
+    if (nuevo & PSP_CTRL_LEFT) pr_cur = pr_cur >= 9 ? pr_cur - 9 : 0;
+    if (nuevo & PSP_CTRL_RTRIGGER) { int tp = fa_e[ix[pr_cur]].tipo; while (pr_cur < n - 1 && fa_e[ix[pr_cur]].tipo == tp) pr_cur++; }
+    if (nuevo & PSP_CTRL_LTRIGGER) { int tp = fa_e[ix[pr_cur]].tipo; while (pr_cur > 0 && fa_e[ix[pr_cur]].tipo == tp) pr_cur--; while (pr_cur > 0 && fa_e[ix[pr_cur - 1]].tipo == fa_e[ix[pr_cur]].tipo) pr_cur--; }
     if (nuevo & PSP_CTRL_CROSS) hr_vista = 0;
     if (nuevo & PSP_CTRL_CIRCLE) {
         FilaArma *w = &fa_e[ix[pr_cur]];
@@ -354,8 +412,13 @@ static void pr_ui(Lienzo *l)
         if (pr_tiene(w)) texto(l, 290, y, "TUYA", 1, RGB(120,220,140));
         else { vd_dec(t, (unsigned int)pr_precio(w)); texto(l, 290, y, t, 1, RGB(255,215,90)); texto(l, 330, y, "GZ", 1, RGB(255,215,90)); }
     }
+    if (n > 0) {
+        FilaArma *w = &fa_e[ix[pr_cur]];
+        par(l, 52, 188, "ATQ ", w->atq, ""); par(l, 112, 188, "RAR ", w->rar + 1, ""); par(l, 162, 188, "FILO ", w->filo, "");
+        par(l, 232, 188, "ELEM ", w->et ? w->ev : 0, ""); par(l, 300, 188, "", pr_cur + 1, ""); par(l, 330, 188, "/ ", n, "");
+    }
     if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
-    texto(l, 52, 222, "CIRCULO: COMPRAR / EQUIPAR", 1, RGB(150,200,150));
+    texto(l, 52, 222, "CIRCULO COMPRAR/EQUIPAR  IZQ/DER SALTA  L/R TIPO", 1, RGB(150,200,150));
     centrado(l, 240, "CRUZ ATRAS", 1, RGB(200,190,175));
 }
 

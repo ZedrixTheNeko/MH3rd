@@ -221,13 +221,13 @@ static void tr_cargar(void)
    +23 especial (botella hacha espada, disparo lanza pistola, notas cornamusa) */
 #define FA_FILO 0x08983060u     /* tabla de filo: 6 x u16 acumulados, 12 bytes por indice */
 #define FA_EQ   0x09F4FCE6u     /* arma equipada (u16); un byte antes va el tipo */
-#define FA_MAX  96
+#define FA_MAX  240
 #define FA_NT   9
 static const unsigned char FA_TIPO[FA_NT] = { 5, 6, 7, 8, 12, 13, 14, 16, 17 };            /* 12 = katana */
 static const unsigned int FA_BASE[FA_NT] = { 0x08997AA0u, 0x089953B0u, 0x08994054u, 0x0899669Cu, 0x08997138u, 0x08992F0Cu, 0x08995E14u, 0x08994A9Cu, 0x089936ECu };
 static const unsigned char FA_NF[FA_NT] = { 92, 95, 94, 97, 86, 72, 78, 83, 86 };            /* filas de cada tabla */
 typedef struct { int tipo, id, atq, rar, pre, filo, def, et, ev, st, sv, ran, afi, esp, prop; unsigned char orig[28]; } FilaArma;   /* prop = viene de datos/armas/ (no se guarda en filas.txt) */
-#define FA_EXTRA 20                /* filas propias extra por tipo (ids desde el numero original de filas) */
+#define FA_EXTRA 36                /* filas propias extra por tipo (ids desde el numero original de filas) */
 static unsigned int fa_bv[FA_NT];  /* base actual (0 = la original del juego) */
 static unsigned char fa_nfv[FA_NT];
 static unsigned char fa_copia[FA_NT][(97 + FA_EXTRA) * 28 + 16] __attribute__((aligned(16)));
