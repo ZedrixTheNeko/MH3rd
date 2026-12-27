@@ -1415,12 +1415,12 @@ static void tools_ui(Lienzo *l)
 static void elem_cicla(void);
 static const char *const NP_FILA[4][5] = {
     { "ABRIR LA ARMERIA", "CAMBIAR ELEMENTO DEL ARMA" },
-    { "ABRIR LA TIENDA GZ", "CATALOGO DE TODOS LOS OBJETOS" },
+    { "ABRIR LA TIENDA GZ", "CATALOGO DE TODOS LOS OBJETOS", "ARMAS PROPIAS (180 ARMAS)" },
     { 0 },
     { "EXPLORADOR DE ARCHIVOS", "GRABADORA (REC)", "TODAS LAS HERRAMIENTAS" } };
 static const char *const NP_DESC[4][5] = {
     { "ELIGE, EDITA, COMPRA Y EQUIPA ARMAS", "CICLA EL ELEMENTO DEL ARMA EQUIPADA" },
-    { "OBJETOS Y ARMAS PROPIAS CON GZ", "COMPRA CUALQUIER OBJETO DEL JUEGO" },
+    { "OBJETOS CON GZ", "COMPRA CUALQUIER OBJETO DEL JUEGO", "COMPRA Y EQUIPA ARMAS CON GZ" },
     { 0 },
     { "NAVEGA POR LOS ARCHIVOS. SELECT CIERRA", "ACTIVA O DETIENE LA GRABADORA", "EXTRACTOR, VOLCADOR Y BAUL DE PRUEBA" } };
 
@@ -1481,7 +1481,7 @@ static void nuevas_entrada(unsigned int nuevo, int p, int c)
     }
     if (!(nuevo & PSP_CTRL_CIRCLE)) return;
     if (p == 10) { if (c == 0) abrir_herr(10, 0); else elem_cicla(); }
-    else if (p == 11) abrir_herr(6, c);
+    else if (p == 11) { if (c == 2) abrir_herr(7, 0); else abrir_herr(6, c); }
     else if (p == 13) {
         if (c == 0) { fb_on = 1; fb_abrir(); }
         else if (c == 1) { est.grabar = !est.grabar; if (!est.grabar) msg_t = 0; }

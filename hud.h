@@ -916,7 +916,7 @@ static void resumen(Lienzo *l, Estado *e)
 
 /* pestanas del menu: 0..9 las de siempre; 10 ARMERIA, 11 TIENDA GZ, 12 DIFICULTAD, 13 HERRAMIENTAS (se dibujan en tools.h) */
 #define NPEST 14
-static const int FILAS[NPEST] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1, 2, 2, 5, 3 };
+static const int FILAS[NPEST] = { 3, 3, 7, 3, 6, 37, 2, 12, 12, 1, 2, 3, 5, 3 };
 /* orden en la barra lateral, por grupos: equipo, tienda, cazador, ajustes, sistema */
 static const unsigned char ORD[NPEST] = { 10, 8, 11, 2, 4, 5, 12, 0, 1, 6, 7, 9, 3, 13 };
 static int pest_slot(int p) { int k; for (k = 0; k < NPEST; k++) if (ORD[k] == p) return k; return 0; }
