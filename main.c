@@ -54,6 +54,7 @@ static void cargar_ajustes(void)
     est.mod[0] = a[8] % 3; est.mod[1] = a[9] & 3;
     est.mod[2] = a[10] != 0; est.mod[3] = a[11] != 0; est.mod[4] = a[12] != 0;
     est.mod[5] = a[13] & 1; est.mod[6] = a[14] % 5; est.mod[7] = a[15] & 7;
+    est.prueba = 20; est.alfa = 1;                       /* por defecto: nivel de prueba 20 y alfa al 45% */
 }
 
 static int valido(unsigned int a) { return a >= 0x08800000 && a < 0x0BFFF000 && !(a & 3); }
@@ -2034,7 +2035,7 @@ static void alfa_tick(void)
     if (!decidido && mx > 0 && hp * 10 >= mx * 9) {      /* monstruo recien aparecido, entero */
         decidido = 1;
         lk_seed ^= sceKernelGetSystemTimeLow() | 1;
-        if (est.alfa == 2 || (est.alfa == 1 && lk_rnd(100) < 15)) {
+        if (est.alfa == 2 || (est.alfa == 1 && lk_rnd(100) < 45)) {
             int nm = mx * 2 > 32000 ? 32000 : mx * 2, nh = hp * 2 > nm ? nm : hp * 2;
             *(volatile short *)(t0 + 0x288) = (short)nm;
             *(volatile short *)(t0 + 0x246) = (short)nh;
