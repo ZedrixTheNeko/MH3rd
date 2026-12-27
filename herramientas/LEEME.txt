@@ -9,3 +9,5 @@ HERRAMIENTA PMO/PAC (MHP3rd)  -  requiere Python 3 (sin librerias extra)
    - El eje largo del arma debe ser Z, la empunadura cerca de z=0 (como en 2b.pac).
 3) test de contenedor: python3 pmotool.py repack donante.pac copia.pac   (sale identico byte a byte)
 Despues: arma.pac + mod.ini (Type EquipLS...) en tu carpeta de mods.
+
+PAQUETES DE ARMA (datos/armas/NOMBRE/): arma.txt (misma linea que los t12_sNN.txt) + 0.pac (modelo, opcional). El modelo solo se carga con esa arma equipada.

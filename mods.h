@@ -179,7 +179,28 @@ static void mods_scan_base(void)
     sceIoDclose(d);
 }
 
-static void mods_scan(void) { fr_limpiar(); mods_scan_base(); taller_aplicar(); }
+/* modelos de armas propias que vienen en paquetes (datos/armas/<NOMBRE>/0.pac): se anotan aqui y se anaden a la lista de mods */
+static Mod pk_m[16];
+static int pk_n = 0;
+static void mods_pk_sync(void)
+{
+    int i, j = 0;
+    for (i = 0; i < mod_n; i++) if (!(mods[i].aut == 2)) mods[j++] = mods[i];
+    mod_n = j;
+    for (i = 0; i < pk_n && mod_n < MOD_MAX; i++) mods[mod_n++] = pk_m[i];
+}
+static void mod_pack_reg(int tipo, int id, const char *ruta, unsigned int size)
+{
+    int i, k;
+    for (i = 0; i < pk_n; i++) if (pk_m[i].at == tipo && pk_m[i].ai == id) break;
+    if (i == pk_n) { if (pk_n >= 16) return; pk_n++; }
+    pk_m[i].at = (short)tipo; pk_m[i].ai = (short)id; pk_m[i].aut = 2; pk_m[i].n = 0; pk_m[i].size = size; pk_m[i].mal = 0; pk_m[i].via = 0;
+    for (k = 0; ruta[k] && k < 110; k++) pk_m[i].nom[k] = ruta[k];
+    pk_m[i].nom[k] = 0;
+    mods_pk_sync();
+}
+
+static void mods_scan(void) { fr_limpiar(); mods_scan_base(); mods_pk_sync(); taller_aplicar(); }
 
 static void mods_cargar(void)
 {

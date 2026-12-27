@@ -216,14 +216,26 @@ static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una a
     d = sceIoDopen(RUTA "datos/armas");
     if (d < 0) return;
     for (;;) {
-        char ruta[96], nom[24], *p, *z = (char *)&e;
-        int j, f, r, c, ti, n[14], k = 0, id;
+        char ruta[112], pac[112], nom[24], *p, *z = (char *)&e;
+        int j, f, r, c, ti, n[14], k = 0, id, dir;
         for (j = 0; j < (int)sizeof(e); j++) z[j] = 0;
         if (sceIoDread(d, &e) <= 0) break;
         p = e.d_name;
+        dir = (e.d_stat.st_mode & 0x1000) != 0;
+        pac[0] = 0;
         for (j = 0; p[j]; j++) ;
-        if (j < 5 || j > 60 || p[j - 4] != '.' || (p[j - 3] | 32) != 't' || (p[j - 2] | 32) != 'x' || (p[j - 1] | 32) != 't') continue;
+        if (dir) { if (j < 1 || j > 40) continue; }                         /* paquete: datos/armas/NOMBRE/arma.txt + 0.pac (modelo) */
+        else if (j < 5 || j > 60 || p[j - 4] != '.' || (p[j - 3] | 32) != 't' || (p[j - 2] | 32) != 'x' || (p[j - 1] | 32) != 't') continue;
         { const char *pre = RUTA "datos/armas/"; while (*pre) ruta[k++] = *pre++; for (j = 0; p[j]; j++) ruta[k++] = p[j]; ruta[k] = 0; }
+        if (dir) {
+            const char *a = "/arma.txt", *b2 = "/0.pac";
+            int q;
+            for (q = 0; ruta[q]; q++) pac[q] = ruta[q];
+            for (j = 0; b2[j]; j++) pac[q + j] = b2[j];
+            pac[q + j] = 0;
+            for (j = 0; a[j]; j++) ruta[k + j] = a[j];
+            ruta[k + j] = 0;
+        }
         f = sceIoOpen(ruta, PSP_O_RDONLY, 0777);
         if (f < 0) continue;
         r = sceIoRead(f, b, sizeof(b) - 1); sceIoClose(f);
@@ -247,6 +259,10 @@ static void fa_armas_carga(void)                 /* lee datos/armas/*.txt: una a
             fa_pon(w);
             for (j = 0; j < 24; j++) fa_pnom[ti][n[1] - 1][j] = nom[j];
             nuevas++;
+            if (pac[0]) {
+                int g = sceIoOpen(pac, PSP_O_RDONLY, 0777);
+                if (g >= 0) { int sz = (int)sceIoLseek(g, 0, 2); sceIoClose(g); if (sz > 0) mod_pack_reg(n[0], id, pac, (unsigned int)sz); }
+            }
         }
     }
     sceIoDclose(d);
