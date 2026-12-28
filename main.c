@@ -3853,7 +3853,7 @@ static void botones(SceCtrlData *pad, int num)
             hr_entrada(nuevo);
             if (hr_desde_menu) {            /* venia del menu: CRUZ vuelve a el (el menu sigue abierto debajo) */
                 if (!hr_on) hr_desde_menu = 0;
-                else if (!hr_job && hr_vista == 0) { hr_on = 0; hr_desde_menu = 0; }
+                else if (hr_desde_menu == 1 && !hr_job && hr_vista == 0) { hr_on = 0; hr_desde_menu = 0; }
             }
             if (!hr_on) hr_cerrar();
             pad[i].Buttons = 0; pulsado = 0; continue;

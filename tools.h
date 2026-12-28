@@ -1597,7 +1597,7 @@ static void nuevas_entrada(unsigned int nuevo, int p, int c)
     else if (p == 13) {
         if (c == 0) { fb_on = 1; fb_abrir(); }
         else if (c == 1) { est.grabar = !est.grabar; if (!est.grabar) msg_t = 0; }
-        else { hr_on = 1; hr_abrir(); hr_desde_menu = 1; }
+        else { hr_on = 1; hr_abrir(); hr_desde_menu = 2; }          /* la lista de herramientas: CRUZ la cierra y vuelve al menu */
     }
 }
 
