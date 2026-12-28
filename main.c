@@ -331,11 +331,11 @@ static void elem_cicla(void)
 /* ---------- FRAGUA ELEMENTAL: materiales de monstruos por elemento (se reconocen por el nombre del objeto en la mochila) ---------- */
 static const char *const FG_KW[6][7] = {
     { 0 },
-    { "RATHALOS", "RATHIAN", "AGNAKTOR", "KUT-KU", "FUEGO", "LLAMA", "MAGMA" },
-    { "LUDROTH", "PLESIOTH", "AGUA", "GOBUL", 0, 0, 0 },
-    { "ZINOGRE", "KIRIN", "KHEZU", "RAYO", "TRUENO", 0, 0 },
-    { "DEVILJHO", "DRAGON", "LAO", "CHAMELEOS", "ALATREON", 0, 0 },
-    { "HIELO", "ESCARCHA", "HELAD", "NIEVE", 0, 0, 0 } };
+    { "RATHALOS", "RATHIAN", "AGNAKTOR", "QURUPECO", "AKANTOR", "PEDERNAL", "FUEGO" },
+    { "LUDROTH", "NIBELSNARF", "AMATSU", "HIDRO", "AGUA", 0, 0 },
+    { "ZINOGRE", "GIGGINOX", "VOLTSTONE", "RAYO", "TRUENO", 0, 0 },
+    { "DEVILJHO", "ALATREON", "AKANTOR", "DRAGON", 0, 0, 0 },
+    { "BARIOTH", "LAGOMBI", "UKANLOS", "HIELO", "ESCARCHA", 0, 0 } };
 static int fg_contiene(const char *s, const char *k)
 {
     int i, j;
@@ -360,7 +360,8 @@ static int fg_mats(int el, int consumir)          /* cuenta (o gasta 5) los mate
         if (!obj_nombre(id, nm, sizeof(nm))) continue;
         if (!fg_contiene(nm, "ESCAMA") && !fg_contiene(nm, "GARRA") && !fg_contiene(nm, "COLMILLO") && !fg_contiene(nm, "PIEL") && !fg_contiene(nm, "CARAPACHO") &&
             !fg_contiene(nm, "CUERNO") && !fg_contiene(nm, "COLA") && !fg_contiene(nm, "ALA") && !fg_contiene(nm, "HUESO") && !fg_contiene(nm, "CORTEZA") && !fg_contiene(nm, "GLANDULA") &&
-            !fg_contiene(nm, "CRESTA") && !fg_contiene(nm, "PICO") && !fg_contiene(nm, "SACO") && !fg_contiene(nm, "PLACA") && !fg_contiene(nm, "CABEZA")) continue;   /* solo partes de monstruo */
+            !fg_contiene(nm, "CRESTA") && !fg_contiene(nm, "PICO") && !fg_contiene(nm, "SACO") && !fg_contiene(nm, "PLACA") && !fg_contiene(nm, "CABEZA") &&
+            !fg_contiene(nm, "PLEURA") && !fg_contiene(nm, "PIEDRA") && !fg_contiene(nm, "GEMA") && !fg_contiene(nm, "JOYA") && !fg_contiene(nm, "PEDERNAL")) continue;   /* solo partes de monstruo */
         for (j = 0; j < 7 && FG_KW[el][j]; j++) if (fg_contiene(nm, FG_KW[el][j])) ok = 1;
         if (!ok) continue;
         n += c;
