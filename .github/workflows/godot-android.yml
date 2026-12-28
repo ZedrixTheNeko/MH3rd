@@ -8,7 +8,7 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    container: barichello/godot-ci:3.5.3
+    container: barichello/godot-ci:3.5.2
     steps:
       - uses: actions/checkout@v4
       - name: Preparar Godot y Android
