@@ -1,5 +1,10 @@
 name: Compilar plugin
-on: [push, workflow_dispatch]
+on:
+  push:
+    paths-ignore:
+      - 'factral-souls/**'
+      - '.github/workflows/godot-android.yml'
+  workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest

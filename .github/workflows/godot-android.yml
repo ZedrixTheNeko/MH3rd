@@ -1,0 +1,43 @@
+name: Factral Souls APK (armv7a)
+on:
+  push:
+    paths:
+      - 'factral-souls/**'
+      - '.github/workflows/godot-android.yml'
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    container: barichello/godot-ci:3.5.3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar Godot y Android
+        run: |
+          mkdir -p "$HOME/.local/share/godot/templates" "$HOME/.config/godot"
+          cp -r /root/.local/share/godot/templates/* "$HOME/.local/share/godot/templates/" 2>/dev/null || true
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/lib/android-sdk}}"
+          echo "SDK=$SDK"; ls "$SDK" || true
+          [ -f "$HOME/debug.keystore" ] || keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          cat > "$HOME/.config/godot/editor_settings-3.tres" <<EOT
+          [gd_resource type="EditorSettings" format=2]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          export/android/force_system_user = false
+          export/android/shutdown_adb_on_exit = true
+          EOT
+          sed -i 's/^          //' "$HOME/.config/godot/editor_settings-3.tres"
+      - name: Importar y exportar APK
+        working-directory: factral-souls
+        run: |
+          mkdir -p build
+          godot -v --editor --quit || true
+          godot -v --export-debug "Android" build/FactralSouls.apk
+          ls -la build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FactralSouls-armv7a
+          path: factral-souls/build/FactralSouls.apk
