@@ -28,6 +28,8 @@ static int sv_cur = 0, go_vend = 0;                 /* modo VENDER de la tienda 
 static int go_vende(int id, char *nm);
 static int go_vslots(int *out);
 static void go_vender(int todo);
+static int go_vid(int k);
+static int go_vn(int k);
 static int go_on = 0, go_id = 8, go_q = 1;       /* catalogo de TODOS los objetos (TRIANGULO en la tienda) */
 static int gz_precio(int n) { const Articulo *a = &ARTICULOS[n]; return a->precio * a->lote / 20 + 1; }
 static void gz_cargar(void)
@@ -1435,11 +1437,11 @@ static void tools_ui(Lienzo *l)
         top = sv_cur < 4 ? 0 : sv_cur - 4;
         if (n == 0) texto(l, 60, 90, "NO LLEVAS NADA QUE SE PUEDA VENDER", 1, RGB(200,190,175));
         for (i = 0; i < 9 && top + i < n; i++) {
-            int k = s[top + i], y = 66 + i * 14, id = BOLSA_ID(k);
+            int k = s[top + i], y = 66 + i * 14, id = go_vid(k);
             if (top + i == sv_cur) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
             obj_nombre(id, nm, 40);
             texto(l, 60, y, nm, 1, top + i == sv_cur ? RGB(255,255,255) : RGB(200,190,175));
-            vd_dec(t, (unsigned int)BOLSA_N(k)); texto(l, 230, y, "X", 1, RGB(150,150,160)); texto(l, 242, y, t, 1, RGB(200,190,175));
+            vd_dec(t, (unsigned int)go_vn(k)); texto(l, 230, y, "X", 1, RGB(150,150,160)); texto(l, 242, y, t, 1, RGB(200,190,175));
             vd_dec(t, (unsigned int)go_vende(id, nm)); texto(l, 330, y, t, 1, RGB(255,215,90)); texto(l, 372, y, "GZ", 1, RGB(255,215,90));
         }
         if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }

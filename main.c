@@ -297,6 +297,8 @@ static int go_vende(int id, char *nm)             /* precio de venta en Gz de 1 
     if (id >= 271 && id <= 595) for (i = 0; nm[i]; i++) if ((nm[i] == 'G' && nm[i + 1] == 'E' && nm[i + 2] == 'M' && nm[i + 3] == 'A') || (nm[i] == 'R' && nm[i + 1] == 'U' && nm[i + 2] == 'B' && nm[i + 3] == 'I') || (nm[i] == 'J' && nm[i + 1] == 'A' && nm[i + 2] == 'S' && nm[i + 3] == 'P')) p = 400;
     return p;
 }
+static int go_vid(int k) { return BOLSA_ID(k); }
+static int go_vn(int k) { return BOLSA_N(k); }
 static int go_vslots(int *out)                    /* ranuras de la mochila que se pueden vender */
 {
     int k, n = 0;
