@@ -4,6 +4,8 @@ on:
     paths-ignore:
       - 'factral-souls/**'
       - 'factral-salas/**'
+      - 'factral-web/**'
+      - '.github/workflows/factral-web.yml'
       - '.github/workflows/godot-android.yml'
   workflow_dispatch:
 jobs:
