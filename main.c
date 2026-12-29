@@ -279,6 +279,54 @@ static int go_precio(int id)
     v = 150;
     return v;
 }
+/* ---------- VENDER por Gz: carne, peces, bichos, minerales, huesos y materiales de monstruos ---------- */
+static int go_vende(int id, char *nm)             /* precio de venta en Gz de 1 unidad (0 = no se vende) */
+{
+    int p = 0, i;
+    if (id >= 39 && id <= 51) p = 15;
+    else if (id >= 186 && id <= 200) p = 30;
+    else if (id >= 201 && id <= 216) p = 20;
+    else if (id >= 217 && id <= 234) p = 40;
+    else if (id >= 235 && id <= 247) p = 25;
+    else if (id >= 248 && id <= 270) p = 35;
+    else if (id >= 271 && id <= 595) p = 80;
+    else if (id >= 733 && id <= 767) p = 30;
+    else if (id >= 702 && id <= 711) p = 120;
+    if (p <= 0) return 0;
+    for (i = 0; nm[i]; i++) if (nm[i + 1] == 0 && nm[i] == '+') p = p * 2;
+    if (id >= 271 && id <= 595) for (i = 0; nm[i]; i++) if ((nm[i] == 'G' && nm[i + 1] == 'E' && nm[i + 2] == 'M' && nm[i + 3] == 'A') || (nm[i] == 'R' && nm[i + 1] == 'U' && nm[i + 2] == 'B' && nm[i + 3] == 'I') || (nm[i] == 'J' && nm[i + 1] == 'A' && nm[i + 2] == 'S' && nm[i + 3] == 'P')) p = 400;
+    return p;
+}
+static int go_vslots(int *out)                    /* ranuras de la mochila que se pueden vender */
+{
+    int k, n = 0;
+    char nm[48];
+    if (!bolsa_valida()) return 0;
+    for (k = 0; k < 24; k++) {
+        int id = BOLSA_ID(k);
+        if (id < 8 || BOLSA_N(k) <= 0 || !obj_nombre(id, nm, sizeof(nm))) continue;
+        if (go_vende(id, nm) > 0) out[n++] = k;
+    }
+    return n;
+}
+static void go_vender(int todo)
+{
+    int s[24], n, k, c, p;
+    char nm[48];
+    hr_msg_t = 90;
+    if (est.en_caza) { hr_msg = "SOLO FUERA DE MISION"; return; }
+    n = go_vslots(s);
+    if (n <= 0) { hr_msg = "NADA QUE VENDER"; return; }
+    if (sv_cur >= n) sv_cur = n - 1;
+    k = s[sv_cur];
+    obj_nombre(BOLSA_ID(k), nm, sizeof(nm));
+    p = go_vende(BOLSA_ID(k), nm);
+    c = todo ? BOLSA_N(k) : 1;
+    gz_suma(p * c);
+    BOLSA_N(k) = BOLSA_N(k) - c;
+    if (!BOLSA_N(k)) BOLSA_ID(k) = 0;
+    hr_msg = "VENDIDO!";
+}
 static void go_comprar(void)                      /* catalogo completo: solo fuera de la mision */
 {
     char nm[44];

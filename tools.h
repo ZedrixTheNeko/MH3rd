@@ -24,6 +24,10 @@ static void gz_comprar(int n);
 static int obj_nombre(int id, char *out, int n);
 static void go_comprar(void);
 static int go_precio(int id);
+static int sv_cur = 0, go_vend = 0;                 /* modo VENDER de la tienda Gz */
+static int go_vende(int id, char *nm);
+static int go_vslots(int *out);
+static void go_vender(int todo);
 static int go_on = 0, go_id = 8, go_q = 1;       /* catalogo de TODOS los objetos (TRIANGULO en la tienda) */
 static int gz_precio(int n) { const Articulo *a = &ARTICULOS[n]; return a->precio * a->lote / 20 + 1; }
 static void gz_cargar(void)
@@ -1284,6 +1288,16 @@ static void hr_entrada(unsigned int nuevo)
     if (hr_h[hr_cur].tipo == 9) { bx_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_entrada(nuevo); return; }
     if (hr_h[hr_cur].tipo == 6) {                                   /* TIENDA GZ */
+        if (nuevo & PSP_CTRL_SQUARE) go_vend = !go_vend;
+        if (go_vend) {
+            int s[24], n = go_vslots(s);
+            if (nuevo & PSP_CTRL_UP) { if (sv_cur > 0) sv_cur--; }
+            if (nuevo & PSP_CTRL_DOWN) { if (sv_cur + 1 < n) sv_cur++; }
+            if (nuevo & PSP_CTRL_CIRCLE) go_vender(0);
+            if (nuevo & PSP_CTRL_RTRIGGER) go_vender(1);
+            if (nuevo & PSP_CTRL_CROSS) { go_vend = 0; sv_cur = 0; }
+            return;
+        }
         if (nuevo & PSP_CTRL_TRIANGLE) go_on = !go_on;
         if (go_on) {
             if (nuevo & PSP_CTRL_UP) { go_id--; if (go_id < 8) go_id = 0x2FF; }
@@ -1412,6 +1426,27 @@ static void tools_ui(Lienzo *l)
     if (hr_h[hr_cur].tipo == 10) { am_ui(l); return; }
     if (hr_h[hr_cur].tipo == 9) { bx_ui(l); return; }
     if (hr_h[hr_cur].tipo == 7) { pr_ui(l); return; }
+    if (hr_h[hr_cur].tipo == 6 && go_vend) {
+        int s[24], n = go_vslots(s), i, top;
+        char t[16], nm[48];
+        texto(l, 52, 36, "VENDER MATERIALES", 1, RGB(255,200,70));
+        par(l, 52, 48, "TUS GZ ", gz, "");
+        if (sv_cur >= n) sv_cur = n > 0 ? n - 1 : 0;
+        top = sv_cur < 4 ? 0 : sv_cur - 4;
+        if (n == 0) texto(l, 60, 90, "NO LLEVAS NADA QUE SE PUEDA VENDER", 1, RGB(200,190,175));
+        for (i = 0; i < 9 && top + i < n; i++) {
+            int k = s[top + i], y = 66 + i * 14, id = BOLSA_ID(k);
+            if (top + i == sv_cur) rect(l, 50, y - 3, 380, 13, RGB(90,38,20));
+            obj_nombre(id, nm, 40);
+            texto(l, 60, y, nm, 1, top + i == sv_cur ? RGB(255,255,255) : RGB(200,190,175));
+            vd_dec(t, (unsigned int)BOLSA_N(k)); texto(l, 230, y, "X", 1, RGB(150,150,160)); texto(l, 242, y, t, 1, RGB(200,190,175));
+            vd_dec(t, (unsigned int)go_vende(id, nm)); texto(l, 330, y, t, 1, RGB(255,215,90)); texto(l, 372, y, "GZ", 1, RGB(255,215,90));
+        }
+        if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
+        texto(l, 52, 222, "PRECIO POR UNIDAD. SOLO FUERA DE MISION", 1, RGB(150,200,150));
+        centrado(l, 240, "CIRCULO VENDER 1  R VENDER TODO  CRUZ ATRAS", 1, RGB(200,190,175));
+        return;
+    }
     if (hr_h[hr_cur].tipo == 6 && go_on) {
         int i;
         char t[16], nm[44];
@@ -1429,7 +1464,7 @@ static void tools_ui(Lienzo *l)
         par(l, 52, 60, "CANTIDAD ", go_q, "");
         par(l, 52, 72, "TOTAL ", go_precio(go_id) * go_q, " GZ");
         if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
-        texto(l, 52, 222, "L/R SALTA 20  IZQ/DER CANTIDAD  TRIANGULO LISTA CORTA", 1, RGB(150,200,150));
+        texto(l, 52, 222, "L/R SALTA 20  IZQ/DER CANTIDAD  TRIANGULO LISTA  CUADRADO VENDER", 1, RGB(150,200,150));
         centrado(l, 240, "CIRCULO COMPRAR  CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
@@ -1446,7 +1481,7 @@ static void tools_ui(Lienzo *l)
             vd_dec(t, (unsigned int)gz_precio(n)); texto(l, 250, y, t, 1, RGB(255,215,90)); texto(l, 290, y, "GZ", 1, RGB(255,215,90));
         }
         if (hr_msg_t > 0) { centrado(l, 204, hr_msg, 1, RGB(255,255,255)); hr_msg_t--; }
-        texto(l, 52, 222, "SE GANAN CAZANDO. SOLO FUERA DE MISION", 1, RGB(150,200,150));
+        texto(l, 52, 222, "SE GANAN CAZANDO. CUADRADO: VENDER MATERIALES", 1, RGB(150,200,150));
         centrado(l, 240, "CIRCULO COMPRAR  CRUZ ATRAS", 1, RGB(200,190,175));
         return;
     }
