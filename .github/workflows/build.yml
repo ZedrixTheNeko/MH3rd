@@ -3,6 +3,7 @@ on:
   push:
     paths-ignore:
       - 'factral-souls/**'
+      - 'factral-salas/**'
       - '.github/workflows/godot-android.yml'
   workflow_dispatch:
 jobs:
