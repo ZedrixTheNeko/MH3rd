@@ -223,7 +223,7 @@ function Red.actualizarDescubrimiento(dt)
     end
     -- Un movil que busca por clave pregunta "FIND etiqueta": la sala con esa clave responde directo.
     local ftag = data:match("^FIND (%d+)$")
-    if ftag and ip and Red.udp and Red.esHost and not Red.peerIp and Red.pinSala
+    if ftag and ip and Red.udp and Red.esHost and #Red.peers < Red.MAX_PEERS and not Red.iniciado and Red.pinSala
        and tonumber(ftag) == Red.etiquetaPin(Red.pinSala) then
       local msg = "LOVEMP_HOST " .. nombreSeguro(Red.miNombre) .. " " .. Red.PUERTO .. " "
         .. tostring(Red.token or 0) .. " " .. Red.etiquetaPin(Red.pinSala)
@@ -255,7 +255,7 @@ local SUBREDES_COMUNES = { "192.168.43", "192.168.0", "192.168.1", "192.168.137"
 -- Beacon: broadcast global + broadcast dirigido de la subred + barrido unicast (algunos routers/moviles
 -- descartan 255.255.255.255). El barrido se reparte en varios frames (ver Red._barrido).
 local function enviarBeacon()
-  if not Red.udp or Red.online or Red.peerIp then return end
+  if not Red.udp or Red.online or #Red.peers >= Red.MAX_PEERS or Red.iniciado then return end
   local tag = Red.pinSala and Red.etiquetaPin(Red.pinSala) or 0
   local msg = "LOVEMP_HOST " .. nombreSeguro(Red.miNombre) .. " " .. Red.PUERTO .. " " .. tostring(Red.token or 0) .. " " .. tag
   Red._lanzarBarrido(Red.udp, msg)
@@ -285,7 +285,7 @@ end
 function Red._barrido()
   local i = Red._barridoIdx
   local sock = Red._barridoSock
-  if not i or not sock or Red.peerIp then Red._barridoIdx = nil return end
+  if not i or not sock or #Red.peers >= Red.MAX_PEERS then Red._barridoIdx = nil return end
   for _ = 1, 12 do
     if i > 254 then
       Red._barridoNum = Red._barridoNum + 1
@@ -359,30 +359,88 @@ end
 --   LB x y fx fy mov listo personaje arma escala
 -- ============================================================
 Red.lobbyLocal = nil     -- lo rellena el lobby cada frame: {x,y,fx,fy,mov,listo,pers,arma,esc}
-Red.lobbyRemoto = nil    -- ultimo estado recibido del companero (+ campo t)
 
-local function procesarLB(data)
-  local x, y, fx, fy, mov, listo, pers, arma, esc = data:match(
-    "^LB (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+) (%-?[%d%.]+) (%d) (%d) ([%w_]+) ([%w_]+) ([%d%.]+)$")
-  if not x then return false end
-  Red.lobbyRemoto = {
-    x = tonumber(x), y = tonumber(y), fx = tonumber(fx), fy = tonumber(fy),
+Red.MAX_PEERS = 3
+Red.peers = {}          -- solo anfitrion: {id, ip, puerto, nombre, pers, arma, ultimo, startOk}
+Red.lobbyOtros = {}     -- [id] = estado en la sala de cada uno de los demas
+
+function Red.buscarPeer(ip, puerto)
+  for i, q in ipairs(Red.peers) do
+    if q.ip == ip and q.puerto == puerto then return q, i end
+  end
+end
+function Red.peerPorId(id)
+  for _, q in ipairs(Red.peers) do if q.id == id then return q end end
+end
+local function resumen()
+  local q = Red.peers[1]
+  Red.peerIp, Red.peerPuerto = q and q.ip, q and q.puerto
+  local n = {}
+  for _, c in ipairs(Red.peers) do n[#n + 1] = c.nombre end
+  Red.nombrePeer = #n > 0 and table.concat(n, ", ") or nil
+  if q then Red.personajePeer, Red.armaPeer = q.pers, q.arma end
+end
+local function aPeer(q, m) pcall(function() Red.udp:sendto(m, q.ip, q.puerto) end) end
+function Red.aTodos(m) for _, q in ipairs(Red.peers) do aPeer(q, m) end end
+
+local function nuevoPeer(ip, puerto)
+  local id = 2
+  while Red.peerPorId(id) do id = id + 1 end
+  local q = { id = id, ip = ip, puerto = puerto, nombre = "Jugador" .. id, pers = "robin", arma = "arco",
+    ultimo = love.timer.getTime() }
+  Red.peers[#Red.peers + 1] = q
+  table.sort(Red.peers, function(a, b) return a.id < b.id end)
+  Red.eventoPeerConectado = true
+  return q
+end
+local function quitarPeer(q)
+  for i, c in ipairs(Red.peers) do
+    if c == q then table.remove(Red.peers, i) break end
+  end
+  Red.lobbyOtros[q.id] = nil
+  log(q.nombre .. " desconectado")
+  resumen()
+  if #Red.peers == 0 then Red.eventoPeerDesconectado = true end
+end
+
+local NUM = "(%-?[%d%.]+)"
+local FORMATO = NUM.." "..NUM.." "..NUM.." "..NUM.." (%d) (%d) ([%w_]+) ([%w_]+) ([%d%.]+)"
+local function leerLobby(id, nombre, x, y, fx, fy, mov, listo, pers, arma, esc)
+  if not x then return nil end
+  local e = {
+    id = id, nombre = nombre, x = tonumber(x), y = tonumber(y), fx = tonumber(fx), fy = tonumber(fy),
     mov = (mov == "1"), listo = (listo == "1"), pers = pers, arma = arma, esc = tonumber(esc) or 1,
     t = love.timer.getTime(),
   }
-  Red.personajePeer, Red.armaPeer = pers, arma
-  return true
+  Red.lobbyOtros[id] = e
+  return e
+end
+local function textoLobby(l, pers, arma)
+  return string.format("%.1f %.1f %.2f %.2f %d %d %s %s %.2f",
+    l.x or 0, l.y or 0, l.fx or 0, l.fy or 1, l.mov and 1 or 0, l.listo and 1 or 0,
+    tostring(l.pers or pers or "robin"), tostring(l.arma or arma or "arco"), l.esc or 1)
 end
 
-local function enviarLB(dt, hacia)
+local function enviarLB(dt)
   Red.tLB = (Red.tLB or 0) + dt
   if Red.tLB < 0.1 or Red.iniciado or not Red.lobbyLocal then return end
   Red.tLB = 0
-  local l = Red.lobbyLocal
-  local msg = string.format("LB %.1f %.1f %.2f %.2f %d %d %s %s %.2f",
-    l.x or 0, l.y or 0, l.fx or 0, l.fy or 1, l.mov and 1 or 0, l.listo and 1 or 0,
-    tostring(l.pers or Red.miPersonaje or "robin"), tostring(l.arma or Red.miArma or "arco"), l.esc or 1)
-  pcall(hacia, msg)
+  local mio = textoLobby(Red.lobbyLocal, Red.miPersonaje, Red.miArma)
+  if not Red.esHost then
+    pcall(function() Red.udp:send("LB " .. mio) end)
+    return
+  end
+  -- el anfitrion reparte la posicion de todos
+  local todos = { "LP 1 " .. nombreSeguro(Red.miNombre) .. " " .. mio }
+  for _, q in ipairs(Red.peers) do
+    local e = Red.lobbyOtros[q.id]
+    if e then todos[#todos + 1] = "LP " .. q.id .. " " .. q.nombre .. " " .. textoLobby(e) end
+  end
+  for _, q in ipairs(Red.peers) do
+    for _, m in ipairs(todos) do
+      if tonumber(m:match("^LP (%d+)")) ~= q.id then aPeer(q, m) end
+    end
+  end
 end
 
 function Red.actualizarHost(dt)
@@ -390,67 +448,31 @@ function Red.actualizarHost(dt)
     local data, ip, puerto = Red.udp:receivefrom(65000)
     if not data then break end
 
-    -- Sala con clave: mientras no haya companero solo entra quien manda un HELLO con la clave correcta
-    local pinMal = false
-    if Red.pinSala and not Red.peerIp then
+    local q = Red.buscarPeer(ip, puerto)
+    if not q and data:match("^HELLO ") then
       local hp = data:match("^HELLO [%w_%-]+ [%w_]+ [%w_]+ ?(%d*)$")
-      if not (data:match("^HELLO ") and hp == Red.pinSala) then
-        if data:match("^HELLO ") then
-          pcall(function() Red.udp:sendto("DENY", ip, puerto) end)
-        end
-        pinMal = true
-        data = ""
+      if (Red.pinSala and hp ~= Red.pinSala) or #Red.peers >= Red.MAX_PEERS or Red.iniciado then
+        pcall(function() Red.udp:sendto("DENY", ip, puerto) end)
+      else
+        q = nuevoPeer(ip, puerto)
+        log("Cliente " .. q.id .. ": " .. ip)
       end
     end
-    local esNuevo = (Red.peerIp ~= ip or Red.peerPuerto ~= puerto)
-    -- Sala de 2: si ya hay companero activo, ignora a terceros
-    local intruso = Red.peerIp and esNuevo and Red.ultimoRecibidoPeer
-       and (love.timer.getTime() - Red.ultimoRecibidoPeer) < Red.TIMEOUT_PEER
-    if intruso then
-      data = ""   -- se descarta: ningun patron coincide
-    elseif pinMal then
-      -- descartado
-    elseif not Red.peerIp or esNuevo then
-      if not Red.peerIp then
-        log("Cliente: " .. ip .. ":" .. puerto)
-        Red.eventoPeerConectado = true
-      end
-      Red.peerIp = ip
-      Red.peerPuerto = puerto
-    end
-    if not intruso and not pinMal then Red.ultimoRecibidoPeer = love.timer.getTime() end
+    if not q then data = "" else q.ultimo = love.timer.getTime() end
 
-    -- HELLO nombre personaje arma [clave]
-    local nombreH, persH, armaH, pinH = data:match("^HELLO ([%w_%-]+) ([%w_]+) ([%w_]+) ?(%d*)$")
+    local nombreH, persH, armaH = data:match("^HELLO ([%w_%-]+) ([%w_]+) ([%w_]+) ?%d*$")
     if nombreH then
-      Red.nombrePeer = nombreSeguro(nombreH)
-      Red.personajePeer = persH or "robin"
-      Red.armaPeer = armaH or "arco"
-      log("Cliente: " .. Red.nombrePeer .. " (" .. tostring(persH) .. "/" .. tostring(armaH) .. ")")
-    elseif data:match("^HELLO ([%w_%-]+)$") then
-      Red.nombrePeer = nombreSeguro(data:match("^HELLO ([%w_%-]+)$"))
-      Red.personajePeer = "robin"
-      Red.armaPeer = "arco"
-      log("Cliente (formato antiguo): " .. Red.nombrePeer)
+      q.nombre, q.pers, q.arma = nombreSeguro(nombreH), persH, armaH
+      resumen()
+      aPeer(q, "WELCOME " .. nombreSeguro(Red.miNombre) .. " 1 " .. q.id)
     end
 
-    if data:match("^HELLO") then
-      if Red.peerIp and Red.peerPuerto then
-        pcall(function()
-          Red.udp:sendto("WELCOME " .. nombreSeguro(Red.miNombre) .. " " .. tostring(Red.miId),
-            Red.peerIp, Red.peerPuerto)
-        end)
-      end
-      local okJ, J = pcall(require, "src.estados.juego.estado")
-      if okJ and J.remotos and J.remotos[1] then
-        J.remotos[1].personaje = Red.personajePeer or J.remotos[1].personaje or "robin"
-        J.remotos[1].tipoArma  = Red.armaPeer      or J.remotos[1].tipoArma  or "arco"
-      end
+    if data:sub(1, 3) == "LB " then
+      local e = leerLobby(q.id, q.nombre, data:match("^LB " .. FORMATO .. "$"))
+      if e then q.pers, q.arma = e.pers, e.arma; resumen() end
     end
-
-    if data:sub(1, 3) == "LB " then procesarLB(data) end
     if data:sub(1, 2) == "G " and Red.iniciado then
-      require("src.red.coop").recibirInvitado(require("src.estados.juego.estado"), data)
+      require("src.red.coop").recibirInvitado(require("src.estados.juego.estado"), data, q.id)
     end
 
     local oSeq, oTs = data:match("^PONG (%d+) ([%d%.]+)$")
@@ -463,8 +485,7 @@ function Red.actualizarHost(dt)
     end
 
     if data == "START_OK" then
-      Red._inicioPendiente = nil
-      Red._timerInicio = 0
+      q.startOk = true
       log("Cliente confirmo el START")
     end
 
@@ -496,7 +517,9 @@ function Red.actualizarHost(dt)
     -- El cliente pide revivir al host
     local revTarget = data:match("^TRY_REVIVE (%d+)$")
     if revTarget then
-      Red._revivePendiente = tonumber(revTarget)
+      local n = tonumber(revTarget)
+      if n == 1 then Red._revivePendiente = 1
+      elseif Red.peerPorId(n) then Red.pedirRevive(n) end
     end
 
     local pSeq, pTs = data:match("^PING (%d+) ([%d%.]+)$")
@@ -504,12 +527,7 @@ function Red.actualizarHost(dt)
       Red.udp:sendto("PONG " .. pSeq .. " " .. pTs, ip, puerto)
     end
 
-    if data == "BYE" then
-      log("Cliente desconectado")
-      Red.peerIp = nil
-      Red.peerPuerto = nil
-      Red.eventoPeerDesconectado = true
-    end
+    if data == "BYE" and q then quitarPeer(q) end
   end
 
   local okJ, J = pcall(require, "src.estados.juego.estado")
@@ -545,18 +563,15 @@ function Red.actualizarHost(dt)
     Red.inputRemoto.hab = false
   end
 
-  if Red.peerIp and Red.ultimoRecibidoPeer
-     and (love.timer.getTime() - Red.ultimoRecibidoPeer) > Red.TIMEOUT_PEER then
-    log("Cliente desconectado (timeout)")
-    Red.peerIp = nil
-    Red.peerPuerto = nil
-    Red.eventoPeerDesconectado = true
+  for i = #Red.peers, 1, -1 do
+    local q = Red.peers[i]
+    if (love.timer.getTime() - q.ultimo) > Red.TIMEOUT_PEER then quitarPeer(q) end
   end
 
   Red.tiempoPing = (Red.tiempoPing or 0) + dt
-  if Red.peerIp and Red.tiempoPing >= 0.5 then
+  if Red.tiempoPing >= 0.5 then
     Red.tiempoPing = 0
-    Red.udp:sendto("PING 0 " .. string.format("%.3f", love.timer.getTime()), Red.peerIp, Red.peerPuerto)
+    Red.aTodos("PING 0 " .. string.format("%.3f", love.timer.getTime()))
   end
 
   Red.tiempoBeacon = (Red.tiempoBeacon or 0) + dt
@@ -566,45 +581,39 @@ function Red.actualizarHost(dt)
   end
   if Red._barridoIdx then Red._barrido() end
 
-  -- Lobby compartido: enviar mi estado y arrancar cuando AMBOS esten listos en el portal
-  if Red.peerIp and Red.peerPuerto then
-    enviarLB(dt, function(m) Red.udp:sendto(m, Red.peerIp, Red.peerPuerto) end)
-    local l, r = Red.lobbyLocal, Red.lobbyRemoto
-    if not Red.iniciado and l and l.listo and r and r.listo
-       and (love.timer.getTime() - r.t) < 1.0 then
-      Red.iniciarPartidaMP()
+  -- Sala: repartir estados y arrancar cuando TODOS esten listos en el portal
+  if #Red.peers > 0 then
+    enviarLB(dt)
+    local l = Red.lobbyLocal
+    if not Red.iniciado and l and l.listo then
+      local todos = true
+      for _, q in ipairs(Red.peers) do
+        local r = Red.lobbyOtros[q.id]
+        if not (r and r.listo and (love.timer.getTime() - r.t) < 1.0) then todos = false end
+      end
+      if todos then Red.iniciarPartidaMP() end
     end
   end
 
   Red.tiempoSnapshot = (Red.tiempoSnapshot or 0) + dt
-  if Red.tiempoSnapshot >= Red.FREC_SNAPSHOT and Red.peerIp and Red.peerPuerto then
+  if Red.tiempoSnapshot >= Red.FREC_SNAPSHOT and #Red.peers > 0 then
     Red.tiempoSnapshot = 0
     if Red.iniciado then
       local J = require("src.estados.juego.estado")
       local str = require("src.red.coop").mensajeHost(J)
-      if str then
-        Red.udp:sendto(str, Red.peerIp, Red.peerPuerto)
-      end
+      if str then Red.aTodos(str) end
     end
   end
 
-  -- ============================================================
-  -- Mandar REVIVE al cliente si el host revivio a su ghost
-  -- ============================================================
-  if Red._reviveParaCliente and Red.peerIp and Red.peerPuerto then
-    pcall(function()
-      Red.udp:sendto(Red._reviveParaCliente, Red.peerIp, Red.peerPuerto)
-    end)
-    Red._reviveParaCliente = nil
-  end
-
-  if Red._inicioPendiente and Red.peerIp and Red.peerPuerto then
+  if Red._inicioPendiente then
     Red._timerInicio = (Red._timerInicio or 0) + dt
     if Red._timerInicio >= Red.FREC_WELCOME then
       Red._timerInicio = 0
-      pcall(function()
-        Red.udp:sendto(Red._inicioPendiente, Red.peerIp, Red.peerPuerto)
-      end)
+      local falta = false
+      for _, q in ipairs(Red.peers) do
+        if not q.startOk then falta = true; aPeer(q, Red._inicioPendiente) end
+      end
+      if not falta then Red._inicioPendiente = nil end
     end
   end
 end
@@ -621,6 +630,7 @@ function Red.iniciarPartidaMP()
   Red.iniciado = true
   Red.koPermitido = true    -- FIX: activar modo KO
   Red._inicioPendiente = string.format("START %d %d", Red.nivelInicial, Red.semilla)
+  for _, q in ipairs(Red.peers) do q.startOk = false end
   Red._timerInicio = 0
   log("Iniciando partida MP: semilla " .. tostring(Red.semilla))
   return true
@@ -713,7 +723,7 @@ function Red.actualizarCliente(dt)
     if str then pcall(function() Red.udp:send(str) end) end
   end
 
-  if Red.bienvenidaRecibida then enviarLB(dt, function(m) Red.udp:send(m) end) end
+  if Red.bienvenidaRecibida then enviarLB(dt) end
 
   Red.tiempoPing = (Red.tiempoPing or 0) + dt
   if Red.tiempoPing >= 0.5 then
@@ -757,6 +767,7 @@ function Red.actualizarCliente(dt)
       Red.bienvenidaRecibida = true
       local nombreH = data:match("^WELCOME ([%w_]+)")
       if nombreH then Red.nombrePeer = nombreH end
+      Red.miId = tonumber(data:match("^WELCOME [%w_%-]+ %d+ (%d+)$")) or 2
       log("Aceptado por el host: " .. tostring(Red.nombrePeer))
     elseif data:match("^START") then
       local nivelS, semillaS = data:match("^START (%d+) (%d+)$")
@@ -768,17 +779,15 @@ function Red.actualizarCliente(dt)
         Red.koPermitido = true    -- FIX: activar modo KO en cliente
         log("START recibido: nivel " .. tostring(nivelS) .. " semilla " .. tostring(semillaS))
       end
-    elseif data:sub(1, 3) == "LB " then
-      procesarLB(data)
+    elseif data:sub(1, 3) == "LP " then
+      local id, nombre, resto = data:match("^LP (%d+) ([%w_%-]+) (.*)$")
+      if id then leerLobby(tonumber(id), nombre, resto:match("^" .. FORMATO .. "$")) end
     elseif data:sub(1, 2) == "W " then
       mundo = data
     elseif data:match("^REVIVE") then
       -- El host me revivio
       local id, hp = data:match("^REVIVE (%d+) (%d+)$")
-      if tonumber(id) == 2 and okJ == nil then
-        -- caso raro, ignorar
-      end
-      if tonumber(id) == 2 then
+      if tonumber(id) == Red.miId then
         local okJ2, J2 = pcall(require, "src.estados.juego.estado")
         if okJ2 and J2.robin then
           J2.robin.hp = tonumber(hp) or math.max(1, math.floor((J2.robin.hpMax or 6) * 0.5))
@@ -825,21 +834,16 @@ function Red.pedirRevive(idObjetivo)
     hpRevivir = math.max(1, math.floor((J.robin.hpMax or 6) * 0.5))
   end
 
-  if Red.esHost and idObjetivo == 2 and Red.peerIp and Red.peerPuerto then
-    -- Host reviviendo al cliente (ghost)
-    if J.remotos and J.remotos[1] then
-      J.remotos[1].hp = hpRevivir
-      J.remotos[1].ko = false
-      J.remotos[1].vivo = true
+  if Red.esHost then
+    local q = Red.peerPorId(idObjetivo)
+    if not q then return end
+    for _, g in ipairs(okJ and J.remotos or {}) do
+      if g.id == idObjetivo then g.hp, g.ko, g.vivo = hpRevivir, false, true end
     end
-    Red._reviveParaCliente = string.format("REVIVE 2 %d", hpRevivir)
-    log("Host revivio al cliente")
-  elseif not Red.esHost and idObjetivo == 1 and Red.udp then
-    -- Cliente pidiendo que el host se reviva a si mismo
-    pcall(function()
-      Red.udp:send("TRY_REVIVE 1")
-    end)
-    log("Pedido de revive al host enviado")
+    aPeer(q, string.format("REVIVE %d %d", idObjetivo, hpRevivir))
+    log("Revivido el jugador " .. idObjetivo)
+  elseif Red.udp then
+    pcall(function() Red.udp:send("TRY_REVIVE " .. idObjetivo) end)
   end
 end
 
@@ -859,8 +863,8 @@ end
 function Red._cerrar()
   if Red.udp then
     pcall(function()
-      if Red.esHost and Red.peerIp and Red.peerPuerto then
-        Red.udp:sendto("BYE", Red.peerIp, Red.peerPuerto)
+      if Red.esHost then
+        Red.aTodos("BYE")
       elseif not Red.esHost then
         Red.udp:send("BYE")
       end
@@ -895,7 +899,9 @@ function Red._cerrar()
   Red.armaPeer = "arco"
   Red.miPersonaje = "robin"
   Red.miArma = "arco"
-  Red.lobbyRemoto = nil
+  Red.lobbyOtros = {}
+  Red.peers = {}
+  Red.miId = 1
   Red.lobbyLocal = nil
 end
 
