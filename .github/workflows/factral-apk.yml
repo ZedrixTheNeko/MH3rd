@@ -1,0 +1,20 @@
+name: Factral APK nativo
+on:
+  push:
+    paths: ['factral-apk/**', '.github/workflows/factral-apk.yml']
+  workflow_dispatch:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 factral-apk/build.py
+      - run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -p -f 4 sin_firmar.apk alineado.apk
+          $BT/apksigner sign --ks factral-apk/prueba.keystore --ks-pass pass:android --key-pass pass:android --out FactralNativa-red.apk alineado.apk
+          $BT/apksigner verify FactralNativa-red.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FactralNativa-red
+          path: FactralNativa-red.apk

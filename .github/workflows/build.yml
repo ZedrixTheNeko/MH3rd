@@ -5,6 +5,8 @@ on:
       - 'factral-souls/**'
       - 'factral-salas/**'
       - 'factral-web/**'
+      - 'factral-apk/**'
+      - '.github/workflows/factral-apk.yml'
       - '.github/workflows/factral-web.yml'
       - '.github/workflows/godot-android.yml'
   workflow_dispatch:
