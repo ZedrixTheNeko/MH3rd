@@ -21,6 +21,45 @@ def parchea_love():
     return destino
 
 
+CSS = """* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+center, center > div { margin: 0; padding: 0; }
+#canvas { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block; border: 0 none; padding: 0; visibility: hidden; background: #000; }
+#loadingCanvas { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 100vw; max-height: 100vh; }
+#girar { display: none; position: fixed; inset: 0; background: #000; color: #fff; font: 22px sans-serif; text-align: center; align-items: center; justify-content: center; z-index: 9; }
+@media (orientation: portrait) { #girar { display: flex; } }
+"""
+
+JS = """<div id="girar">Gira el telefono<br>(pantalla horizontal)</div><script>
+(function(){
+  var c=document.getElementById('canvas');
+  function ajusta(){
+    var w=c.width,h=c.height,W=window.innerWidth,H=window.innerHeight;
+    if(!w||!h)return;
+    var s=Math.min(W/w,H/h);
+    c.style.width=Math.round(w*s)+'px';c.style.height=Math.round(h*s)+'px';
+  }
+  setInterval(ajusta,400);window.addEventListener('resize',ajusta);window.addEventListener('orientationchange',ajusta);
+  function pantalla(){
+    try{var d=document.documentElement;if(!document.fullscreenElement&&d.requestFullscreen)d.requestFullscreen().catch(function(){});}catch(e){}
+    try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('landscape').catch(function(){});}catch(e){}
+  }
+  window.addEventListener('pointerdown',pantalla,{once:true});
+})();
+</script>"""
+
+
+def retoca_pagina(dist):
+    import re
+    open(os.path.join(dist, "theme", "love.css"), "w").write(CSS)
+    p = os.path.join(dist, "index.html")
+    t = open(p, encoding="utf-8", errors="ignore").read()
+    t = re.sub(r"<h1>.*?</h1>", "", t, flags=re.S)
+    t = re.sub(r"<footer>.*?</footer>", "", t, flags=re.S)
+    t = t.replace("</body>", JS + "</body>", 1) if "</body>" in t else t + JS
+    open(p, "w", encoding="utf-8").write(t)
+
+
 def icono(n, rgb):
     fila = b"\x00" + bytes(rgb) * n
     raw = fila * n
@@ -66,6 +105,7 @@ self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;
 e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.request).then(n=>{const c=n.clone();caches.open(V).then(x=>x.put(e.request,c));return n;}).catch(()=>caches.match('./index.html'))));});
 """ % (ver, json.dumps(arch))
     open(os.path.join(SALIDA, "sw.js"), "w").write(sw)
+    retoca_pagina(SALIDA)
     p = os.path.join(SALIDA, "index.html")
     t = open(p, encoding="utf-8", errors="ignore").read()
     ins = ('<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#782814">'
@@ -78,4 +118,8 @@ e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(r=>r||fetch(e.req
     print("OK: %d archivos en %s (version %s)" % (len(arch), SALIDA, ver))
 
 
-main()
+if len(sys.argv) > 2 and sys.argv[1] == "--retoque":
+    retoca_pagina(sys.argv[2])
+    print("retocado", sys.argv[2])
+else:
+    main()
