@@ -5,6 +5,18 @@ import { DurableObject } from "cloudflare:workers";
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const quien = () => ({
+      n: (url.searchParams.get("n") || "?").replace(/[^\w-]/g, "").slice(0, 16),
+      d: (url.searchParams.get("d") || "?").replace(/[^\w]/g, "").slice(0, 10),
+    });
+    const registro = () => env.REGISTRO.get(env.REGISTRO.idFromName("global"));
+    if (url.pathname === "/ping") {
+      await registro().anotar("prueba de conexion", quien());
+      return new Response("ok\n");
+    }
+    if (url.pathname === "/estado") {
+      return new Response(await registro().informe(), { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     if (url.pathname !== "/sala") return new Response("Factral Codice: servidor de salas activo\n");
     if (request.headers.get("Upgrade") !== "websocket") return new Response("Falta WebSocket", { status: 426 });
     const clave = url.searchParams.get("c") || "";
@@ -14,6 +26,33 @@ export default {
   },
 };
 
+// Guarda las ultimas 60 anotaciones y las salas abiertas. No guarda IP y oculta media clave.
+export class Registro extends DurableObject {
+  async anotar(que, quien, clave) {
+    const sala = clave ? clave.slice(0, 2) + "**" : "";
+    const lista = (await this.ctx.storage.get("log")) || [];
+    lista.unshift({ t: Date.now(), que, quien: `${quien.n} (${quien.d})`, sala });
+    await this.ctx.storage.put("log", lista.slice(0, 60));
+  }
+
+  async sala(clave, jugadores) {
+    const salas = (await this.ctx.storage.get("salas")) || {};
+    if (jugadores.length) salas[clave] = { t: Date.now(), jugadores };
+    else delete salas[clave];
+    for (const k in salas) if (Date.now() - salas[k].t > 6 * 3600e3) delete salas[k];
+    await this.ctx.storage.put("salas", salas);
+  }
+
+  async informe() {
+    const salas = (await this.ctx.storage.get("salas")) || {};
+    const lista = (await this.ctx.storage.get("log")) || [];
+    const hora = (t) => new Date(t).toLocaleString("es", { timeZone: "America/Havana" });
+    const abiertas = Object.entries(salas).map(([k, s]) => `  Sala ${k.slice(0, 2)}**: ${s.jugadores.join(", ")}`);
+    return ["SALAS ABIERTAS: " + abiertas.length, ...abiertas, "", "ULTIMOS EVENTOS",
+      ...lista.map((e) => `  ${hora(e.t)}  ${e.que}  ${e.sala}  ${e.quien}`)].join("\n") + "\n";
+  }
+}
+
 export class Sala extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -22,7 +61,13 @@ export class Sala extends DurableObject {
   }
 
   async fetch(request) {
-    const rol = new URL(request.url).searchParams.get("r");
+    const params = new URL(request.url).searchParams;
+    const rol = params.get("r");
+    const clave = params.get("c");
+    const quien = {
+      n: (params.get("n") || "?").replace(/[^\w-]/g, "").slice(0, 16),
+      d: (params.get("d") || "?").replace(/[^\w]/g, "").slice(0, 10),
+    };
     const par = new WebSocketPair();
     const [cliente, servidor] = Object.values(par);
     let error = null;
@@ -33,10 +78,35 @@ export class Sala extends DurableObject {
       servidor.accept();
       servidor.send("!" + error);
       servidor.close(1000, error);
+      await this.registro().anotar("rechazado " + error, quien, clave);
     } else {
       this.ctx.acceptWebSocket(servidor, [rol]);
+      servidor.serializeAttachment({ clave, quien });
+      await this.registro().anotar(rol === "h" ? "sala creada" : "entra invitado", quien, clave);
+      await this.actualizarRegistro(clave);
     }
     return new Response(null, { status: 101, webSocket: cliente });
+  }
+
+  registro() {
+    return this.env.REGISTRO.get(this.env.REGISTRO.idFromName("global"));
+  }
+
+  async actualizarRegistro(clave, sale) {
+    const jugadores = this.ctx.getWebSockets()
+      .filter((s) => s !== sale && s.readyState === 1)
+      .map((s) => s.deserializeAttachment())
+      .filter(Boolean)
+      .map((a) => `${a.quien.n} (${a.quien.d})`);
+    await this.registro().sala(clave, jugadores);
+  }
+
+  async salida(ws) {
+    const a = ws.deserializeAttachment();
+    this.adios(ws);
+    if (!a) return;
+    await this.registro().anotar("se desconecta", a.quien, a.clave);
+    await this.actualizarRegistro(a.clave, ws);
   }
 
   otros(ws) {
@@ -59,6 +129,6 @@ export class Sala extends DurableObject {
     try { ws.close(1000, "adios"); } catch (e) {}
   }
 
-  webSocketClose(ws) { this.adios(ws); }
-  webSocketError(ws) { this.adios(ws); }
+  async webSocketClose(ws) { await this.salida(ws); }
+  async webSocketError(ws) { await this.salida(ws); }
 }

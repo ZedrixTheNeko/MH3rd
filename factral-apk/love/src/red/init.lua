@@ -325,7 +325,7 @@ function Red.iniciarHost(nombre, personaje, arma)
   Red.eventoHostPerdido = false
 
   if Red.online then
-    Red.udp = require("src.red.ws").nuevo(Red.urlOnline(), "r=h&c=" .. tostring(Red.pinSala))
+    Red.udp = require("src.red.ws").nuevo(Red.urlOnline(), "r=h&c=" .. tostring(Red.pinSala) .. "&" .. require("src.red.estado_online").datosDispositivo(Red.miNombre))
     Red.miIp = "online"
   else
     local okUdp, udp = pcall(require("src.red.tcp").nuevo)
@@ -687,7 +687,7 @@ function Red.conectar(ip, nombre, personaje, arma)
   Red.iniciado = false
 
   if Red.online then
-    Red.udp = require("src.red.ws").nuevo(Red.urlOnline(), "r=g&c=" .. tostring(Red.pinSala))
+    Red.udp = require("src.red.ws").nuevo(Red.urlOnline(), "r=g&c=" .. tostring(Red.pinSala) .. "&" .. require("src.red.estado_online").datosDispositivo(Red.miNombre))
   else
     local okUdp, udp = pcall(require("src.red.tcp").nuevo)
     if not okUdp or not udp then

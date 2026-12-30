@@ -84,6 +84,11 @@ local botones = {}
 
 local construir
 
+local Estado = require("src.red.estado_online")
+local function probarServidor()
+  if online and Red.urlOnline() ~= "" then Estado.probar(Red.urlOnline(), Red.nombreJugador) end
+end
+
 local function terminarEdicion()
   escribiendo = false
   if love.keyboard then love.keyboard.setTextInput(false) end
@@ -139,6 +144,7 @@ local function fijarOnline(v)
   if Red.salaActiva then Red.detenerSala() end
   digitos = ""
   construir()
+  probarServidor()
   if L.mpModo == "crear" then abrirSala() end
 end
 L.mpFijarOnline = fijarOnline
@@ -149,6 +155,7 @@ local function guardarUrl(u)
     terminarEdicion()
     construir()
     if Red.salaActiva then Red.detenerSala() end
+    probarServidor()
     abrirSala()
   else
     avisoUrl = "Direccion no valida (ej: nombre.usuario.workers.dev)"
@@ -175,7 +182,10 @@ construir = function()
   end
   add(PX + 12, PY + 34, 120, 26, online and "WiFi" or "[ WiFi ]", function() fijarOnline(false) end)
   add(PX + 138, PY + 34, 120, 26, online and "[ Online ]" or "Online", function() fijarOnline(true) end)
-  if online then add(PX + 12, PY + PH - 36, 110, 28, "Servidor", editarServidor) end
+  if online then
+    add(PX + 12, PY + PH - 36, 110, 28, "Servidor", editarServidor)
+    add(PX + 128, PY + PH - 36, 100, 28, "Probar", probarServidor)
+  end
   if L.mpModo == "crear" then
     add(PX + 268, PY + PH - 36, 120, 28, "Seguir aqui", cerrarPanel)
     add(PX + 396, PY + PH - 36, 112, 28, "Cerrar sala", cancelarSala)
@@ -197,6 +207,7 @@ function L.mpAbrirPanel(modo)
   L.mpModo, digitos, tBusqueda, escribiendo = modo, "", 0, false
   construir()
   L.estado = "mp_panel"
+  probarServidor()
   if modo == "crear" then abrirSala() end
 end
 
@@ -297,6 +308,13 @@ local function dibujarPanel()
     else
       love.graphics.setColor(0.65, 0.7, 0.8); centrado("La muestra quien crea la sala", cx, PY + 176, 0.85)
     end
+  end
+  if online and not escribiendo then
+    Estado.actualizar()
+    local c = Estado.estado == "ok" and { 0.5, 1, 0.6 } or Estado.estado == "error" and { 1, 0.55, 0.45 } or { 1, 0.85, 0.4 }
+    love.graphics.setColor(c[1], c[2], c[3])
+    love.graphics.circle("fill", PX + 272, PY + 47, 4)
+    love.graphics.print(Estado.texto or "Sin probar", PX + 282, PY + 41, 0, 0.75, 0.75)
   end
   love.graphics.setColor(1, 1, 1)
   for _, b in ipairs(botones) do b:dibujar() end
